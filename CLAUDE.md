@@ -83,7 +83,7 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 적 질감은 Enemy.SBlk(이름, 자리, 크기, Hull.Skin, 곱할 색): 정거장 텍스처를 1px = 5cm로 면마다 잘라 붙인 상자 메시(크기·이름별 캐시). 텍스처 반복(wrap)에 기대지 말 것.
 - 잔해는 WreckBurn 하나 (SectionDrift는 그 자식, ShardFx는 조각에 WreckBurn을 붙임). 수명·낙하·연소를 바꾸려면 WreckBurn만.
 - 정거장 피해에 맞은 자리가 있으면 StationSection.Damage(피해, 자리, 방향, 이펙트 크기) — 피격 도트(Fx_player_hit)가 같이 남. 자리 없는 지속 피해만 Damage(피해).
-- 모듈 꾸밈은 자리(slot) 모양·연결 위치를 바꾸지 말고 겉에만 덧붙임 (곁가지 모듈과 겹치는 높이 주의: 코어 꾸밈은 y ±2.2~3.2 안). 꾸밈 오브젝트에 MeshFilter를 따로 만들면 StationWire 복제에도 들어감.
+- 모듈 꾸밈은 자리(slot) 모양·연결 위치를 바꾸지 말고 겉에만 덧붙임 (곁가지 모듈과 겹치는 높이 주의: 코어 꾸밈은 y ±2.2~3.2 안). v041부터 StationWire는 자리 모양(각기둥)만 그려서 꾸밈은 구조도에 안 나옴.
 - 선택 테두리는 오브젝트를 만들지 않고 Graphics.RenderMesh로 매 프레임 (SelectOutline). URP에선 패스 하나짜리 셰이더 2개(마스크 큐 Overlay+9 → 테두리 Overlay+10).
 - 확장 규칙은 Station.Expand 한 곳 (ModuleSlot.Depth = 척추 몇 번째 칸, Pod = 곁가지). 곁가지는 척추 2번째 칸부터, 곁가지는 더 안 뻗음.
 - 큰 잔해는 물리 몸체(데브리 레이어, Rigidbody)라 transform을 직접 옮기지 말 것. 떨어져 나간 모듈(State Lost)은 SectionOf·피해 대상에서 빼기.
@@ -102,6 +102,51 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 1인칭 총 자세는 OrbitCamera.HoldPos/HoldRot(쥐는 자리 기준). 개머리를 축으로 돌릴 땐 개머리 자리가 그대로 남도록 HoldPos를 다시 계산. 반동은 느린 몫(kick) + 스프링 몫(spring) 둘.
 - 블렌더가 꺼져 있어도 .blend(4.2, 압축 안 함)는 ArtSource/Blend/tools의 파이썬 읽기 도구로 직접 메시·재질을 읽을 수 있음. 4.x는 오브젝트 월드 행렬이 저장 안 돼 loc·rot·scale·parentinv로 계산.
 - 1인칭 무기 부품: JSON parts(role bolt·spin·glow) + style(mag·rock·drum·cell·pistol·none). 발광 조절은 MaterialPropertyBlock(재질 공유 유지), 발광을 켤 재질은 처음부터 _EMISSION 켜 둠(heat).
+- 자주 생기는 이펙트는 풀링(GrayboxFx·FpTracer·BulletFx·CasingFx·PixelFx). 새 이펙트도 Destroy 대신 꺼서 풀에 돌려놓는 방식으로. 장면을 다시 불러오면 풀 안의 것이 지워지므로 꺼낼 때 null 검사.
+- 표적 찾기는 싼 검사(사거리·종류)로 후보를 줄인 뒤 Linecast 같은 물리 검사는 필요한 만큼만.
+- 플레이어 모델 계층: Player → PlayerPose(몸 가운데 축, PlayerAnim이 기울임) → PlayerModel(발밑) → PlayerBody(몸통) → SuitHelmet·SuitArmL/R·SuitLegL/R(관절 축). 몸에 붙일 것은 PlayerBody 아래에 (생명선 연결점 TetherPort, LED).
+- 몸 부위 나누기는 메시 덩어리 가운데 위치로 정함(PlayerModel.SegOf) — 블렌더에서 우주복 비율을 바꾸면 그 기준값과 SegPivot(어깨·엉덩이·목)도 같이 고칠 것.
+- 화면을 보는 도트 판(PixelFx)의 방향은 원근으로 구함: 효과 자리와 dir로 조금 간 점을 둘 다 화면에 찍어 이음. 1인칭 총구처럼 화면 안쪽을 보는 방향은 직교로 구하면 옆으로 뻗어 보임.
+- 1인칭 반동은 총열 축(BarrelAxis = HoldRot·앞) 반대로 미는 몫이 주, 위로 드는 몫은 작게. 몸 밀림(shove)은 카메라 위치 스프링.
+- EN06·EN06A 모델은 ArtSource/Blend/tools/build_ships.py로 사용자 스크립트를 블렌더 없이 돌려 만듦(fakebpy). 열려 있는 블렌더 작업을 건드리지 않으려고 — 스크립트를 바꾸면 이걸 다시 돌림.
+- EnemyBattlecruiser(v043)는 모델 부품 이름으로 부위를 묶음: 선체 = Bow_·FwdMid_·AftMid_·Hull_·Bulkhead_·Hangar_ + _R/_L · 엔진 = Stern_*·Center_Rear_VentBay/Bulkhead · 포탑 8 = MainTurret_/SecTurret_Fwd_/SecTurret_Aft_/CIWS_Turret_ + R_/L_ (Barbette는 선체에 남김) · MissilePod_R_/_L_ · Reactor_* · LaunchTrench_Floor(캐터펄트 길)·RearDoorFrame/Inner. 스크립트에서 이름을 바꾸면 같이 고칠 것.
+- 보스 부위·약점: 1인칭은 맞은 부위(Weakpoint), 정거장 포탑은 본체 + 가장 가까운 부위에 30%(BossSpill). 본체 장갑은 남은 무장 부위 비율 × 35%. 부위 HP는 시간 배율 70%만(EnemyDefs.PartMul).
+- 이름 끝 _R/_L 판정은 '_R_'/'_L_'를 먼저 봄 (Hangar_LightSide_L_Aft_R처럼 둘 다 있는 이름이 있음).
+- PixelFx.Play(..., drawnAngle): 위로 그린 그림(불꽃)은 90을 주면 dir 쪽으로 돌림(좌우 반전 없이).
+- 로봇팔 단계 모양(ModuleFactory.ArmDevice style 1~3)은 관절 자리(회전대·어깨·팔꿈치·끝)를 같게 둬서 RobotArmModule 움직임을 그대로 씀. 단계가 바뀌면 ArmDevice 묶음을 통째로 바꾸고 RefreshParts.
+- 정거장 둘레를 도는 3인칭 생명선은 '갈 모양'(에어록 → 바깥 → 정거장 둘레 호 → 플레이어)으로 마디를 당겨 엉킴을 막음. 1인칭은 자유 물리 그대로.
+- 큰 함선(EN06)·주인공 기체는 정거장 텍스처(1px = 5cm, 작은 판 반복)를 쓰면 블록처럼 보임 → Ships/Tex 판재 텍스처(make_ship_tex.py, 8m·4m 한 장, 밉맵 + 3선형). build_ships.py가 kind를 panelLight·panelDark·panelBand·toon으로 바꿈.
+- 같은 평면에 두 면이 겹치면(분사구 불빛 ↔ 테두리) 깜빡임. build_ships.py fix_coplanar가 발광 부품을 법선 쪽으로 0.03 띄움 — 새 모델은 출력의 'coplanar fix' 줄을 확인.
+- 적 처치 조각: 큰 조각(가장 긴 변 3.5m · 둘째 2m 이상)은 ShardFx.Plates가 판재 잔해(WreckBurn.plateHp, 1인칭으로 쏘면 부서짐)로 바꿈. 새 큰 적은 Enemy.Shatter를 덮어써 장수·수명을 정함.
+- 주인공 기체 HERO01: 사용자 .blend(ArtSource/Blend/GeneralVessel.blend)를 build_ships.py가 직접 읽음(×2). 링 본체는 x=0 평면으로 잘라 반쪽 + 단면 막음. 결합/분리 자세는 HeroShip.SetPose(t) 하나로 (벌어짐 각은 ArtSource/Blend/tools/hero_clearance.py로 날개·지지대가 안 걸리는지 확인).
+- 1인칭 바이저는 GrayboxHUD.Visor.cs(partial). 절차 텍스처(640×360)라 화면비가 달라도 늘려 그림. 1인칭에서 모서리 HUD는 VisorInset만큼 들여 놓음 — 새 모서리 HUD도 같이.
+- 멀미 방지(v044): 카메라 Roll(좌우 기울기)은 어떤 연출에도 넣지 않음 (대기권 진입은 카메라 대신 정거장을 흔드는 지금 방식 유지). 시점 이동·화각 변화는 가림막 뒤에서 한 번에, 사격 반동은 화면보다 총 모델 쪽에. 새 카메라 연출은 GameSettings 배율을 따르게.
+- 설정은 GameSettings(PlayerPrefs "pn.*"). 키(P·N)로 바꾸는 것도 GameSettings에 같이 저장. 새 설정은 Load·Save·DrawSettings 세 곳에 추가.
+- 픽셀 RT(PixelRender)는 해상도별로 미리 만들어 둔 묶음에서 고름 — 새 해상도는 Heights(+자주 쓰면 Warm)에 추가해야 SetHeight가 받음 (v043까지 600p가 목록에 없어 무시됐음).
+- MSAA는 URP 에셋(PC_RPAsset m_MSAA 4)이 켜져 있어야 카메라별로 쓸 수 있음. 실제 샘플 수는 RT의 antiAliasing. 화면에 직접 그리는 보조 카메라(화면 지우기·배경·실루엣·아이콘)는 allowMSAA를 끌 것.
+- 월드 텍스처(Hull·Turret·Player·Debris)는 이미 밉맵 + 점 필터 — 멀리선 밉으로 덜 반짝이고 가까이선 도트 그대로. 새 텍스처도 같은 설정(불꽃·1인칭 총처럼 늘 가까운 것만 밉 없이).
+- 그림자 거리(URP 에셋 m_ShadowDistance)는 전술 뷰 최대 거리(200m) + 정거장 크기보다 길어야 함. 짧으면 1인칭(가까이)만 그림자가 생겨 두 시점 밝기가 달라짐 (v044까지 50m). SSAO도 거리·해상도에 따라 시점마다 달라 꺼 둠 (PC_Renderer).
+- EN06 자세(v046): 갑판 = 세상 위, 정거장보다 32m 위 · 수평 85m 원 궤도. 주포·부포는 Hang()으로 선체 위아래 가운데 면에 거울로 옮겨 매닮 → Rig.down이면 Aim의 '위'가 -transform.up. 포탑 이름·선체 이름(Bow_/FwdMid_/AftMid_Hull_)이 바뀌면 같이 고칠 것.
+- 함선 JSON 크기를 바꿀 땐 ArtSource/Blend/tools/scale_ship_json.py (자리·꼭짓점·UV를 같이 곱해 도트 밀도 유지) + blend_export.py SHIPS 배율 + EnemyDefs.Size를 같이.
+- 툰 셰이딩(v045)은 재질의 셰이더만 ProjectN/ToonLit로 바꿈 → ToonLit 속성 이름을 URP Lit과 같게 유지(_BaseMap·_BaseColor·_EmissionColor·_Cutoff·_Cull…). 재질에 새 속성을 쓰면 ToonLit에도 추가. 정거장은 ToonSweep이 0.5초마다, 1인칭 무기는 ShowWeapon에서.
+
+## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)
+- 큰 파일 나누기: GrayboxHUD(1.4천 줄) → 1인칭·전술·메뉴·시험 창 partial class, Enemies(1.2천 줄) → 적 종류별 파일
+- 수치 데이터(ModuleDefs·TechTree·WeaponDefs·EnemyDefs·DebrisSpawner 일정)를 CSV/시트로 빼기 (밸런싱 자료집 v039 표 형식 그대로)
+- HUD 문자열: 값이 바뀔 때만 다시 만드는 캐시 (IMGUI라 지금은 프레임마다 새 문자열)
+- 재질 캐시가 GB·Hull·ArtModel·PlayerModel·Enemies에 따로 있음 → 하나로 모으기
+- 화면 합성(v044 검토, 보류): 픽셀 RT·배경 RT 합성을 OnGUI(Repaint 한 번) → URP 전체 화면 패스로, HUD는 UI Toolkit/Canvas로. HUD 문자열 GC와 같이 정리. 그때 4×4 Bayer 디더링·Sharp Bilinear(도트 경계만 날카롭게 보간) 셰이더도 같이 검토
+- 캠페인 대비 (싱글 다음 단계):
+  - GrayboxGame이 씬을 통째로 조립 → 임무 설정(MissionDef: 시작 He3·정거장 구성·데브리/적 일정·목표·승패 조건)을 받아 조립하게
+  - 한 판 상태(정거장·자원·시간)와 캠페인 진행(해금·저장)을 분리. 저장은 JSON(persistentDataPath), 아직 저장 코드 없음
+  - 적·데브리 일정(DebrisSpawner)을 임무 데이터로 → 위 CSV/시트 작업과 같이
+- 멀티(호스트 권한 협동) 대비:
+  - 입력: TetherPlayer가 GB.Held·LMB 등을 직접 읽음 → 입력을 명령 구조체(이동·조준·발사·무기)로 한 번 모으고 시뮬레이션은 그것만 쓰게 (원격 플레이어 = 네트워크에서 받은 명령)
+  - 플레이어 하나 가정: TetherPlayer.Main(적이 노림)·HUD·카메라 → 플레이어 목록 + 가장 가까운/어그로 대상, HUD·카메라는 로컬 플레이어만
+  - 피해·경제 결정은 호스트만: Debris.Hit · StationSection.Damage · Station(He3·건설·업그레이드). 지금도 Station 값은 private set이라 쓰는 곳이 한정 → 그 입구에서 호스트 확인
+  - 일시정지(Esc)가 Time.timeScale = 0 → 멀티에선 메뉴만 열고 시간은 안 멈춤 (히트스톱 금지와 같은 이유)
+  - 연출(GrayboxFx·FpTracer·PixelFx·탄·탄피 풀)은 각자 로컬 — 동기화 안 함. 시뮬레이션 Random은 호스트만, 연출 Random은 아무나
+  - static 상태: 정의(WeaponDefs 등 readonly)·풀·캐시는 괜찮음, 한 판 상태(LastKillText 같은 것)는 이벤트나 세션 객체로
 
 ## 나중에 (아이디어)
 - 위·아래로 쌓는 확장: 지금은 막음. 새 모듈을 추가할 때 위아래로 확장할 동기(전용 모듈·보너스 등)와 정거장 종류 지정(종류별 확장 모양)을 같이 정하기.

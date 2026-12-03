@@ -36,9 +36,11 @@ namespace ProjectN
             Vector3 sunFwd = sun.transform.forward;
             Vector3 away = new Vector3(-sunFwd.x, 0f, -sunFwd.z).normalized;
             shine.transform.rotation = Quaternion.LookRotation((Vector3.up + away * 0.6f).normalized);
+            ToonShading.SetFill(shine);   // v045 툰 셰이더의 그늘 쪽 반사광
 
             StarField stars = BuildBackdrop(sun.transform.forward);
             Station station = Station.Build();
+            station.gameObject.AddComponent<ToonSweep>();   // v045 정거장 모듈 툰 셰이딩 (새 재질도 0.5초마다)
             GameObject player = BuildPlayer();
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
@@ -87,6 +89,7 @@ namespace ProjectN
             p.AddComponent<Companion>();   // 등의 척추 보조 AI (몸체 부품을 여기서 붙임 → 1인칭에서 몸과 같이 숨김)
             GB.SetLayer(p, GB.PlayerLayer);
             p.AddComponent<TetherPlayer>();
+            p.AddComponent<PlayerAnim>();   // v041 3인칭 움직임 (TetherPlayer 다음에: 스스로 등록)
             return p;
         }
 

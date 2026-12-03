@@ -77,7 +77,14 @@ namespace ProjectN
         // v016 확장: 정거장이 커지면 궤도 반지름·생명선·수리 거리가 따라 늘어남
         private float OrbitR => station != null ? Mathf.Max(orbitRadius, station.Extent + 9f) : orbitRadius;
         private float RangeR => station != null ? Mathf.Max(maxRange, station.Extent + 45f) : maxRange;
-        public Vector3 BackPoint => transform.TransformPoint(new Vector3(0f, 0.05f, -0.3f));   // v036 배낭 아래 회색 받침 (생명선 연결)
+        public Vector3 BackPoint => Anim != null ? Anim.BackPoint : transform.TransformPoint(new Vector3(0f, 0.05f, -0.3f));   // v036 배낭 아래 회색 받침 (생명선 연결) · v041 몸 움직임을 따라감
+        public PlayerAnim Anim { get; set; }   // v041 3인칭 움직임 (PlayerAnim이 스스로 등록)
+        public bool FirstPerson => cam != null && cam.FirstPerson;
+        public float MoveSpeedMax => FirstPerson ? fpSpeed : OrbitSpeedNow * Mathf.Deg2Rad * OrbitR;   // 지금 시점의 최고 이동 속도 (m/s)
+        // v044 전술 뷰 공전 속도: 카메라를 가까이 당길수록 느리게 (25m 40°/초 → 100m 이상 70°/초) — 가까이서 건설·수리할 때 화면 쏠림을 줄임
+        public float OrbitSpeedNow => cam != null ? orbitSpeed * Mathf.Lerp(40f / 70f, 1f, Mathf.InverseLerp(25f, 100f, cam.Distance)) : orbitSpeed;
+        public Vector3 RepairPoint { get; private set; }   // 수리 빔이 닿은 곳 (3인칭 오른팔이 가리킴)
+        public Vector3 HandTip => Anim != null && Anim.HasArms ? Anim.HandR : transform.TransformPoint(new Vector3(0.38f, 0.1f, 0.65f));   // 3인칭 수리 빔 시작점
 
         private Rigidbody rb;
         private OrbitCamera cam;
@@ -216,7 +223,7 @@ namespace ProjectN
             Vector3 f = frame * Vector3.up, r = frame * Vector3.right;
             Vector3 want = f.normalized * iz + r.normalized * ix;
             if (want.sqrMagnitude > 1f) want.Normalize();
-            float linSpeed = orbitSpeed * Mathf.Deg2Rad * OrbitR;
+            float linSpeed = OrbitSpeedNow * Mathf.Deg2Rad * OrbitR;
             tanVel = Vector3.MoveTowards(tanVel, want * linSpeed, linSpeed * 12f * dt);
             tanVel = Vector3.ProjectOnPlane(tanVel, n);
 
@@ -309,10 +316,43 @@ namespace ProjectN
         // v035 생명선: 마디 줄 물리 (베를레 적분, 무중력). 늘어나지 않고 느슨하면 휘어 떠다님, 플레이어가 움직이면 끌려가며 출렁임
         //  - 길이 = 거리 × 1.15 + 1.5m: 멀어지면 바로 풀리고, 가까워지면 초당 4m씩 감김 (감개)
         //  - 정거장 겉면에 걸리면 밀려나 면을 따라 감김 (마디마다 반지름 12cm)
-        private Vector3[] rp, rpPrev;
-        private float ropeLen;
+        private Vector3[] rp, rpPrev, guide;
+        private float ropeLen, guideW;
         private static readonly Collider[] ropeCols = new Collider[8];
         private const float RopeR = 0.12f;
+
+        // v041 전술 뷰: 플레이어가 정거장 둘레를 빠르게(초당 30m 넘게) 돌아 줄이 채찍처럼 휘둘려 금방 엉킴 →
+        //  줄이 갈 '모양'(에어록에서 바깥으로 나와 정거장 둘레를 따라 플레이어까지 도는 호)을 만들어 마디를 그쪽으로 천천히 당기고 더 빨리 멈추게.
+        //  모양 위로 느린 출렁임을 얹어 살아 있게. 1인칭은 예전 그대로 (시점을 바꾸면 0.5초에 걸쳐 섞임)
+        private float BuildGuide(Vector3 a, Vector3 b, int n)
+        {
+            if (guide == null || guide.Length != n) guide = new Vector3[n];
+            Vector3 c = station.transform.position;
+            Vector3 da = a - c, db = b - c;
+            float ra = Mathf.Max(0.5f, da.magnitude), rb = Mathf.Max(0.5f, db.magnitude);
+            da /= ra; db /= rb;
+            float clear = station.Extent + 2f;   // 모듈 끝보다 2m 바깥으로 돎
+            Vector3 chord = b - a;
+            Vector3 side = Vector3.Cross(chord, (a + b) * 0.5f - c);
+            side = side.sqrMagnitude > 1e-4f ? side.normalized : Vector3.up;
+            float tt = Time.time, len = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (n - 1f);
+                Vector3 dir = Vector3.Slerp(da, db, t);
+                float r = Mathf.Lerp(ra, rb, t);
+                r += Mathf.Max(0f, clear - r) * Mathf.SmoothStep(0f, 1f, t / 0.3f);
+                float hump = Mathf.Sin(t * Mathf.PI);
+                Vector3 g = c + dir * r
+                    + side * (hump * 0.8f * Mathf.Sin(tt * 0.6f + t * 2.2f))
+                    + dir * (hump * 0.5f * Mathf.Sin(tt * 0.43f + t * 1.7f));
+                if (i == 0) g = a;
+                else if (i == n - 1) g = b;
+                guide[i] = g;
+                if (i > 0) len += Vector3.Distance(guide[i - 1], g);
+            }
+            return len;
+        }
 
         private void DrawLifeline()
         {
@@ -320,23 +360,38 @@ namespace ProjectN
             int n = RopePoints;
             float dist = Vector3.Distance(a, b);
             float want = Mathf.Max(3f, dist * 1.15f + 1.5f);
+            float rawDt = Mathf.Min(Time.deltaTime, 1f / 30f);
+            guideW = Mathf.MoveTowards(guideW, cam.FirstPerson ? 0f : 1f, rawDt * 2f);
+            if (guideW > 0f)
+            {
+                float gl = BuildGuide(a, b, n);
+                want = Mathf.Lerp(want, Mathf.Max(want, gl * 1.06f + 0.8f), guideW);
+            }
             if (rp == null)
             {
                 rp = new Vector3[n];
                 rpPrev = new Vector3[n];
-                for (int i = 0; i < n; i++) rp[i] = rpPrev[i] = Vector3.Lerp(a, b, i / (n - 1f));
+                for (int i = 0; i < n; i++) rp[i] = rpPrev[i] = guideW > 0f ? guide[i] : Vector3.Lerp(a, b, i / (n - 1f));
                 ropeLen = want;
             }
-            float dt = Mathf.Min(Time.deltaTime, 1f / 30f);
+            float dt = rawDt;
             if (dt > 0f)
             {
                 ropeLen = want > ropeLen ? want : Mathf.MoveTowards(ropeLen, want, 4f * dt);
                 float seg = ropeLen / (n - 1);
+                float keep = Mathf.Lerp(0.985f, 0.86f, guideW);   // 조금씩 멈춤 (전술 뷰는 더 빨리)
+                float pull = guideW * (1f - Mathf.Exp(-4f * dt));
                 for (int i = 1; i < n - 1; i++)
                 {
-                    Vector3 v = (rp[i] - rpPrev[i]) * 0.985f;   // 조금씩 멈춤
+                    Vector3 v = (rp[i] - rpPrev[i]) * keep;
                     rpPrev[i] = rp[i];
                     rp[i] += v;
+                    if (pull > 0f)
+                    {
+                        Vector3 d = (guide[i] - rp[i]) * pull;   // 모양 쪽으로 (속도로 남지 않게 직전 자리도 같이 옮김)
+                        rp[i] += d;
+                        rpPrev[i] += d * 0.7f;
+                    }
                 }
                 rp[0] = a;
                 rp[n - 1] = b;
@@ -406,6 +461,7 @@ namespace ProjectN
             if ((hit.point - rb.position).sqrMagnitude > rr * rr) { RepairTooFar = true; return; }
             if (!sec.Repair(repairRate * Time.deltaTime)) return;
             Repairing = true;
+            RepairPoint = hit.point;
             beam.SetPosition(0, cam.GunTip);
             beam.SetPosition(1, hit.point);
         }
@@ -428,7 +484,7 @@ namespace ProjectN
         private void UpdateWeapon(bool fp)
         {
             float now = Time.time;
-            WeaponDef cutter = WeaponDefs.All[3];
+            WeaponDef cutter = WeaponDefs.Cutter;
             if (now >= gaugeIdleAt) gauge = Mathf.Min(cutter.Gauge, gauge + cutter.GaugeRegen * Time.deltaTime);
             if (overheat && gauge >= cutter.Gauge) overheat = false;
             WeaponDef w = Weapon;
@@ -470,14 +526,18 @@ namespace ProjectN
                     nextFire = now + Mathf.Max(0f, w.Interval - w.Charge);
                     break;
                 case WeaponKind.Cutter:   // 게이지 100 = 5초 연속, 바닥나면 가득 찰 때까지 과열
+                {
                     if (overheat || now < nextFire) break;
                     nextFire = now + w.Interval;
-                    gauge -= w.Gauge / (w.GaugeTime * w.Rate);
+                    float cost = w.Gauge / (w.GaugeTime * w.Rate);
+                    FireCutter(w);
+                    if (LastRepairShotTime >= now) cost *= 1f - w.RepairGaugeSave;   // v042 아군 수리 땐 게이지를 덜 씀 (10초 연속)
+                    gauge -= cost;
                     gaugeIdleAt = now + 0.6f;
                     if (gauge <= 0f) { gauge = 0f; overheat = true; }
-                    FireCutter(w);
                     cam.Recoil(w);
                     break;
+                }
                 default:
                     if (reloading || now < nextFire) break;
                     if (ammo[weaponIndex] <= 0) { StartReload(); break; }
@@ -491,14 +551,17 @@ namespace ProjectN
             }
         }
 
+        public float SwitchDelay { get; private set; } = 0.25f;   // v042 마지막 무기 교체 시간 (플레어가 끼면 0.15초)
+
         private void Switch(int i)
         {
+            SwitchDelay = Mathf.Min(Weapon.SwitchTime, WeaponDefs.All[i].SwitchTime);
             weaponIndex = i;
             reloading = false;
             charging = false;
             bloom = WeaponDefs.All[i].SpreadBase;
             burst = 0;
-            nextFire = Mathf.Max(nextFire, Time.time + 0.25f);
+            nextFire = Mathf.Max(nextFire, Time.time + SwitchDelay);
             if (Weapon.Mag > 0 && ammo[i] <= 0) StartReload();
         }
 
@@ -582,8 +645,24 @@ namespace ProjectN
                 Apply(w, h, dmg, dir, 0f);
                 dmg *= 1f - w.PierceFalloff;
             }
-            cam.Tracer(end, w.Tracer, 0.012f, 0.3f, 0.25f);                                     // 빛 번짐
-            cam.Tracer(end, Color.Lerp(w.Tracer, Color.white, 0.6f), 0.006f, 0.09f, 0.2f);        // 심
+            // v041 더 굵고 오래 남는 빔 + 맞은 곳 충격파
+            //  v042 빔을 감던 번개(꺾인 선)는 뺌 → 직선 궤적을 따라 고리가 줄지어 생겼다 앞쪽부터 사라짐 (코일 가속의 흔적)
+            cam.Tracer(end, w.Tracer, 0.014f, 0.42f, 0.34f);                                    // 빛 번짐
+            cam.Tracer(end, Color.Lerp(w.Tracer, Color.white, 0.6f), 0.007f, 0.12f, 0.24f);     // 심
+            Vector3 s0 = from + dir * 3f;   // 고리는 눈앞을 가리지 않게 3m 앞부터
+            float bl = Vector3.Dot(end - s0, dir);
+            if (bl > 1f)
+            {
+                int rings = Mathf.Clamp(Mathf.RoundToInt(bl / 4f), 2, 14);
+                Color rc = Color.Lerp(w.Tracer, Color.white, 0.3f);
+                for (int i = 0; i < rings; i++)
+                {
+                    float t = (i + 0.5f) / rings;
+                    GrayboxFx.Ring(s0 + dir * (bl * t), dir, Mathf.Lerp(0.32f, 0.14f, t), rc, 0.03f, Mathf.Lerp(0.26f, 0.12f, t));
+                }
+            }
+            PixelFx.Play(PixelFx.Starburst, end, Vector3.zero, 0.03f, null, 1.2f, 1f, w.Tracer);
+            GrayboxFx.Ring(end, -dir, 0.9f, Color.Lerp(w.Tracer, Color.white, 0.4f), 0.06f, 0.14f);
         }
 
         // v039 WP06 우클릭: 스마트 시한 신관 공중 폭발탄 (거리측정기 연동)
@@ -635,7 +714,7 @@ namespace ProjectN
         {
             Vector3 from = cam.transform.position;
             if (!Physics.Raycast(from, dir, out RaycastHit hit, w.Range, GB.ShootMask, QueryTriggerInteraction.Ignore)) return from + dir * w.Range;
-            Apply(w, hit, dmg, dir, knock);
+            Apply(w, hit, dmg * w.Falloff(hit.distance), dir, knock);   // v042 회전 산탄총 14~28m 감쇄
             return hit.point;
         }
 
@@ -648,19 +727,24 @@ namespace ProjectN
                 LastHitTime = Time.time;
                 if (hit.collider.GetComponent<Weakpoint>() != null) LastWeakHitTime = Time.time;
                 WeaponFx.HitSpark(hit.point, dir, 0.6f);   // v027 Project_D 몹 피격 도트 (1인칭은 가까워 작게)
-                if (d.HitFp(dmg, hit.collider, cam.transform.position, w)) { Kills++; LastKillTime = Time.time; return; }
+                Debris.FpHitting = true;   // v042 표식 보너스 1인칭 몫(+20%)
+                bool killed = d.HitFp(dmg, hit.collider, cam.transform.position, w);
+                Debris.FpHitting = false;
+                if (killed) { Kills++; LastKillTime = Time.time; return; }
                 if (knock > 0f) d.Knock(dir * knock);
                 if (w.SuppressSlow > 0f) d.SlowFor(w.SuppressSlow, w.SuppressTime);
                 if (w.BurnDps > 0f && d.Kind == TargetKind.Enemy) d.Burn(w.BurnDps, w.BurnTime);
                 if (w.MarkBonus > 0f) d.Mark(w.MarkBonus, w.MarkTime);
                 return;
             }
-            // v028 큰 잔해: 맞으면 밀림 (물리 몸체)
-            if (hit.collider.GetComponentInParent<WreckBurn>() != null)
+            // v028 큰 잔해: 맞으면 밀림 (물리 몸체) · v043 판재 잔해는 깎여 부서짐
+            WreckBurn wreck = hit.collider.GetComponentInParent<WreckBurn>();
+            if (wreck != null)
             {
+                WeaponFx.HitSpark(hit.point, dir, 0.6f);
+                if (wreck.IsPlate) { LastHitTime = Time.time; wreck.HitPlate(dmg, hit.point, dir); return; }
                 if (hit.rigidbody != null && !hit.rigidbody.isKinematic)
                     hit.rigidbody.AddForceAtPosition(dir * Mathf.Clamp(dmg * 0.05f, 0.2f, 6f), hit.point, ForceMode.Impulse);
-                WeaponFx.HitSpark(hit.point, dir, 0.6f);
                 return;
             }
             // 아군 정거장 (연결관·빈 자리 뼈대는 그 자리 모듈, 비었으면 코어)

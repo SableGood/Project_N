@@ -3,28 +3,33 @@ using UnityEngine;
 
 namespace ProjectN
 {
-    // 전술 뷰 왼쪽 위: 정거장 실루엣 (스타크래프트 유닛 상태 창처럼, v016)
-    //  - 모듈마다 모서리 선(와이어) + 옅은 면. 색 = 업그레이드 단계 주황 → 노랑 → 하늘, 투명도 = 내구도 (낮을수록 흐림)
-    //    잔해는 깜빡임, 꺼지면 어둡게, 고른 모듈은 흰색. 빈 자리는 회색 상자
-    //  - 전용 레이어(GB.WireLayer)에 복제 메시를 두고 전용 카메라가 작은 RenderTexture로 그림 (메인·배경 카메라는 이 레이어를 안 그림)
-    //  - 복제는 원본 위치·회전을 매 프레임 따라감 (포탑이 도는 것도 보임). 0.4초마다 모듈이 바뀌었는지 보고 다시 만듦
+    // 전술 뷰 오른쪽 위: 정거장 구조도 (스타크래프트 유닛 상태 창처럼, v016)
+    //  v041 다시 만듦 — 예전엔 모듈의 모든 메시(포탑·탱크·장식) 모서리를 반투명 한 색으로 겹쳐 그려, 뒤쪽 선이 비쳐 뭐가 뭔지 구분이 안 됐음
+    //  - 모듈마다 몸체 각기둥 하나(자리 모양 그대로: 코어·테더 큰 팔각 · 기능 모듈 작은 팔각 · 추진기 육각) + 연결관 상자
+    //  - 불투명한 어두운 면 + 밝은 모서리 선: 앞 모듈이 뒤 모듈을 가림 (깊이). 면을 2% 줄여 앞면 모서리는 보이고 뒷면 모서리는 가려짐
+    //  - 색 = 모듈 종류 (코어 흰색 · 테더 청록 · 추진기 파랑 · 요격 빨강 · 방어 노랑 · 로봇팔 보라), 밝기 = 내구도
+    //    잔해는 빨갛게 깜빡임 · 꺼짐(동력 부족·꺼 둠)은 잿빛 · 고른 모듈은 흰 선 · 마우스를 올린 모듈은 밝게. 빈 자리는 회색 선만
+    //  - 모듈 위에 종류 글자 한 자 (HUD가 Labels를 그림, 가까운 것 먼저·겹치면 뒤엣것은 뺌)
+    //  - 전용 레이어(GB.WireLayer)에 두고 전용 카메라가 작은 RenderTexture로 그림. 복제가 아니라 자리 모양으로 만들어서 매 프레임 부품을 따라가지 않음
     //  - 끌면 돌아감(Rotate), 누르면 그 모듈·빈 자리(Pick)
     public class StationWire : MonoBehaviour
     {
-        public const int Res = 150;   // 도트 느낌: 화면에는 2배쯤으로 늘려 그림 (점 필터)
+        public const int Res = 150;   // 도트 느낌: 화면에는 2배로 늘려 그림 (점 필터)
 
         public RenderTexture Texture => rt;
         public ModuleSlot Highlight { get; set; }
         public ModuleSlot Selected { get; set; }
 
-        private class Part { public Transform src, dst; public Renderer srcR; }
+        public struct WireLabel { public Vector2 Uv; public string Text; public Color Color; }
+        public readonly List<WireLabel> Labels = new List<WireLabel>();
+
         private class Proxy
         {
             public StationSection sec;
             public ModuleSlot slot;
-            public Transform root;
-            public readonly List<Part> parts = new List<Part>();
+            public Transform root, body;
             public Material line, fill;
+            public float halfLen, radius;
             public string sig;
         }
 
@@ -34,21 +39,65 @@ namespace ProjectN
         private Transform root;
         private readonly Dictionary<Object, Proxy> proxies = new Dictionary<Object, Proxy>();
         private readonly List<Object> drop = new List<Object>();
-        private float yaw = 35f, pitch = 28f, nextScan;
+        private readonly List<Proxy> order = new List<Proxy>();
+        private float yaw = 35f, pitch = 30f, nextScan;
         private Vector3 center;
         private float radius = 15f;
         private bool shown = true;
 
-        private static readonly Dictionary<Mesh, Mesh> edgeCache = new Dictionary<Mesh, Mesh>();
-        private static Mesh boxEdges;
-        private static Material baseMat;
+        private static readonly Dictionary<string, Mesh> meshCache = new Dictionary<string, Mesh>();
+        private static Material jointFill, jointLine;
+        private static Shader unlit;
+        private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         private static readonly Dictionary<ModuleType, int> maxTier = new Dictionary<ModuleType, int>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { edgeCache.Clear(); boxEdges = null; baseMat = null; maxTier.Clear(); }
+        private static void ResetStatics() { meshCache.Clear(); jointFill = jointLine = null; unlit = null; maxTier.Clear(); }
 
         private static readonly Color Orange = new Color(1f, 0.55f, 0.15f), Yellow = new Color(1f, 0.88f, 0.25f), Sky = new Color(0.45f, 0.85f, 1f);
-        private static readonly Color Empty = new Color(0.6f, 0.66f, 0.76f);
+        private static readonly Color Empty = new Color(0.55f, 0.6f, 0.7f), Wreck = new Color(1f, 0.3f, 0.25f), OffCol = new Color(0.5f, 0.52f, 0.55f);
+
+        // 종류 색 · 글자 (HUD 안내 줄도 이걸 씀)
+        public static readonly ModuleType[] LegendTypes = { ModuleType.Core, ModuleType.Tether, ModuleType.Thruster, ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };
+        public static Color TypeColor(ModuleType t)
+        {
+            switch (t)
+            {
+                case ModuleType.Core: return new Color(0.92f, 0.92f, 0.88f);
+                case ModuleType.Tether: return new Color(0.35f, 0.95f, 0.75f);
+                case ModuleType.Thruster: return new Color(0.45f, 0.7f, 1f);
+                case ModuleType.Interceptor: return new Color(1f, 0.42f, 0.35f);
+                case ModuleType.Defense: return new Color(1f, 0.8f, 0.3f);
+                case ModuleType.RobotArm: return new Color(0.78f, 0.55f, 1f);
+            }
+            return Empty;
+        }
+        public static string TypeGlyph(ModuleType t)
+        {
+            switch (t)
+            {
+                case ModuleType.Core: return "코";
+                case ModuleType.Tether: return "테";
+                case ModuleType.Thruster: return "추";
+                case ModuleType.Interceptor: return "요";
+                case ModuleType.Defense: return "방";
+                case ModuleType.RobotArm: return "팔";
+            }
+            return "?";
+        }
+        public static string TypeShort(ModuleType t)
+        {
+            switch (t)
+            {
+                case ModuleType.Core: return "코어";
+                case ModuleType.Tether: return "테더";
+                case ModuleType.Thruster: return "추진";
+                case ModuleType.Interceptor: return "요격";
+                case ModuleType.Defense: return "방어";
+                case ModuleType.RobotArm: return "로봇팔";
+            }
+            return "";
+        }
 
         public void Init(Station st)
         {
@@ -72,6 +121,7 @@ namespace ProjectN
         void OnDestroy()
         {
             if (rt != null) rt.Release();
+            foreach (Proxy p in proxies.Values) Kill(p);
             if (root != null) Destroy(root.gameObject);
             if (cam != null) Destroy(cam.gameObject);
         }
@@ -83,6 +133,7 @@ namespace ProjectN
             shown = on;
             cam.enabled = on;
             root.gameObject.SetActive(on);
+            if (!on) Labels.Clear();
         }
 
         public void Rotate(Vector2 d)
@@ -114,59 +165,73 @@ namespace ProjectN
         {
             if (station == null || !shown) return;
             if (Time.unscaledTime >= nextScan) { nextScan = Time.unscaledTime + 0.4f; Scan(); }
-            float blink = Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.35f ? 1f : 0.35f;
+            root.SetPositionAndRotation(station.transform.position, station.transform.rotation);   // 정거장 기준 자리로 만들었으니 루트만 따라감
+            bool blink = Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.35f;
             foreach (Proxy p in proxies.Values)
             {
-                foreach (Part pt in p.parts)
-                {
-                    if (pt.src == null) continue;
-                    bool on = pt.src.gameObject.activeInHierarchy && (pt.srcR == null || pt.srcR.enabled);
-                    if (pt.dst.gameObject.activeSelf != on) pt.dst.gameObject.SetActive(on);
-                    if (!on) continue;
-                    pt.dst.SetPositionAndRotation(pt.src.position, pt.src.rotation);
-                    pt.dst.localScale = pt.src.lossyScale;
-                }
-                Color c;
-                float la, fa;
+                Color line, fill;
+                bool sel = p.slot != null && p.slot == Selected, hov = !sel && p.slot != null && p.slot == Highlight;
                 if (p.sec != null)
                 {
                     StationSection m = p.sec;
-                    c = TierColor(Tier01(m));
+                    Color c = TypeColor(m.Type);
                     float h = m.Hp01;
-                    la = Mathf.Lerp(0.22f, 1f, h);
-                    fa = 0.05f + 0.13f * h;
-                    if (m.State == SectionState.Wrecked) { la *= blink; fa *= blink; }
-                    if (!m.Operational) c = new Color(c.r * 0.5f, c.g * 0.5f, c.b * 0.5f);
-                    if (p.slot != null && p.slot == Selected) c = Color.white;
-                    else if (p.slot != null && p.slot == Highlight) c = Color.Lerp(c, Color.white, 0.45f);
+                    line = c * Mathf.Lerp(0.5f, 1f, h);
+                    fill = c * (0.16f + 0.2f * h);
+                    if (m.State == SectionState.Wrecked) { line = blink ? Wreck : Wreck * 0.35f; fill = c * 0.08f; }
+                    else if (!m.Operational) { line = Color.Lerp(c, OffCol, 0.65f) * 0.75f; fill = OffCol * 0.12f; }
+                    if (sel) { line = Color.white; fill = c * 0.45f; }
+                    else if (hov) { line = Color.Lerp(line, Color.white, 0.5f); fill = c * 0.32f; }
                 }
                 else
                 {
-                    c = p.slot != null && (p.slot == Selected || p.slot == Highlight) ? Color.white : Empty;
-                    la = 0.35f;
-                    fa = 0f;
+                    line = sel || hov ? Color.white : Empty * 0.6f;
+                    fill = Color.black;
                 }
-                p.line.color = new Color(c.r, c.g, c.b, la);
-                p.fill.color = new Color(c.r, c.g, c.b, fa);
+                line.a = fill.a = 1f;
+                p.line.SetColor(BaseColor, line);
+                if (p.fill != null) p.fill.SetColor(BaseColor, fill);
             }
             // 카메라: 정거장 둘레를 돎 (끌어서 돌린 각도), 전체가 들어오게
             Quaternion q = Quaternion.Euler(pitch, yaw, 0f);
             float dist = radius / Mathf.Sin(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * 1.02f;
             cam.transform.SetPositionAndRotation(center - q * Vector3.forward * dist, q);
+            BuildLabels();
         }
 
-        // 모듈·빈 자리가 바뀌었으면 복제를 다시 만듦, 정거장 범위도 다시 잼
+        // 모듈 위 종류 글자: 카메라에 가까운 것부터, 이미 놓은 글자와 겹치면 뺌
+        private void BuildLabels()
+        {
+            Labels.Clear();
+            order.Clear();
+            foreach (Proxy p in proxies.Values) if (p.sec != null && p.body != null) order.Add(p);
+            Vector3 cp = cam.transform.position;
+            order.Sort((a, b) => (a.body.position - cp).sqrMagnitude.CompareTo((b.body.position - cp).sqrMagnitude));
+            foreach (Proxy p in order)
+            {
+                Vector3 v = cam.WorldToViewportPoint(p.body.position);
+                if (v.z <= 0f || v.x < 0.03f || v.x > 0.97f || v.y < 0.03f || v.y > 0.97f) continue;
+                var uv = new Vector2(v.x, v.y);
+                bool clash = false;
+                foreach (WireLabel l in Labels) if ((l.Uv - uv).sqrMagnitude < 0.065f * 0.065f) { clash = true; break; }
+                if (clash) continue;
+                Color c = p.sec.State == SectionState.Wrecked ? Wreck : !p.sec.Operational ? OffCol : TypeColor(p.sec.Type);
+                Labels.Add(new WireLabel { Uv = uv, Text = TypeGlyph(p.sec.Type), Color = c });
+            }
+        }
+
+        // 모듈·빈 자리가 바뀌었으면 다시 만듦, 정거장 범위도 다시 잼
         private void Scan()
         {
             var want = new HashSet<Object>();
             foreach (StationSection m in station.Sections)
             {
-                if (m == null || m.State == SectionState.Lost) continue;
+                if (m == null || m.State == SectionState.Lost || m.Slot == null) continue;
                 want.Add(m);
-                string sig = Sig(m);
+                string sig = $"{m.Type}_{m.Slot.GetInstanceID()}";
                 if (proxies.TryGetValue(m, out Proxy p) && p.sig == sig) continue;
                 if (p != null) Kill(p);
-                p = BuildSection(m);
+                p = Build(m.Slot, m);
                 p.sig = sig;
                 proxies[m] = p;
             }
@@ -175,111 +240,79 @@ namespace ProjectN
                 if (s == null || s.Fixed || s.Module != null || !s.Attached) continue;
                 want.Add(s);
                 if (proxies.ContainsKey(s)) continue;
-                proxies[s] = BuildEmpty(s);
+                proxies[s] = Build(s, null);
             }
             drop.Clear();
             foreach (Object key in proxies.Keys) if (key == null || !want.Contains(key)) drop.Add(key);
             foreach (Object key in drop) { Kill(proxies[key]); proxies.Remove(key); }
 
-            // 범위 (멀리 뻗은 채집관 등은 처음부터 뺐음)
+            // 범위 (정거장 기준 자리 → 세상)
             bool any = false;
             Bounds b = new Bounds(station.transform.position, Vector3.one);
             foreach (Proxy p in proxies.Values)
-                foreach (Part pt in p.parts)
-                {
-                    if (pt.srcR == null || !pt.srcR.enabled) continue;
-                    if (!any) { b = pt.srcR.bounds; any = true; }
-                    else b.Encapsulate(pt.srcR.bounds);
-                }
+            {
+                if (p.body == null || p.slot == null) continue;
+                var pb = new Bounds(station.transform.TransformPoint(p.slot.Center), Vector3.one * (Mathf.Max(p.halfLen, p.radius) * 2f));
+                if (!any) { b = pb; any = true; }
+                else b.Encapsulate(pb);
+            }
             center = b.center;
-            radius = Mathf.Max(8f, b.extents.magnitude);
+            radius = Mathf.Max(8f, b.extents.magnitude * 0.85f);
         }
 
-        private static string Sig(StationSection m)
+        private static Material NewMat()
         {
-            int n = m.GetComponentsInChildren<MeshFilter>(true).Length;
-            return $"{(m.Node != null ? m.Node.Code : "L" + m.Level)}_{n}";
+            if (unlit == null) unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            return new Material(unlit);
         }
 
-        private Proxy NewProxy(string name)
+        // 자리 하나: 몸체 각기둥(지은 모듈은 면+선, 빈 자리는 선만) + 연결관
+        private Proxy Build(ModuleSlot s, StationSection m)
         {
-            if (baseMat == null) baseMat = new Material(Shader.Find("Sprites/Default"));
-            var p = new Proxy { line = new Material(baseMat), fill = new Material(baseMat) };
-            p.root = new GameObject(name).transform;
+            var p = new Proxy { sec = m, slot = s, line = NewMat(), fill = m != null ? NewMat() : null };
+            p.root = new GameObject("W_" + s.name).transform;
             p.root.SetParent(root, false);
             p.root.gameObject.layer = GB.WireLayer;
-            return p;
-        }
-
-        private Proxy BuildSection(StationSection m)
-        {
-            Proxy p = NewProxy("W_" + m.name);
-            p.sec = m;
-            p.slot = m.Slot;
-            foreach (MeshFilter mf in m.GetComponentsInChildren<MeshFilter>(true)) AddPart(p, mf);
-            if (m.Slot != null)
+            PrismSpec sh = s.Shape;
+            p.halfLen = sh.Length * 0.5f;
+            p.radius = sh.Radius;
+            p.body = Piece(p.root, "b", s.Center, s.Rot, sh.Sides, sh.Apothem, sh.Length, p.fill, p.line);
+            if (s.Geom.HasJoint)
             {
-                Transform j = m.Slot.transform.Find("Joint");
-                if (j != null) AddPart(p, j.GetComponent<MeshFilter>());
+                if (jointFill == null)
+                {
+                    jointFill = NewMat(); jointFill.SetColor(BaseColor, new Color(0.07f, 0.075f, 0.09f, 1f));
+                    jointLine = NewMat(); jointLine.SetColor(BaseColor, new Color(0.38f, 0.4f, 0.46f, 1f));
+                }
+                PrismSpec j = Hull.Joint;
+                Piece(p.root, "j", s.Geom.JointCenter, s.Geom.JointRot, j.Sides, j.Apothem, j.Length, m != null ? jointFill : null, jointLine);
             }
             return p;
         }
 
-        // 빈 자리: 몸체 크기 상자 선 + 연결관
-        private Proxy BuildEmpty(ModuleSlot s)
+        private static Transform Piece(Transform parent, string name, Vector3 localPos, Quaternion localRot, int sides, float apothem, float length, Material fill, Material line)
         {
-            Proxy p = NewProxy("W_" + s.name);
-            p.slot = s;
-            var box = new GameObject("Box").transform;
-            box.SetParent(s.transform, false);
-            box.localPosition = s.Center;
-            box.localRotation = s.Rot;
-            box.localScale = new Vector3(s.Shape.Apothem * 2f, s.Shape.Length, s.Shape.Apothem * 2f);
-            var dst = new GameObject("w");
-            dst.layer = GB.WireLayer;
-            dst.transform.SetParent(p.root, false);
-            dst.AddComponent<MeshFilter>().sharedMesh = BoxEdges();
-            var r = dst.AddComponent<MeshRenderer>();
-            r.sharedMaterial = p.line;
-            Off(r);
-            p.parts.Add(new Part { src = box, dst = dst.transform });
-            Transform j = s.transform.Find("Joint");
-            if (j != null) AddPart(p, j.GetComponent<MeshFilter>());
-            return p;
-        }
-
-        private void AddPart(Proxy p, MeshFilter mf)
-        {
-            if (mf == null || mf.sharedMesh == null || mf.GetComponentInParent<NoTint>() != null) return;   // 화염·빔 표시물은 뺌
-            Renderer r = mf.GetComponent<Renderer>();
-            if (r == null) return;
-            Bounds b = r.bounds;
-            if (b.extents.magnitude > 30f || (b.center - station.transform.position).magnitude > 70f) return;   // 480m 채집관·흡입구
-            Mesh e = Edges(mf.sharedMesh);
-            var dst = new GameObject("w");
-            dst.layer = GB.WireLayer;
-            dst.transform.SetParent(p.root, false);
-            if (e != null)
+            var go = new GameObject(name);
+            go.layer = GB.WireLayer;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = localRot;
+            if (fill != null)
             {
-                dst.AddComponent<MeshFilter>().sharedMesh = e;
-                var lr = dst.AddComponent<MeshRenderer>();
-                lr.sharedMaterial = p.line;
-                Off(lr);
+                go.AddComponent<MeshFilter>().sharedMesh = Prism(sides, apothem, length, false);
+                Off(go.AddComponent<MeshRenderer>(), fill);
             }
-            var fill = new GameObject("f");
-            fill.layer = GB.WireLayer;
-            fill.transform.SetParent(dst.transform, false);
-            fill.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
-            var fr = fill.AddComponent<MeshRenderer>();
-            var mats = new Material[Mathf.Max(1, mf.sharedMesh.subMeshCount)];
-            for (int i = 0; i < mats.Length; i++) mats[i] = p.fill;
-            fr.sharedMaterials = mats;
-            Off(fr);
-            p.parts.Add(new Part { src = mf.transform, dst = dst.transform, srcR = r });
+            var e = new GameObject("e");
+            e.layer = GB.WireLayer;
+            e.transform.SetParent(go.transform, false);
+            e.AddComponent<MeshFilter>().sharedMesh = Prism(sides, apothem, length, true);
+            Off(e.AddComponent<MeshRenderer>(), line);
+            return go.transform;
         }
 
-        private static void Off(Renderer r)
+        private static void Off(MeshRenderer r, Material m)
         {
+            r.sharedMaterial = m;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
             r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
@@ -290,12 +323,76 @@ namespace ProjectN
         {
             if (p == null) return;
             if (p.root != null) Destroy(p.root.gameObject);
-            foreach (Part pt in p.parts) if (pt.srcR == null && pt.src != null && pt.src.name == "Box") Destroy(pt.src.gameObject);
             if (p.line != null) Destroy(p.line);
             if (p.fill != null) Destroy(p.fill);
         }
 
-        // 화면 비율 좌표(0~1, 아래가 0)의 모듈·빈 자리 (몸체 범위 상자로 가장 가까운 것)
+        // 각기둥 (가운데 원점, 축 = 로컬 Y, 모서리 자리는 Hull과 같음). edges면 모서리 선, 아니면 2% 줄인 면
+        private static Mesh Prism(int sides, float apothem, float length, bool edges)
+        {
+            string key = $"{sides}_{apothem:F3}_{length:F3}_{(edges ? "e" : "f")}";
+            if (meshCache.TryGetValue(key, out Mesh cached) && cached != null) return cached;
+            float k = edges ? 1f : 0.98f;
+            float R = apothem / Mathf.Cos(Mathf.PI / sides) * k, h = length * 0.5f * k, step = 360f / sides;
+            var top = new Vector3[sides];
+            var bot = new Vector3[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                float a = (i * step - step * 0.5f) * Mathf.Deg2Rad;
+                top[i] = new Vector3(Mathf.Cos(a) * R, h, Mathf.Sin(a) * R);
+                bot[i] = new Vector3(Mathf.Cos(a) * R, -h, Mathf.Sin(a) * R);
+            }
+            var v = new List<Vector3>();
+            var idx = new List<int>();
+            var mesh = new Mesh { name = "WirePrism_" + key };
+            if (edges)
+            {
+                for (int i = 0; i < sides; i++)
+                {
+                    int j = (i + 1) % sides;
+                    v.Add(top[i]); v.Add(top[j]);
+                    v.Add(bot[i]); v.Add(bot[j]);
+                    v.Add(top[i]); v.Add(bot[i]);
+                }
+                for (int i = 0; i < v.Count; i++) idx.Add(i);
+                mesh.SetVertices(v);
+                mesh.SetIndices(idx, MeshTopology.Lines, 0);
+            }
+            else
+            {
+                // 옆면: 앞뒤 두 방향 삼각형을 다 넣음 (감김 방향·뒷면 제거와 상관없이 구멍 없음)
+                for (int i = 0; i < sides; i++)
+                {
+                    int j = (i + 1) % sides;
+                    int b0 = v.Count;
+                    v.Add(bot[i]); v.Add(top[i]); v.Add(top[j]); v.Add(bot[j]);
+                    idx.Add(b0); idx.Add(b0 + 1); idx.Add(b0 + 2); idx.Add(b0); idx.Add(b0 + 2); idx.Add(b0 + 3);
+                    idx.Add(b0); idx.Add(b0 + 2); idx.Add(b0 + 1); idx.Add(b0); idx.Add(b0 + 3); idx.Add(b0 + 2);
+                }
+                // 뚜껑 두 개 (부채꼴, 양면)
+                for (int c = 0; c < 2; c++)
+                {
+                    Vector3[] ring = c == 0 ? top : bot;
+                    int mid = v.Count;
+                    v.Add(new Vector3(0f, c == 0 ? h : -h, 0f));
+                    int b0 = v.Count;
+                    v.AddRange(ring);
+                    for (int i = 0; i < sides; i++)
+                    {
+                        int a = b0 + i, b = b0 + (i + 1) % sides;
+                        idx.Add(mid); idx.Add(a); idx.Add(b);
+                        idx.Add(mid); idx.Add(b); idx.Add(a);
+                    }
+                }
+                mesh.SetVertices(v);
+                mesh.SetTriangles(idx, 0);
+            }
+            mesh.RecalculateBounds();
+            meshCache[key] = mesh;
+            return mesh;
+        }
+
+        // 화면 비율 좌표(0~1, 아래가 0)의 모듈·빈 자리: 몸체 각기둥(돌린 상자)에 처음 닿는 것. 겹치면 지은 모듈 먼저
         public ModuleSlot Pick(Vector2 uv)
         {
             if (cam == null) return null;
@@ -304,98 +401,32 @@ namespace ProjectN
             float bd = float.MaxValue;
             foreach (Proxy p in proxies.Values)
             {
-                if (p.slot == null) continue;
-                bool any = false;
-                Bounds b = default;
-                if (p.sec == null) { b = p.slot.WorldBounds; any = true; }
-                else
-                    foreach (Part pt in p.parts)
-                    {
-                        if (pt.srcR == null || !pt.srcR.enabled) continue;
-                        if (!any) { b = pt.srcR.bounds; any = true; }
-                        else b.Encapsulate(pt.srcR.bounds);
-                    }
-                if (!any || !b.IntersectRay(ray, out float d)) continue;
-                if (p.sec == null) d += 2f;   // 겹치면 지은 모듈 먼저
-                if (d < bd) { bd = d; best = p.slot; }
+                if (p.slot == null || p.body == null) continue;
+                Vector3 o = p.body.InverseTransformPoint(ray.origin), d = p.body.InverseTransformDirection(ray.direction);
+                var ext = new Vector3(p.radius, p.halfLen, p.radius);
+                if (!RayBox(o, d, ext, out float t)) continue;
+                if (p.sec == null) t += 2f;
+                if (t < bd) { bd = t; best = p.slot; }
             }
             return best;
         }
 
-        // 모서리 선: 이웃 면과 꺾이는 모서리(25° 넘게)와 열린 가장자리만 (사각 면의 대각선은 뺌)
-        private class EdgeInfo { public Vector3 a, b, n; public int count; public bool sharp; }
-
-        private static Mesh Edges(Mesh m)
+        private static bool RayBox(Vector3 o, Vector3 d, Vector3 ext, out float tHit)
         {
-            if (edgeCache.TryGetValue(m, out Mesh cached)) return cached;
-            Mesh e = null;
-            if (m.isReadable)
+            float t0 = 0f, t1 = float.MaxValue;
+            tHit = 0f;
+            for (int i = 0; i < 3; i++)
             {
-                Vector3[] v = m.vertices;
-                var info = new Dictionary<(Vector3Int, Vector3Int), EdgeInfo>();
-                for (int sub = 0; sub < m.subMeshCount; sub++)
-                {
-                    if (m.GetTopology(sub) != MeshTopology.Triangles) continue;
-                    int[] t = m.GetTriangles(sub);
-                    for (int i = 0; i + 2 < t.Length; i += 3)
-                    {
-                        Vector3 p0 = v[t[i]], p1 = v[t[i + 1]], p2 = v[t[i + 2]];
-                        Vector3 n = Vector3.Cross(p1 - p0, p2 - p0);
-                        if (n.sqrMagnitude < 1e-12f) continue;
-                        n.Normalize();
-                        AddEdge(info, p0, p1, n);
-                        AddEdge(info, p1, p2, n);
-                        AddEdge(info, p2, p0, n);
-                    }
-                }
-                var verts = new List<Vector3>();
-                var idx = new List<int>();
-                foreach (EdgeInfo ei in info.Values)
-                {
-                    if (ei.count != 1 && !ei.sharp) continue;
-                    idx.Add(verts.Count); verts.Add(ei.a);
-                    idx.Add(verts.Count); verts.Add(ei.b);
-                }
-                if (verts.Count > 0)
-                {
-                    e = new Mesh { name = "Edges_" + m.name };
-                    if (verts.Count > 65000) e.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-                    e.SetVertices(verts);
-                    e.SetIndices(idx, MeshTopology.Lines, 0);
-                    e.RecalculateBounds();
-                }
+                float oi = o[i], di = d[i], e = ext[i];
+                if (Mathf.Abs(di) < 1e-6f) { if (oi < -e || oi > e) return false; continue; }
+                float a = (-e - oi) / di, b = (e - oi) / di;
+                if (a > b) { float tmp = a; a = b; b = tmp; }
+                t0 = Mathf.Max(t0, a);
+                t1 = Mathf.Min(t1, b);
+                if (t0 > t1) return false;
             }
-            edgeCache[m] = e;
-            return e;
-        }
-
-        private static void AddEdge(Dictionary<(Vector3Int, Vector3Int), EdgeInfo> info, Vector3 a, Vector3 b, Vector3 n)
-        {
-            Vector3Int ka = Q(a), kb = Q(b);
-            bool swap = ka.x > kb.x || (ka.x == kb.x && (ka.y > kb.y || (ka.y == kb.y && ka.z > kb.z)));
-            var key = swap ? (kb, ka) : (ka, kb);
-            if (info.TryGetValue(key, out EdgeInfo ei))
-            {
-                ei.count++;
-                if (Vector3.Dot(ei.n, n) < 0.9f) ei.sharp = true;
-            }
-            else info[key] = new EdgeInfo { a = a, b = b, n = n, count = 1 };
-        }
-
-        private static Vector3Int Q(Vector3 p) => new Vector3Int(Mathf.RoundToInt(p.x * 1000f), Mathf.RoundToInt(p.y * 1000f), Mathf.RoundToInt(p.z * 1000f));
-
-        // 가운데가 원점인 1×1×1 상자의 모서리 12개
-        private static Mesh BoxEdges()
-        {
-            if (boxEdges != null) return boxEdges;
-            var c = new List<Vector3>();
-            for (int i = 0; i < 8; i++) c.Add(new Vector3((i & 1) == 0 ? -0.5f : 0.5f, (i & 2) == 0 ? -0.5f : 0.5f, (i & 4) == 0 ? -0.5f : 0.5f));
-            int[] idx = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7 };
-            boxEdges = new Mesh { name = "BoxEdges" };
-            boxEdges.SetVertices(c);
-            boxEdges.SetIndices(idx, MeshTopology.Lines, 0);
-            boxEdges.RecalculateBounds();
-            return boxEdges;
+            tHit = t0;
+            return true;
         }
     }
 }

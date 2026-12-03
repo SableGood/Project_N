@@ -150,7 +150,7 @@ namespace ProjectN
                 if (slot == null) return;
                 sec = slot.Module != null ? slot.Module : slot.Station.Core;
             }
-            float soft = Time.time < impactUntil ? impactMul : 1f;
+            float soft = (Time.time < impactUntil ? impactMul : 1f) * (sec != null && sec.Station != null ? sec.Station.CollisionMul : 1f);   // v042 잉여 추력 보너스
             if (sec != null) sec.Damage((IsChunk ? ModuleDefs.ChunkImpact : 12f) * Size * soft, c.contactCount > 0 ? c.GetContact(0).point : transform.position, c.relativeVelocity.sqrMagnitude > 0.01f ? -c.relativeVelocity : Vector3.zero, Mathf.Clamp(Size, 0.7f, 2.5f));   // 맞은 모듈만 깎임
             GrayboxFx.Burst(transform.position, Size, burstColor);
             Destroy(gameObject);
@@ -165,10 +165,14 @@ namespace ProjectN
         // 1인칭이 맞힘: 맞은 콜라이더(약점·부위)·무기. 데브리는 덩어리 배율만
         public virtual bool HitFp(float dmg, Collider col, Vector3 from, WeaponDef w) => Hit(dmg * (IsChunk ? w.ChunkMul : 1f));
 
+        // v042 1인칭 무기가 맞히는 중 (표식 보너스가 포탑 +30% / 1인칭 +20%로 다름) — TetherPlayer가 켬
+        public static bool FpHitting;
+        public const float FpMarkBonus = 0.2f;
+
         protected bool TakeDamage(float dmg)
         {
             if (hp <= 0f) return false;
-            if (Time.time < markUntil) dmg *= 1f + markBonus;
+            if (Time.time < markUntil) dmg *= 1f + (FpHitting ? Mathf.Min(markBonus, FpMarkBonus) : markBonus);
             hp -= dmg;
             if (hp > 0f) return false;
             Die();

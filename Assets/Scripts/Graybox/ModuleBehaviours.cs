@@ -268,14 +268,17 @@ namespace ProjectN
             }
         }
 
-        private bool Valid(Debris d, float range, Station st)
+        private bool Valid(Debris d, float range, Station st) => InRange(d, range) && Clear(d);
+
+        // 싼 검사 (종류·위협·사거리) / 비싼 검사 (정거장에 가렸나)
+        private bool InRange(Debris d, float range)
         {
             if (d == null) return false;
-            Vector3 p = d.transform.position;
             if (d.Kind == TargetKind.Enemy || !d.Threat) return false;   // 방어 = 데브리·적 투사체만
-            if ((p - pivot.position).sqrMagnitude > range * range) return false;
-            return !Physics.Linecast(pivot.position, p, GB.StationMask, QueryTriggerInteraction.Ignore);
+            return (d.transform.position - pivot.position).sqrMagnitude <= range * range;
         }
+
+        private bool Clear(Debris d) => !Physics.Linecast(pivot.position, d.transform.position, GB.StationMask, QueryTriggerInteraction.Ignore);
 
         // 정거장에 가까운 것 먼저 (저격·미사일은 트리톤 덩어리 먼저). count가 2면 두 번째 표적도
         private void FindTargets(TechNode n, Station st, int count)
@@ -285,8 +288,9 @@ namespace ProjectN
             Vector3 c = st.transform.position;
             foreach (Debris d in Debris.All)
             {
-                if (!Valid(d, n.Range, st)) continue;
+                if (!InRange(d, n.Range)) continue;
                 float score = (d.transform.position - c).magnitude - (n.ChunksFirst && d.IsChunk ? 1000f : 0f) - (d.Kind == TargetKind.Projectile ? 2000f : 0f);   // 적 미사일(PR02) 최우선
+                if (score >= (count < 2 ? s0 : s1) || !Clear(d)) continue;   // v040 필요한 자리(1~2) 안에 못 들면 가림 검사(Linecast)도 안 함
                 if (score < s0) { targets[1] = targets[0]; s1 = s0; targets[0] = d; s0 = score; }
                 else if (score < s1) { targets[1] = d; s1 = score; }
             }
@@ -337,16 +341,24 @@ namespace ProjectN
         // v027 포탑형 기중기 팔: 회전대는 좌우만, 아래 팔(어깨)은 늘 위로 35~75° 들고(가까우면 높이, 멀면 낮게 뻗음),
         //  위 팔(팔꿈치)만 표적 쪽으로 숙임 (-15°까지) → 예전처럼 팔이 모듈을 뚫고 들어가지 않음. 수리는 끝에서 쏘는 빔
         private const float ShoulderMin = 35f, ShoulderMax = 75f, ShoulderRest = 62f, ElbowMin = -15f, ElbowMax = 80f, ElbowRest = -8f;
+        private const float SlideRange = 1.3f, SlideSpeed = 1.2f;   // v042 2단계 레일 받침대
         private StationSection sec;
         private Transform yaw, shoulder, elbow, tip;
-        private Vector3 mountUp, restFwd;
+        private Vector3 mountUp, restFwd, mount;
+        // v042 단계별 장치 (ModuleFactory.ArmDevice): 1 기중기 · 2 레일 산업용(받침대가 미끄러짐) · 3 유압 중장비(세 손가락 집게)
+        private ModuleFactory.ArmRig rig;
+        private int style;
+        private Vector3 slideHome;
+        private float slidePos, clawOpen;
+        private Quaternion[] clawBase;
         private LineRenderer beam;
         private StationSection target;
         private float nextScan, shoulderAng = ShoulderRest, elbowAng = ElbowRest;
 
-        public void Init(StationSection s, Transform yawT, Transform shoulderT, Transform elbowT, Transform tipT, Vector3 up, Vector3 rest)
+        public void Init(StationSection s, ModuleFactory.ArmRig r, int st, Vector3 mountPos, Vector3 up, Vector3 rest)
         {
-            sec = s; yaw = yawT; shoulder = shoulderT; elbow = elbowT; tip = tipT; mountUp = up; restFwd = rest;
+            sec = s; mountUp = up; restFwd = rest; mount = mountPos;
+            UseRig(r, st);
             // 빔은 모듈 밖에 둠 (모듈 아래면 잔해 재질·색 입히기에 같이 걸림)
             beam = new GameObject("ArmBeam").AddComponent<LineRenderer>();
             beam.useWorldSpace = true;
@@ -356,6 +368,36 @@ namespace ProjectN
             beam.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             beam.receiveShadows = false;
             beam.enabled = false;
+        }
+
+        private void UseRig(ModuleFactory.ArmRig r, int st)
+        {
+            rig = r; style = st;
+            yaw = r.yaw; shoulder = r.shoulder; elbow = r.elbow; tip = r.tip;
+            slideHome = r.slide != null ? r.slide.localPosition : Vector3.zero;
+            slidePos = 0f;
+            clawBase = null;
+            if (r.claw != null)
+            {
+                clawBase = new Quaternion[r.claw.Length];
+                for (int i = 0; i < r.claw.Length; i++) clawBase[i] = r.claw[i].localRotation;
+            }
+            shoulderAng = ShoulderRest;
+            elbowAng = ElbowRest;
+        }
+
+        // v042 업그레이드 단계(텍스처 단계 1~3)가 바뀌면 장치를 통째로 새 모양으로 (StationSection.ApplyTier가 부름)
+        public void Restyle(int tier)
+        {
+            tier = Mathf.Clamp(tier, 1, 3);
+            if (tier == style || rig.root == null) return;
+            Quaternion keepYaw = yaw != null ? yaw.rotation : Quaternion.identity;
+            rig.root.SetParent(null, true);   // 이번 프레임 부품 목록(RefreshParts)에 안 잡히게 떼어 낸 뒤 지움
+            rig.root.gameObject.SetActive(false);
+            Destroy(rig.root.gameObject);
+            UseRig(ModuleFactory.ArmDevice(transform, mount, mountUp, restFwd, tier), tier);
+            yaw.rotation = keepYaw;
+            if (sec != null && sec.Station != null) sec.RefreshParts();
         }
 
         void OnDisable() { if (beam != null) beam.enabled = false; }
@@ -375,9 +417,17 @@ namespace ProjectN
             {
                 beam.enabled = false;
                 Pose(Quaternion.LookRotation(restFwd, mountUp), ShoulderRest, ElbowRest, dt, 90f);
+                Slide(0f, dt);
+                Claw(false, dt);
                 return;
             }
             Vector3 aim = target.Center;
+            // v042 2단계: 받침대가 레일을 따라 수리 대상 쪽으로
+            if (rig.slide != null)
+            {
+                Vector3 axis = transform.TransformDirection(restFwd).normalized;
+                Slide(Vector3.Dot(aim - transform.TransformPoint(slideHome), axis), dt);
+            }
             Vector3 to = aim - yaw.position;
             Vector3 flat = Vector3.ProjectOnPlane(to, mountUp);
             Quaternion yawWant = flat.sqrMagnitude > 0.04f ? Quaternion.LookRotation(flat, mountUp) : yaw.rotation;
@@ -387,11 +437,29 @@ namespace ProjectN
             Pose(yawWant, sh, Mathf.Clamp(el, ElbowMin, ElbowMax), dt, 180f);
             bool on = Quaternion.Angle(yaw.rotation, yawWant) < 10f && target.Repair(sec.Def.Stat[sec.Level - 1] * Time.deltaTime);
             beam.enabled = on;
+            Claw(on, dt);
             if (on)
             {
                 beam.SetPosition(0, tip.position);
                 beam.SetPosition(1, aim);
             }
+        }
+
+        private void Slide(float want, float dt)
+        {
+            if (rig.slide == null) return;
+            slidePos = Mathf.MoveTowards(slidePos, Mathf.Clamp(want, -SlideRange, SlideRange), SlideSpeed * dt);
+            rig.slide.localPosition = slideHome + restFwd * slidePos;
+        }
+
+        // v042 3단계 집게: 수리 중엔 벌어져 천천히 쥐었다 폈다
+        private void Claw(bool working, float dt)
+        {
+            if (rig.claw == null || clawBase == null) return;
+            float want = working ? 14f + Mathf.Sin(Time.time * 6f) * 6f : 2f;
+            clawOpen = Mathf.MoveTowards(clawOpen, want, 60f * dt);
+            for (int i = 0; i < rig.claw.Length; i++)
+                if (rig.claw[i] != null) rig.claw[i].localRotation = clawBase[i] * Quaternion.Euler(-clawOpen, 0f, 0f);
         }
 
         // 회전대 좌우 → 어깨(위로 든 각) → 팔꿈치 (회전대 평면 기준 위아래 각, 어깨 각과 상관없이 세상 기준으로 맞춤)

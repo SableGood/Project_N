@@ -8,6 +8,8 @@ namespace ProjectN
     //    함선: Hull.Skin 이름(정거장 텍스처, 1px = 5cm로 반복, 색을 곱함) · glowBlue/glowOrange(육각 분사구 + 발광 맵, 면에 한 장) · dark(색만)
     //    총: metal(우주복 금속 텍스처) · poly(우주복 실리콘) · gold(금속 금색) · lens(반짝이는 렌즈, 은은한 발광) · glow(발광) · dark
     //  - UV는 미터 단위 박스 투영 → 재질의 텍스처 한 장 크기로 나눔
+    //  - v043 큰 함선·주인공 기체: Ships/Tex 판재 텍스처 (밉맵 + 3선형 → 멀리선 매끈, 가까이선 판 이음·해치)
+    //    panelLight·panelDark 8m 한 장 · panelBand 4m (EN06) · toon 4m 일러스트풍(그늘을 밝힘) · glass 캐노피 유리 (HERO01)
     public static class ArtModel
     {
         [System.Serializable] public class MatJ { public string name, kind; public float[] col; public float emi; }
@@ -20,9 +22,43 @@ namespace ProjectN
         private struct Built { public Mesh Mesh; public Material[] Mats; }
         private static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
         private static readonly Dictionary<string, Built> built = new Dictionary<string, Built>();
+        private static readonly Dictionary<Material, Vector2> tiles = new Dictionary<Material, Vector2>();   // v043 재질 → 텍스처 한 장 크기 (판재 잔해 UV)
+        private static readonly Dictionary<string, Texture2D> panelTex = new Dictionary<string, Texture2D>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { mats.Clear(); built.Clear(); }
+        private static void ResetStatics() { mats.Clear(); built.Clear(); tiles.Clear(); panelTex.Clear(); }
+
+        // v043 판재 텍스처 (파일, 한 장 크기 m)
+        private static bool Panel(string kind, out string file, out float size)
+        {
+            switch (kind)
+            {
+                case "panelLight": file = "panel_light"; size = 8f; return true;
+                case "panelDark": file = "panel_dark"; size = 8f; return true;
+                case "panelBand": file = "panel_band"; size = 4f; return true;
+                case "toon": file = "hero_smooth"; size = 4f; return true;
+            }
+            file = null; size = 1f;
+            return false;
+        }
+
+        private static Texture2D PanelTex(string file)
+        {
+            if (panelTex.TryGetValue(file, out Texture2D t) && t != null) return t;
+            t = Resources.Load<Texture2D>("Ships/Tex/" + file);
+            if (t != null) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 4; t.mipMapBias = -0.6f; }   // v046 멀리서도 판 무늬가 덜 뭉개지게 (한 단계 고운 밉 쪽으로)
+            panelTex[file] = t;
+            return t;
+        }
+
+        // v043 재질의 텍스처 한 장 크기 (m). 이 클래스가 만든 재질이 아니면 바탕 텍스처 × 정거장 밀도(1px = 5cm)
+        public static Vector2 TileOf(Material m)
+        {
+            if (m == null) return Vector2.one * 4f;
+            if (tiles.TryGetValue(m, out Vector2 t)) return t;
+            Texture bt = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : null;
+            return bt != null ? new Vector2(bt.width * Hull.Px, bt.height * Hull.Px) : Vector2.one * 4f;
+        }
 
         public static Color Col(MatJ m) => m != null && m.col != null && m.col.Length >= 3 ? new Color(m.col[0], m.col[1], m.col[2]) : new Color(0.6f, 0.62f, 0.66f);
 
@@ -40,15 +76,32 @@ namespace ProjectN
             Color c = Col(j);
             tile = Vector2.one;
             fit = kind == "glowBlue" || kind == "glowOrange";
+            bool panel = Panel(kind, out string pfile, out float psize);
             Hull.Skin skin = Hull.Skin.ExtArmor;
-            bool isSkin = !fit && System.Enum.TryParse(kind, out skin);
+            bool isSkin = !fit && !panel && System.Enum.TryParse(kind, out skin);
             Texture2D st = isSkin ? Hull.Tex(skin) : null;
             if (st != null) tile = new Vector2(st.width * Hull.Px, st.height * Hull.Px);
+            else if (panel) tile = Vector2.one * psize;
             else if (kind == "metal" || kind == "poly" || kind == "heat") tile = Vector2.one * GunTile;
 
             string key = kind + "_" + ColorUtility.ToHtmlStringRGB(c) + "_" + (j != null ? j.emi : 0f).ToString("0.0");
             if (mats.TryGetValue(key, out Material m) && m != null) return m;
-            if (isSkin)
+            if (panel)
+            {
+                // 판재: 바탕색 × 흰 판재 텍스처. toon(주인공 기체)은 조금 매끈하게 + 바탕색 발광으로 그늘을 밝혀 일러스트처럼 평평하게
+                bool toon = kind == "toon";
+                m = GB.Lit(c, toon ? 0.32f : 0.14f);
+                Texture2D pt = PanelTex(pfile);
+                if (pt != null) m.SetTexture("_BaseMap", pt);
+                if (toon) Emit(m, c * 0.22f);
+            }
+            else if (kind == "glass")
+            {
+                m = GB.Lit(c, 0.9f);
+                m.SetFloat("_Metallic", 0.35f);
+                Emit(m, c * 0.35f);
+            }
+            else if (isSkin)
             {
                 m = GB.Lit(c, 0.1f);
                 if (st != null) m.SetTexture("_BaseMap", st);
@@ -89,6 +142,7 @@ namespace ProjectN
             else m = GB.Lit(c, 0.2f);
             m.name = "Art_" + key;
             mats[key] = m;
+            tiles[m] = tile;
             return m;
         }
 

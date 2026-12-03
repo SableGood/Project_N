@@ -20,6 +20,8 @@ namespace ProjectN
         public float He3Rate { get; private set; }
         public float Orbit { get; private set; } = 100f;     // 궤도 고도 유지 (%)
         public float OrbitRate { get; private set; }
+        public float OrbitDecay { get; private set; }        // v042 지금 궤도 감소량 (%/초): 테더 항력 + 질량
+        public float CollisionMul { get; private set; } = 1f; // v042 데브리 충돌 피해 배율 (잉여 추력 보너스)
         public float PowerOut { get; private set; }
         public float PowerDemand { get; private set; }       // 켜 둔 멀쩡한 모듈이 원하는 동력 합
         public bool Overloaded => PowerDemand > PowerOut + 0.01f;
@@ -73,7 +75,7 @@ namespace ProjectN
             float dt = Time.deltaTime;
 
             // 동력 배분: 우선순위(추진기 → 테더 → 방어 → 요격 → 로봇팔) 순서로 남는 동력이 있으면 켬
-            PowerOut = Core.Def.Power[Core.Level - 1] * (0.5f + 0.5f * Core.Hp01);
+            PowerOut = Core.Def.Power[Core.Level - 1] * ModuleDefs.CorePowerMul(Core.Hp01);   // v042 60% 이상 다쳐도 그대로 (예전: 다친 만큼 최대 절반까지)
             // 교란 드론: 붙은 기당 수요 +15 → 남는 동력이 줄어 우선순위 낮은 모듈(로봇팔 → 요격 …)부터 꺼짐
             float ext = 14f;
             foreach (ModuleSlot s in Slots)
@@ -99,15 +101,22 @@ namespace ProjectN
 
             // He-3 채취, 궤도 유지
             He3Rate = 0f;
-            float push = 0f;
+            float push = 0f, decay = 0f;
             foreach (StationSection m in Sections)
             {
+                if (m.State == SectionState.Lost) continue;
+                // v042 궤도 감소: 테더 대기 항력(Lv별, 잔해여도 관은 대기에 걸림) + 정거장 질량(척추 모듈·곁가지 포드 수, 잔해 포함)
+                if (m.Type == ModuleType.Tether) decay += ModuleDefs.TetherDrag[m.Level - 1];
+                else if (!m.Def.Fixed && m.Slot != null) decay += m.Slot.Pod ? ModuleDefs.PodMass : ModuleDefs.SpineMass;
                 if (!m.Operational) continue;
                 if (m.Type == ModuleType.Tether) He3Rate += m.Def.Stat[m.Level - 1];
                 else if (m.Type == ModuleType.Thruster) push += m.Def.Stat[m.Level - 1] * m.ThrustMul;
             }
             He3 += He3Rate * dt;
-            OrbitRate = push - ModuleDefs.OrbitDecay;
+            OrbitDecay = decay;
+            OrbitRate = push - decay;
+            // v042 잉여 추력 보너스: 고도 100%에서 남는 추력만큼 데브리 충돌 피해 감소
+            CollisionMul = Orbit >= 99.9f && OrbitRate > 0f ? 1f - Mathf.Min(ModuleDefs.SurplusMax, OrbitRate / ModuleDefs.SurplusStep * ModuleDefs.SurplusCut) : 1f;
             Orbit = Mathf.Clamp(Orbit + OrbitRate * dt, 0f, 100f);
             Reentry = Orbit < ReentryFrom ? 1f - Orbit / ReentryFrom : 0f;
             ReentryEffects();

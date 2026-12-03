@@ -19,6 +19,8 @@ namespace ProjectN
         {
             public SpriteRenderer sr; public Clip clip; public float t, speed, angle, life;
             public Transform follow; public bool following; public Vector3 local, vel; public Vector3 dir;
+            public float scale, len; public bool squash;   // v041 크기 · 그림의 앞쪽 길이(월드) · 앞으로 뻗으면 짧아 보이게 (총구 화염만)
+            public float baseAng;                          // v042 그림이 그려진 방향(도, 0 = 오른쪽 · 90 = 위). 0이 아니면 좌우 반전 없이 돌리기만
         }
 
         private static PixelFx instance;
@@ -38,7 +40,7 @@ namespace ProjectN
 
         // worldDir: 이펙트가 향할 월드 방향 (화면에 투영해 각도를 구함). zero면 오른쪽
         public static void Play(string name, Vector3 pos, Vector3 worldDir, float metersPerPixel, Transform follow = null, float speed = 1f,
-                                float alpha = 1f, Color? tint = null, Vector3 vel = default, float life = 0f)
+                                float alpha = 1f, Color? tint = null, Vector3 vel = default, float life = 0f, float drawnAngle = 0f)
         {
             Clip clip = Load(name);
             if (clip == null) return;
@@ -52,6 +54,11 @@ namespace ProjectN
             sr.transform.localScale = Vector3.one * Mathf.Max(0.0005f, metersPerPixel);
             sr.gameObject.SetActive(true);
             var l = new Live { sr = sr, clip = clip, speed = Mathf.Max(0.05f, speed), follow = follow, following = follow != null, vel = vel, dir = worldDir, life = life };
+            l.scale = Mathf.Max(0.0005f, metersPerPixel);
+            Sprite f0 = clip.frames[0];
+            l.len = Mathf.Max(0.005f, l.scale * (f0.rect.width - f0.pivot.x) * 0.5f);
+            l.squash = name == MuzzleFlash || name == ShotgunFlash;
+            l.baseAng = drawnAngle;
             if (follow != null) l.local = follow.InverseTransformPoint(pos);
             instance.active.Add(l);
             instance.Orient(l);
@@ -108,20 +115,47 @@ namespace ProjectN
         }
 
         // 화면에서의 방향 → 판 돌리기 (왼쪽을 향하면 좌우 반전)
+        //  v041 원근 반영: 효과 자리와 거기서 dir로 조금 간 점을 둘 다 화면에 찍어 이은 방향 (멀어질수록 소실점 쪽으로 모임)
+        //   예전엔 dir을 화면에 그냥 눕혀(직교) 각도를 구해, 1인칭 총구처럼 거의 화면 안쪽을 보는 방향은 총을 튼 5.5°만 남아
+        //   화염이 오른쪽으로 뻗어 보였음 → 이제 화면 가운데(소실점) 쪽으로 뻗고, 총구 화염은 앞으로 뻗을수록 짧게(최소 35%)
         private void Orient(Live l)
         {
             Camera c = Camera.main;
             if (c == null) return;
-            float ang = 0f;
+            float ang = 0f, sq = 1f;
             if (l.dir.sqrMagnitude > 1e-6f)
             {
-                float x = Vector3.Dot(l.dir, c.transform.right), y = Vector3.Dot(l.dir, c.transform.up);
-                if (Mathf.Abs(x) + Mathf.Abs(y) > 1e-5f) ang = Mathf.Atan2(y, x) * Mathf.Rad2Deg;
+                Transform ct = c.transform;
+                Vector3 d = l.dir.normalized;
+                Vector3 r0 = l.sr.transform.position - ct.position, r1 = r0 + d * l.len;
+                float z0 = Vector3.Dot(r0, ct.forward), z1 = Vector3.Dot(r1, ct.forward);
+                float x, y;
+                if (!c.orthographic && z0 > c.nearClipPlane && z1 > c.nearClipPlane)
+                {
+                    x = Vector3.Dot(r1, ct.right) / z1 - Vector3.Dot(r0, ct.right) / z0;
+                    y = Vector3.Dot(r1, ct.up) / z1 - Vector3.Dot(r0, ct.up) / z0;
+                    if (l.squash) sq = Mathf.Clamp(Mathf.Sqrt(x * x + y * y) / (l.len / z0), 0.35f, 1f);
+                }
+                else
+                {
+                    x = Vector3.Dot(d, ct.right);
+                    y = Vector3.Dot(d, ct.up);
+                }
+                if (Mathf.Abs(x) + Mathf.Abs(y) > 1e-7f) ang = Mathf.Atan2(y, x) * Mathf.Rad2Deg;
+                if (l.baseAng != 0f)
+                {
+                    // v042 위를 향해 그린 그림(불꽃 등): 뒤집지 않고 그 방향으로 돌리기만
+                    l.sr.flipX = false;
+                    l.sr.transform.rotation = c.transform.rotation * Quaternion.Euler(0f, 0f, ang - l.baseAng);
+                    return;
+                }
             }
+            else if (l.baseAng != 0f) { l.sr.flipX = false; l.sr.transform.rotation = c.transform.rotation; return; }
             bool flip = ang > 90f || ang < -90f;
             if (flip) ang = ang > 0f ? ang - 180f : ang + 180f;
             l.sr.flipX = flip;
             l.sr.transform.rotation = c.transform.rotation * Quaternion.Euler(0f, 0f, ang);
+            if (l.squash) l.sr.transform.localScale = new Vector3(l.scale * sq, l.scale, l.scale);
         }
 
         void LateUpdate()

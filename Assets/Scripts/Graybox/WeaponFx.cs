@@ -4,7 +4,8 @@ using UnityEngine;
 namespace ProjectN
 {
     // 요격 포탑 발사 연출 (Project_D 포탑 무기 연출을 가져와 우주 거리에 맞게 키움)
-    //  - 총구 화염(도트 시트) + 연기 · 빠르게 날아가는 탄(BulletFx) · 탄피(무중력이라 돌며 떠가다 사라짐)
+    //  - 총구 화염(도트 시트) · 빠르게 날아가는 탄(BulletFx) · 탄피(무중력이라 돌며 떠가다 사라짐)
+    //    v041 쏜 뒤 총구 연기는 뺌 (우주 배경과 안 맞음)
     //  - 레일건 빔 · 화염 방사 · 유탄·박격포 포탄(Shell) · 폭발 · 구름(끈끈이·연막)
     public static class WeaponFx
     {
@@ -41,7 +42,7 @@ namespace ProjectN
             return atlas.TryGetValue(name, out Sprite s) ? s : null;
         }
 
-        // 총구 화염 (+ 가끔 연기)
+        // 총구 화염 (v041 연기 없음)
         public static void Flash(FireStyle style, Transform muzzle, Vector3 dir)
         {
             if (muzzle == null) return;
@@ -50,7 +51,6 @@ namespace ProjectN
             {
                 case FireStyle.Shotgun:
                     PixelFx.Play(PixelFx.ShotgunFlash, p, dir, 0.7f / 30f * Scale, muzzle);
-                    PixelFx.Play(PixelFx.ShotgunSmoke, p, dir, 0.7f / 30f * Scale * 0.8f, null, 1f, 0.8f);
                     return;
                 case FireStyle.Rail:
                     PixelFx.Play(PixelFx.MuzzleFlash, p, dir, 0.8f / 22f * Scale, muzzle, 1f, 1f, new Color(0.6f, 0.95f, 1f));
@@ -60,16 +60,13 @@ namespace ProjectN
                 case FireStyle.Grenade:
                 case FireStyle.Mortar:
                     PixelFx.Play(PixelFx.MuzzleFlash, p, dir, 0.9f / 22f * Scale, muzzle);
-                    PixelFx.Play(PixelFx.MuzzleSmoke, p, dir, 0.9f / 22f * Scale, null, 1f, 0.85f);
                     return;
                 case FireStyle.Sniper:
                     PixelFx.Play(PixelFx.MuzzleFlash, p, dir, 1.0f / 22f * Scale, muzzle);
-                    PixelFx.Play(PixelFx.MuzzleSmoke, p, dir, 0.9f / 22f * Scale, null, 1f, 0.85f);
                     return;
             }
             float size = style == FireStyle.Smg || style == FireStyle.Minigun ? 0.55f : style == FireStyle.Precision ? 0.85f : 0.7f;
             PixelFx.Play(PixelFx.MuzzleFlash, p, dir, size / 22f * Scale, muzzle);
-            if (Random.value < 0.25f) PixelFx.Play(PixelFx.MuzzleSmoke, p, dir, size / 22f * Scale * 0.9f, null, 1f, 0.6f);
         }
 
         // 탄 (머리 밝고 꼬리 투명). 분류별 길이·굵기·속도·색 (Project_D BulletFx 분류 색)

@@ -63,8 +63,13 @@ namespace ProjectN
                 orion = rig;
                 arm = rig.Head;
                 lens = rig.LensRenderer;
+                // v041 LED는 몸통에 붙임 (3인칭에서 몸이 기울고 떠도 배낭에 붙어 따라감)
+                Transform back = rig.Body != null ? rig.Body : t;
                 for (int i = 0; i < spine.Length; i++)
-                    spine[i] = GB.Prim(PrimitiveType.Cube, "AXIS_LED" + i, t, new Vector3(0f, 0.12f + i * 0.06f, -0.288f), new Vector3(0.035f, 0.035f, 0.012f), off, default, false).GetComponent<Renderer>();
+                {
+                    Vector3 lp = back.InverseTransformPoint(t.TransformPoint(new Vector3(0f, 0.12f + i * 0.06f, -0.288f)));
+                    spine[i] = GB.Prim(PrimitiveType.Cube, "AXIS_LED" + i, back, lp, new Vector3(0.035f, 0.035f, 0.012f), off, default, false).GetComponent<Renderer>();
+                }
                 return;
             }
             Material frame = GB.Lit(new Color(0.22f, 0.23f, 0.25f));

@@ -9,6 +9,8 @@ namespace ProjectN
     //  - 오브젝트: PlayerBody(몸) · 오리온 관절 사슬 OrionBase → OrionArm1 → OrionArm2 → OrionHead → OrionLens (피벗이 관절)
     //  - 재질: 우주복 심리스 텍스처 64×64 (한 장 = 0.5m, 면마다 상자 투영 UV) + 바이저 금속 금색 · 렌즈 · 짙은 분사구
     //  - 발밑이 모델 원점 → 캡슐(키 1.8m, 가운데가 원점)에 맞춰 0.9m 내려 붙임
+    //  - v041 3인칭 움직임: 몸(PlayerBody)을 떨어진 부품 덩어리별로 헬멧·팔·다리로 나눠 관절 자리(어깨·엉덩이·목)를 축으로 둠 (PlayerAnim이 움직임)
+    //    맨 위에 몸 가운데를 축으로 하는 PlayerPose를 끼움 (몸 전체 기울기·떠오름)
     public static class PlayerModel
     {
         [Serializable] private class SubJ { public string mat; public int[] tri; }
@@ -19,6 +21,7 @@ namespace ProjectN
         {
             public Transform Root, Body, OrionBase, Arm1, Arm2, Head, Lens;
             public Renderer LensRenderer;
+            public Transform Pose, Helmet, ArmL, ArmR, LegL, LegR;   // v041 (없으면 null)
         }
 
         private static readonly Dictionary<string, string> Tex = new Dictionary<string, string>
@@ -106,14 +109,132 @@ namespace ProjectN
             return mesh;
         }
 
+        // ── v041 몸 나누기 ──
+        //  몸 메시는 따로 떨어진 부품 덩어리(헬멧·소매·장갑·다리·부츠·띠 …)로 되어 있음 → 덩어리 가운데 자리로 부위를 정함 (v036 모델 치수 기준)
+        //  0 몸통(나머지) · 1 헬멧 · 2 왼팔 · 3 오른팔 · 4 왼다리 · 5 오른다리. 관절 자리 = 덩어리 위끝 조금 안쪽
+        private static readonly string[] SegNames = { "PlayerBody", "SuitHelmet", "SuitArmL", "SuitArmR", "SuitLegL", "SuitLegR" };
+        private static readonly Vector3[] SegPivot =
+        {
+            Vector3.zero, new Vector3(0f, 1.42f, 0f),
+            new Vector3(-0.28f, 1.3f, 0.01f), new Vector3(0.28f, 1.3f, 0.01f),
+            new Vector3(-0.14f, 0.88f, 0.01f), new Vector3(0.14f, 0.88f, 0.01f),
+        };
+
+        private static int SegOf(Vector3 c)
+        {
+            float ax = Mathf.Abs(c.x);
+            if (c.y > 1.5f) return 1;                                                  // 헬멧·바이저
+            if (ax > 0.3f && c.y > 0.6f && c.y < 1.2f) return c.x < 0f ? 2 : 3;        // 팔 (소매·팔꿈치·손목 띠·장갑)
+            if (c.y < 0.85f && ax > 0.04f && ax < 0.3f) return c.x < 0f ? 4 : 5;       // 다리 (허벅지 띠·무릎·부츠)
+            return 0;
+        }
+
+        // 부위별 메시 6개 (부위가 없으면 null). 정점은 그 부위 관절 자리 기준으로 옮김
+        private static Mesh[] SplitBody(ObjJ o)
+        {
+            var res = new Mesh[SegNames.Length];
+            bool cached = true;
+            for (int s = 0; s < res.Length; s++)
+            {
+                // 없는 부위는 null로 기억해 둠 · 지워진 메시(장면 정리)면 다시 만듦
+                if (!meshes.TryGetValue(o.name + "#" + s, out Mesh mm) || (!ReferenceEquals(mm, null) && mm == null)) cached = false;
+                res[s] = mm;
+            }
+            if (cached) return res;
+
+            int n = o.v.Length / 3;
+            var pos = new Vector3[n];
+            for (int i = 0; i < n; i++) pos[i] = new Vector3(o.v[i * 3], o.v[i * 3 + 1], o.v[i * 3 + 2]);
+            // 덩어리 찾기: 같은 삼각형 + 같은 자리 정점을 한 덩어리로
+            var par = new int[n];
+            for (int i = 0; i < n; i++) par[i] = i;
+            int Find(int a) { while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; } return a; }
+            void Union(int a, int b) { a = Find(a); b = Find(b); if (a != b) par[a] = b; }
+            foreach (SubJ sj in o.subs)
+                for (int t = 0; t + 2 < sj.tri.Length; t += 3) { Union(sj.tri[t], sj.tri[t + 1]); Union(sj.tri[t + 1], sj.tri[t + 2]); }
+            var weld = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < n; i++)
+            {
+                var q = new Vector3Int(Mathf.RoundToInt(pos[i].x * 10000f), Mathf.RoundToInt(pos[i].y * 10000f), Mathf.RoundToInt(pos[i].z * 10000f));
+                if (weld.TryGetValue(q, out int j)) Union(i, j);
+                else weld[q] = i;
+            }
+            var sum = new Dictionary<int, Vector3>();
+            var cnt = new Dictionary<int, int>();
+            for (int i = 0; i < n; i++)
+            {
+                int r = Find(i);
+                sum.TryGetValue(r, out Vector3 sv); sum[r] = sv + pos[i];
+                cnt.TryGetValue(r, out int cv); cnt[r] = cv + 1;
+            }
+            var seg = new int[n];
+            for (int i = 0; i < n; i++) { int r = Find(i); seg[i] = SegOf(sum[r] / cnt[r]); }
+
+            var map = new int[n];
+            for (int s = 0; s < res.Length; s++)
+            {
+                for (int i = 0; i < n; i++) map[i] = -1;
+                var v = new List<Vector3>(); var nm = new List<Vector3>(); var uv = new List<Vector2>();
+                var subs = new List<int>[o.subs.Length];
+                for (int m = 0; m < o.subs.Length; m++)
+                {
+                    subs[m] = new List<int>();
+                    int[] tri = o.subs[m].tri;
+                    for (int t = 0; t + 2 < tri.Length; t += 3)
+                    {
+                        if (seg[tri[t]] != s) continue;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            int vi = tri[t + k];
+                            if (map[vi] < 0)
+                            {
+                                map[vi] = v.Count;
+                                v.Add(pos[vi] - SegPivot[s]);
+                                nm.Add(new Vector3(o.n[vi * 3], o.n[vi * 3 + 1], o.n[vi * 3 + 2]));
+                                uv.Add(o.uv != null && o.uv.Length >= (vi + 1) * 2 ? new Vector2(o.uv[vi * 2], o.uv[vi * 2 + 1]) : Vector2.zero);
+                            }
+                            subs[m].Add(map[vi]);
+                        }
+                    }
+                }
+                Mesh mesh = null;
+                if (v.Count > 0)
+                {
+                    mesh = new Mesh { name = "Suit_" + SegNames[s] };
+                    if (v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                    mesh.SetVertices(v); mesh.SetNormals(nm); mesh.SetUVs(0, uv);
+                    mesh.subMeshCount = o.subs.Length;
+                    for (int m = 0; m < o.subs.Length; m++) mesh.SetTriangles(subs[m], m);
+                    mesh.RecalculateBounds();
+                }
+                res[s] = mesh;
+                meshes[o.name + "#" + s] = mesh;
+            }
+            return res;
+        }
+
+        private static MeshRenderer AddMesh(GameObject go, Mesh mesh, ObjJ o)
+        {
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            var ms = new Material[o.subs.Length];
+            for (int s = 0; s < ms.Length; s++) ms[s] = Mat(o.subs[s].mat);
+            mr.sharedMaterials = ms;
+            return mr;
+        }
+
         // parent 아래에 모델을 붙임 (offset = 모델 원점(발밑)이 놓일 자리). 콜라이더 없음
+        //  v041: parent → PlayerPose(몸 가운데 = parent 원점) → PlayerModel(offset) → PlayerBody(몸통) → 헬멧·팔·다리
         public static Rig Build(Transform parent, Vector3 offset)
         {
             ModelJ mj = Load();
             if (mj == null || mj.objects == null) return null;
             var rig = new Rig();
+            var pose = new GameObject("PlayerPose").transform;
+            pose.SetParent(parent, false);
+            rig.Pose = pose;
             var root = new GameObject("PlayerModel").transform;
-            root.SetParent(parent, false);
+            root.SetParent(pose, false);
             root.localPosition = offset;
             rig.Root = root;
             var made = new Dictionary<string, Transform>();
@@ -123,12 +244,22 @@ namespace ProjectN
                 Transform par = !string.IsNullOrEmpty(o.parent) && made.TryGetValue(o.parent, out Transform pt) ? pt : root;
                 go.transform.SetParent(par, false);
                 go.transform.localPosition = new Vector3(o.pos[0], o.pos[1], o.pos[2]);
-                go.AddComponent<MeshFilter>().sharedMesh = MeshOf(o);
-                var mr = go.AddComponent<MeshRenderer>();
-                var ms = new Material[o.subs.Length];
-                for (int s = 0; s < ms.Length; s++) ms[s] = Mat(o.subs[s].mat);
-                mr.sharedMaterials = ms;
                 made[o.name] = go.transform;
+                if (o.name != "PlayerBody") { AddMesh(go, MeshOf(o), o); continue; }
+                Mesh[] parts = SplitBody(o);
+                AddMesh(go, parts[0] ?? MeshOf(o), o);
+                if (parts[0] == null) continue;
+                var segT = new Transform[parts.Length];
+                for (int s = 1; s < parts.Length; s++)
+                {
+                    if (parts[s] == null) continue;
+                    var part = new GameObject(SegNames[s]);
+                    part.transform.SetParent(go.transform, false);
+                    part.transform.localPosition = SegPivot[s];
+                    AddMesh(part, parts[s], o);
+                    segT[s] = part.transform;
+                }
+                rig.Helmet = segT[1]; rig.ArmL = segT[2]; rig.ArmR = segT[3]; rig.LegL = segT[4]; rig.LegR = segT[5];
             }
             made.TryGetValue("PlayerBody", out rig.Body);
             made.TryGetValue("OrionBase", out rig.OrionBase);

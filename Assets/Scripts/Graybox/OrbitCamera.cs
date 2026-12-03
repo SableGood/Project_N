@@ -29,16 +29,28 @@ namespace ProjectN
         public bool FirstPerson { get; private set; }
         public float FpLockUntil { get; private set; } = -99f;   // 생명선 회수 뒤 1인칭 불가 (슈트 내구도 0)
         public bool FpLocked => Time.time < FpLockUntil;
+        public float Distance => dist;   // v044 전술 뷰 카메라 거리 (궤도 이동 속도가 따라감)
+
+        // v044 시점 전환 (멀미 방지, GameSettings.SmoothSwitch)
+        //  즉시(기본): 0.08초 어두워짐(바이저 링크 전환 가림막) → 가장 어두울 때 자리·시야각을 한 번에 → 0.08초 걷힘. 공간을 날아가는 걸 안 보여 줌
+        //  부드럽게: 0.3초 이동 + 가장자리 비네팅, 시야각은 이동 가운데에서 한 번에 (이동 내내 화각이 변하지 않게)
+        //  1인칭 시작 방향 = 전술 뷰 카메라가 보던 방향 (예전: 바깥 → 180° 뒤집혀 어지러움)
+        public const float CutTime = 0.08f;
+        public float SwitchCover { get; private set; }   // HUD 가림막 0~1
+        public float SwitchVignette => GameSettings.Vignette && blendT < 1f ? Mathf.Sin(Mathf.Clamp01(blendT) * Mathf.PI) : 0f;
+        private int cutPhase;    // 0 없음 · 1 어두워짐 · 2 걷힘
+        private float cutT;
 
         // 슈트가 버티지 못함: 전술 뷰로 끌려가고 time초 동안 1인칭 불가
         public void ForceTactical(float time)
         {
-            if (FirstPerson) SetFirstPerson(false);
+            if (FirstPerson) SetFirstPerson(false, GameSettings.SmoothSwitch);
+            cutPhase = 0;
             FpLockUntil = Time.time + time;
         }
         public Camera Cam => cam;
         public Vector3 GunTip => FirstPerson && fpTip != null ? fpTip.position
-            : (player != null ? player.transform.TransformPoint(new Vector3(0.38f, 0.1f, 0.65f)) : transform.position);
+            : (player != null ? player.HandTip : transform.position);   // v041 3인칭: 움직이는 오른손 끝
 
         private TetherPlayer player;
         private Transform focus;
@@ -57,6 +69,7 @@ namespace ProjectN
         // v038 개머리 끝을 축으로 총구를 오른쪽 아래로 조금 당기고(위 4°→1°, 옆 1°→5.5°), 총 전체를 왼쪽 위로 조금 (≈1.8cm, 1.4cm)
         private static readonly Vector3 HoldPos = new Vector3(0.19f, -0.179f, 0.168f);
         private static readonly Quaternion HoldRot = Quaternion.Euler(-1f, 5.5f, -4f);
+        private static readonly Vector3 BarrelAxis = HoldRot * Vector3.forward;   // v041 총열 방향 (카메라 기준) — 반동은 이 반대로 밀림
         // v038 1인칭 팔: 팔꿈치 자리 (카메라 기준, 화면 밖) · 손 자리 (총 모델 기준: 손잡이 위 / 왼손 받침에서 조금 아래)
         private static readonly Vector3 ElbowR = new Vector3(0.34f, -0.4f, -0.12f), ElbowL = new Vector3(-0.1f, -0.46f, 0.06f);
         private static readonly Vector3 HandROff = new Vector3(0.004f, -0.038f, -0.012f), HandLOff = new Vector3(-0.008f, -0.02f, 0f);
@@ -65,6 +78,12 @@ namespace ProjectN
         private Vector3 springPos, springPosV, springRot, springRotV;
         private float punchYaw, fovKick;
         private const float SpringK = 600f, SpringC = 26f, SpringKick = 55f;
+        // v041 몸이 밀림: 쏠 때 화면(카메라)이 보는 방향 뒤로 밀렸다 돌아옴 (총은 카메라에 붙어 있어 같이 밀리고, 총만의 반동이 그 위에)
+        private float shove, shoveV;
+        private const float ShoveK = 180f, ShoveC = 16f, ShoveKick = 12f;
+        // v041 레일건 차지 연출 (빛 조각·번개·총구 고리 간격)
+        private float nextRailFx, nextRailRing;
+        private static readonly Color RailCyan = new Color(0.55f, 0.95f, 1f);
         // v039 부품 움직임 (노리쇠·드럼·회전 척·발광) · 재장전 사건(지난 프레임 진행도) · 절단기 과열 자세
         private float boltKick, drumAngle, drumTarget, spinAngle, spinSpeed, glowFlash, ventT, nextSteam, nextArc;
         private float lastFireTime = -99f, prevReload = -1f;
@@ -121,7 +140,23 @@ namespace ProjectN
         void LateUpdate()
         {
             bool paused = GrayboxHUD.Paused;
-            if (!paused && GB.Pressed(Key.V) && (FirstPerson || !FpLocked)) SetFirstPerson(!FirstPerson);
+            if (!paused && cutPhase == 0 && GB.Pressed(Key.V) && (FirstPerson || !FpLocked))
+            {
+                if (GameSettings.SmoothSwitch) SetFirstPerson(!FirstPerson, true);
+                else { cutPhase = 1; cutT = 0f; }
+            }
+            if (cutPhase != 0)
+            {
+                cutT += Time.unscaledDeltaTime / CutTime;
+                if (cutPhase == 1 && cutT >= 1f)
+                {
+                    if (FirstPerson || !FpLocked) SetFirstPerson(!FirstPerson, false);
+                    cutPhase = 2;
+                    cutT = 0f;
+                }
+                else if (cutPhase == 2 && cutT >= 1f) cutPhase = 0;
+            }
+            SwitchCover = cutPhase == 1 ? Mathf.Clamp01(cutT) : cutPhase == 2 ? 1f - Mathf.Clamp01(cutT) : 0f;
             if (player == null || focus == null) return;
             if (FirstPerson && player.WeaponIndex != fpShown) ShowWeapon(player.WeaponIndex);
 
@@ -146,8 +181,17 @@ namespace ProjectN
                 punchYaw = Mathf.Lerp(punchYaw, 0f, pk);
                 fovKick = Mathf.Lerp(fovKick, 0f, 1f - Mathf.Exp(-10f * Time.deltaTime));
                 rot = Quaternion.Euler(fpPitch - punch, fpYaw + punchYaw, 0f);
-                pos = p + Vector3.up * 0.55f;   // 머리 높이 (1인칭은 세상 위 기준 자유 이동)
-                fov = 75f + fovKick;
+                float sdt = Mathf.Min(Time.deltaTime, 1f / 30f) * 0.5f;
+                for (int s = 0; s < 2; s++)
+                {
+                    shoveV += (-ShoveK * shove - ShoveC * shoveV) * sdt;
+                    shove += shoveV * sdt;
+                }
+                shove = Mathf.Clamp(shove, -0.02f, 0.08f);
+                pos = p + Vector3.up * 0.55f - rot * Vector3.forward * shove;   // 머리 높이 (1인칭은 세상 위 기준 자유 이동) · 반동에 뒤로 밀림
+                // v041 레일건 차지: 찰수록 시야가 좁아져(집중) 쏘는 순간 확 풀림
+                float focus = player.Weapon.Kind == WeaponKind.Rail ? Ease(player.Charge01) : 0f;
+                fov = GameSettings.FpFov + fovKick - focus * 5f;   // v044 설정 (기본 65°, 예전 75°)
             }
             else
             {
@@ -167,7 +211,7 @@ namespace ProjectN
                 Vector3 up = fr * Vector3.up;
                 pos = p + n * dist + up * (dist * viewLift);
                 rot = Quaternion.LookRotation(p - pos, up);
-                fov = 50f;
+                fov = GameSettings.TacticalFov;   // v044 55° (예전 50°, 1인칭과 차이를 줄임)
             }
 
             if (blendT < 1f)
@@ -175,7 +219,7 @@ namespace ProjectN
                 blendT = Mathf.Min(1f, blendT + Time.deltaTime / Mathf.Max(0.01f, blendTime));
                 float e = Mathf.SmoothStep(0f, 1f, blendT);
                 transform.SetPositionAndRotation(Vector3.Lerp(blendFromPos, pos, e), Quaternion.Slerp(blendFromRot, rot, e));
-                cam.fieldOfView = Mathf.Lerp(blendFromFov, fov, e);
+                cam.fieldOfView = blendT < 0.5f ? blendFromFov : fov;   // v044 가운데에서 한 번에
             }
             else
             {
@@ -204,6 +248,7 @@ namespace ProjectN
             foreach (KeyValuePair<int, VmInfo> kv in fpModels) if (kv.Value != null && kv.Value.Root != null) kv.Value.Root.SetActive(kv.Value == vm);
             fpGun.SetActive(vm == null);
             fpCur = vm;
+            ToonShading.Apply(fpRoot);   // v045 1인칭 무기·팔 툰 셰이딩 (설정)
             boltKick = glowFlash = spinSpeed = ventT = 0f;
             drumAngle = drumTarget = Mathf.Round(drumTarget / 60f) * 60f % 360f;
             prevReload = -1f;
@@ -225,21 +270,27 @@ namespace ProjectN
         }
 
         // ── v024 1인칭 총 움직임: 반동(뒤로 차이고 총구 들림) · 시점을 돌린 반대쪽으로 살짝 늦게 · 움직이면 출렁 · 꺼내기 · 재장전(탄창 교체) ──
+        // v041 반동: 총구가 위로 들리는 몫을 크게 줄이고(약 1/3) 총열 축 반대쪽(총구 반대)으로 밀리는 몫을 키움 + 몸(화면)도 뒤로 밀림
         public void Recoil(WeaponDef w)
         {
             if (w == null) return;
             lastFireTime = Time.time;
-            // 천천히 돌아오는 몫 (연사하면 쌓여 총구가 들림)
-            kickPos += new Vector3(0f, w.KickBack * 0.15f, -w.KickBack) * 0.5f;
-            kickRot += new Vector3(-w.KickPitch, Random.Range(-0.35f, 0.35f) * w.KickPitch, 0f) * 0.5f;
-            kickPos = Vector3.ClampMagnitude(kickPos, 0.1f);
-            kickRot.x = Mathf.Max(kickRot.x, -12f);
-            // v038 튀는 몫 (스프링): 뒤로 차이며 살짝 들리고 옆·비틀림은 발마다 다르게
-            springPosV += new Vector3(Random.Range(-0.3f, 0.3f) * w.KickBack, w.KickBack * 0.35f, -w.KickBack) * SpringKick;
-            springRotV += new Vector3(-w.KickPitch, Random.Range(-0.6f, 0.6f) * w.KickPitch, Random.Range(-1f, 1f) * w.KickPitch) * SpringKick;
-            punch = Mathf.Min(punch + w.Punch, 6f);
-            punchYaw = Mathf.Clamp(punchYaw + Random.Range(-0.35f, 0.35f) * w.Punch, -2f, 2f);
-            fovKick = Mathf.Min(fovKick + w.KickBack * 30f, 3f);
+            Vector3 back = -BarrelAxis * w.KickBack;
+            // 천천히 돌아오는 몫 (연사하면 쌓여 어깨 쪽으로 밀려 들어옴, 총구는 조금만 들림)
+            kickPos += (back + Vector3.up * (w.KickBack * 0.04f)) * 0.6f;
+            kickRot += new Vector3(-w.KickPitch * 0.2f, Random.Range(-0.3f, 0.3f) * w.KickPitch * 0.5f, 0f) * 0.5f;
+            kickPos = Vector3.ClampMagnitude(kickPos, 0.08f);
+            kickRot.x = Mathf.Max(kickRot.x, -6f);
+            // 튀는 몫 (스프링): 총열 축 뒤로 크게 · 들림은 작게 · 옆·비틀림은 발마다 다르게
+            springPosV += (back * 1.15f + new Vector3(Random.Range(-0.12f, 0.12f), 0.08f, 0f) * w.KickBack) * SpringKick;
+            springRotV += new Vector3(-w.KickPitch * 0.35f, Random.Range(-0.4f, 0.4f) * w.KickPitch, Random.Range(-0.7f, 0.7f) * w.KickPitch) * SpringKick;
+            shoveV += w.KickBack * ShoveKick;
+            // v044 화면이 들리고 확대되는 몫은 설정 배율 (기본 30%, 멀미 방지). 총 모델 반동·몸 밀림은 그대로
+            float cm = GameSettings.RecoilMul;
+            punch = Mathf.Min(punch + w.Punch * 0.55f * cm, 4f);
+            punchYaw = Mathf.Clamp(punchYaw + Random.Range(-0.35f, 0.35f) * w.Punch * cm, -2f, 2f);
+            fovKick = Mathf.Min(fovKick + w.KickBack * 30f * cm, 3f);
+            if (w.Kind == WeaponKind.Rail) { shoveV += w.KickBack * ShoveKick * 0.8f; fovKick = Mathf.Min(fovKick + 2f * cm, 5f); }   // 레일건: 한 번 더 크게
         }
 
         private static float Ease(float x) => Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(x));
@@ -264,13 +315,13 @@ namespace ProjectN
                 springPos += springPosV * sdt;
                 springRot += springRotV * sdt;
             }
-            springPos = Vector3.ClampMagnitude(springPos, 0.15f);
+            springPos = Vector3.ClampMagnitude(springPos, 0.12f);   // v041 뒤로 많이 밀려도 총 뒤쪽이 카메라를 뚫지 않게
             springRot = Vector3.ClampMagnitude(springRot, 20f);
             Vector2 sw = Vector2.ClampMagnitude(-mouseDelta * 0.0004f, 0.025f);
             sway = Vector2.Lerp(sway, sw, 1f - Mathf.Exp(-10f * dt));
             float spd = Mathf.Clamp01(player.Speed / 6f);
             bobT += dt * (1.6f + 6f * spd);
-            switchT = Mathf.Min(1f, switchT + dt / 0.28f);
+            switchT = Mathf.Min(1f, switchT + dt / (0.28f * Mathf.Clamp(player.SwitchDelay / 0.25f, 0.4f, 1f)));   // v042 플레어는 0.15초
             float raise = 1f - Ease(switchT);
 
             Vector3 pos = HoldPos + kickPos + springPos + new Vector3(sway.x, sway.y, 0f)
@@ -381,6 +432,19 @@ namespace ProjectN
             eul += new Vector3(-18f, -10f, 0f) * ventT;
             roll += 14f * ventT;
             pos += new Vector3(-0.01f, 0.015f, -0.02f) * ventT;
+            // v041 레일건 차지: 총을 몸 쪽으로 끌어당기며 총구를 살짝 낮춰 힘을 모음 → 찰수록 떨림이 커지고 가득 차면 잘게 진동
+            float rch = player.Weapon.Kind == WeaponKind.Rail && dt > 0f ? player.Charge01 : 0f;
+            if (rch > 0f)
+            {
+                float e = Ease(rch);
+                pos += new Vector3(-0.004f, -0.006f, -0.025f) * e;
+                eul += new Vector3(1.5f, 0f, 0f) * e;
+                roll -= 4f * e;
+                float sh = rch >= 1f ? 0.0022f : 0.0012f * e * e;
+                pos += new Vector3(Random.Range(-1f, 1f), Random.Range(-1f, 1f), Random.Range(-1f, 1f)) * sh;
+                eul += new Vector3(Random.Range(-1f, 1f), Random.Range(-1f, 1f), 0f) * (sh * 250f);
+                RailChargeFx(rch);
+            }
             prevReload = r;
             fpAnim.localPosition = pos;
             fpAnim.localRotation = Quaternion.Euler(eul) * HoldRot * Quaternion.Euler(0f, 0f, roll);
@@ -458,7 +522,7 @@ namespace ProjectN
             }
             if (fpCur.Heat.Count > 0)
             {
-                WeaponDef cutter = WeaponDefs.All[3];
+                WeaponDef cutter = WeaponDefs.Cutter;
                 float heat = 1f - Mathf.Clamp01(player.Gauge / Mathf.Max(1f, cutter.Gauge));
                 float k = Mathf.Pow(heat, 1.4f) * 2.4f + (firing ? 0.35f : 0f);
                 if (player.Overheated) k = 2.2f + Mathf.Sin(Time.time * 30f) * 0.6f;
@@ -526,6 +590,7 @@ namespace ProjectN
             if (fpCur != null && fpCur.Style == VmStyle.Drum) drumTarget -= 60f;
             Vector3 dir = fpTip.forward, tip = fpTip.position;
             Vector3 pv = player != null ? player.Velocity : Vector3.zero;
+            if (w.Kind == WeaponKind.Rail) RailFireFx(tip, dir);
             if (w.FlashSize > 0f)
             {
                 bool sg = w.Kind == WeaponKind.Pellets;
@@ -539,9 +604,53 @@ namespace ProjectN
                 Vector3 ej = fpCur != null && fpCur.Root != null && fpCur.Root.activeInHierarchy
                     ? fpCur.Root.transform.TransformPoint(fpCur.Eject)
                     : tip - transform.forward * 0.3f + transform.right * 0.02f;
-                Vector3 v = transform.right * Random.Range(1.4f, 2f) + transform.up * Random.Range(0.6f, 1.1f) - transform.forward * Random.Range(0.1f, 0.4f) + pv;
-                CasingFx.Spawn(w.Casing == 2 ? CasingFx.Kind.Shotgun : CasingFx.Kind.Rifle, ej, v, w.Casing == 2 ? 0.07f : 0.05f);
+                // v042 탄피: 작게(소총 5 → 3cm), 오른쪽 뒤 아래로 빠르게 빠져 화면에 오래 안 남게 (예전엔 오른쪽 위로 떠서 화면을 가로지름)
+                Vector3 v = transform.right * Random.Range(2.0f, 2.6f) - transform.up * Random.Range(0.3f, 0.7f) - transform.forward * Random.Range(0.8f, 1.2f) + pv;
+                CasingFx.Spawn(w.Casing == 2 ? CasingFx.Kind.Shotgun : CasingFx.Kind.Rifle, ej, v, w.Casing == 2 ? 0.05f : 0.03f);
             }
+        }
+
+        // v041 레일건 차지 이펙트: 총구 둘레에서 빛 조각이 빨려 들어가고 가속관을 따라 번개가 튐 (찰수록 잦게) · 가득 차면 총구 고리가 맥동
+        private void RailChargeFx(float ch)
+        {
+            if (fpTip == null) return;
+            float now = Time.time;
+            Vector3 tip = fpTip.position, fwd = fpTip.forward, up = fpRoot.up, right = fpRoot.right;
+            if (now >= nextRailFx)
+            {
+                nextRailFx = now + Mathf.Lerp(0.09f, 0.025f, ch);
+                float rr = Mathf.Lerp(0.09f, 0.05f, ch), a = Random.Range(0f, Mathf.PI * 2f);
+                Vector3 o = tip + (up * Mathf.Cos(a) + right * Mathf.Sin(a)) * rr + fwd * Random.Range(-0.02f, 0.06f);
+                GrayboxFx.Line(o, Vector3.Lerp(o, tip, 0.55f), Color.Lerp(RailCyan, Color.white, ch * 0.5f), 0.0025f, 0.04f);
+                if (Random.value < 0.3f + ch * 0.6f)
+                {
+                    Vector3 z0 = tip - fwd * Random.Range(0.02f, 0.25f) + Random.insideUnitSphere * 0.012f;
+                    GrayboxFx.Zap(z0, z0 - fwd * Random.Range(0.04f, 0.1f) + Random.insideUnitSphere * 0.015f, RailCyan, 0.002f, 0.04f);
+                }
+            }
+            if (ch >= 1f && now >= nextRailRing)
+            {
+                nextRailRing = now + 0.12f;
+                GrayboxFx.Ring(tip + fwd * 0.01f, fwd, 0.022f + Mathf.PingPong(now * 0.3f, 0.012f), RailCyan, 0.0025f, 0.08f);
+            }
+        }
+
+        // v041 레일건 발사: 총구 충격파(별빛 고리) · 겹 고리가 앞으로 차례로 · 가속관 발광 크게 번쩍
+        //  v042 총구 앞 번개 가지(꺾인 선) → 총열과 나란히 곧게 뻗는 플라즈마 줄기 몇 가닥
+        private void RailFireFx(Vector3 tip, Vector3 dir)
+        {
+            Color hot = Color.Lerp(RailCyan, Color.white, 0.5f);
+            PixelFx.Play(PixelFx.Starburst, tip + dir * 0.02f, Vector3.zero, 0.0013f, fpTip, 1.6f, 1f, RailCyan);
+            for (int i = 0; i < 3; i++)
+                GrayboxFx.Ring(tip + dir * (0.03f + i * 0.06f), dir, 0.02f + i * 0.02f, hot, 0.003f, 0.05f + i * 0.03f);
+            Vector3 up = fpRoot.up, right = fpRoot.right;
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (i + Random.value * 0.5f) * Mathf.PI * 0.5f;
+                Vector3 a0 = tip + (up * Mathf.Cos(a) + right * Mathf.Sin(a)) * 0.012f + dir * 0.02f;
+                GrayboxFx.Line(a0, a0 + dir * Random.Range(0.25f, 0.45f), RailCyan, 0.0025f, 0.06f);
+            }
+            glowFlash = 1.6f;
         }
 
         // 탄도 선: 1인칭은 총구에 붙어서 시작 (가늘게 시작해 끝으로 굵어짐), 전술 뷰는 예전 선
@@ -551,19 +660,19 @@ namespace ProjectN
             else GrayboxFx.Line(GunTip, end, c, endWidth, life);
         }
 
-        private void SetFirstPerson(bool on)
+        private void SetFirstPerson(bool on, bool blend)
         {
             blendFromPos = transform.position;
             blendFromRot = transform.rotation;
             blendFromFov = cam.fieldOfView;
-            blendT = 0f;
+            blendT = blend ? 0f : 1f;   // v044 즉시 전환이면 이동 없이 바로
             FirstPerson = on;
             if (on)
             {
-                // 바깥(정거장 반대쪽)을 보며 시작
-                Vector3 n = player != null && focus != null ? (player.transform.position - focus.position).normalized : Vector3.forward;
-                fpYaw = Mathf.Atan2(n.x, n.z) * Mathf.Rad2Deg;
-                fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(n.y, -1f, 1f)) * Mathf.Rad2Deg, -85f, 85f);
+                // v044 전술 뷰 카메라가 보던 방향 그대로 시작 (예전: 바깥을 보며 → 180° 뒤집힘)
+                Vector3 f = transform.forward;
+                fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+                fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, -85f, 85f);
                 SetLock(true);
             }
             else SetLock(false);
@@ -583,6 +692,7 @@ namespace ProjectN
 
     // v024 1인칭 탄도 선: 시작점이 매 프레임 총구(반동·흔들림 포함)를 따라감 → 몸이 아니라 총구에서 나가 보임.
     //  총구 쪽은 가늘고 맞은 쪽으로 굵어짐 (눈앞에서 선이 두껍게 번지지 않게). 카메라 뒤에 돌도록 실행 순서를 늦춤
+    //  v040 풀링: 다 쓴 선은 꺼 두었다가 다시 씀 (연사할 때마다 오브젝트를 만들지 않음)
     [DefaultExecutionOrder(500)]
     public class FpTracer : MonoBehaviour
     {
@@ -590,17 +700,27 @@ namespace ProjectN
         private Transform from;
         private Vector3 end;
         private float life, max, w0, w1;
+        private static readonly System.Collections.Generic.Stack<FpTracer> pool = new System.Collections.Generic.Stack<FpTracer>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { pool.Clear(); }
 
         public static void Spawn(Transform from, Vector3 end, Color c, float startWidth, float endWidth, float life)
         {
-            var go = new GameObject("FpTracer");
-            var t = go.AddComponent<FpTracer>();
-            t.lr = go.AddComponent<LineRenderer>();
-            t.lr.useWorldSpace = true;
-            t.lr.positionCount = 2;
+            FpTracer t = null;
+            while (t == null && pool.Count > 0) t = pool.Pop();   // 장면이 바뀌어 지워진 것은 건너뜀
+            if (t == null)
+            {
+                var go = new GameObject("FpTracer");
+                t = go.AddComponent<FpTracer>();
+                t.lr = go.AddComponent<LineRenderer>();
+                t.lr.useWorldSpace = true;
+                t.lr.positionCount = 2;
+                t.lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                t.lr.receiveShadows = false;
+            }
+            else t.gameObject.SetActive(true);
             t.lr.sharedMaterial = GB.Unlit(c);
-            t.lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            t.lr.receiveShadows = false;
             t.from = from;
             t.end = end;
             t.w0 = startWidth;
@@ -612,7 +732,13 @@ namespace ProjectN
         void LateUpdate()
         {
             life -= Time.deltaTime;
-            if (life <= 0f) { Destroy(gameObject); return; }
+            if (life <= 0f)
+            {
+                if (pool.Count >= 64) { Destroy(gameObject); return; }
+                gameObject.SetActive(false);
+                pool.Push(this);
+                return;
+            }
             Apply();
         }
 

@@ -262,24 +262,31 @@ namespace ProjectN
             return best;
         }
 
-        private bool ValidPd(Debris d, TechNode n, Station st)
+        private bool ValidPd(Debris d, TechNode n, Station st) => InRangePd(d, n) && ClearPd(d);
+
+        // 싼 검사 (종류·위협·사거리)
+        private bool InRangePd(Debris d, TechNode n)
         {
             if (d == null) return false;
-            Vector3 p = d.transform.position;
             if (d.Kind == TargetKind.Projectile || !d.Threat) return false;   // 요격 = 데브리·적 본체 (투사체는 방어 몫)
-            float dist2 = (p - rig.Pitch.position).sqrMagnitude;
-            if (dist2 > n.Range * n.Range || dist2 < n.MinRange * n.MinRange) return false;
-            return !Physics.Linecast(rig.Pitch.position, p, GB.StationMask, QueryTriggerInteraction.Ignore);
+            float dist2 = (d.transform.position - rig.Pitch.position).sqrMagnitude;
+            return dist2 <= n.Range * n.Range && dist2 >= n.MinRange * n.MinRange;
         }
 
+        // 비싼 검사 (정거장에 가렸나: 선 하나 쏨)
+        private bool ClearPd(Debris d) => !Physics.Linecast(rig.Pitch.position, d.transform.position, GB.StationMask, QueryTriggerInteraction.Ignore);
+
+        // v040: 사거리 안 후보를 먼저 점수순으로 줄 세우고, 가림 검사(Linecast)는 앞에서부터 필요한 수가 찰 때까지만
+        //  (예전엔 사거리 안 모든 데브리에 선을 쏨 → 데브리가 많을수록 포탑마다 0.2초에 수십 번)
         private void FindPd(TechNode n, Station st, int want)
         {
             pdTargets.Clear();
             Vector3 c = st.transform.position;
             line.Clear();
-            foreach (Debris d in Debris.All) if (ValidPd(d, n, st)) line.Add(d);
-            line.Sort((a, b) => Score(a, n, c).CompareTo(Score(b, n, c)));
-            for (int i = 0; i < line.Count && i < want; i++) pdTargets.Add(line[i]);
+            foreach (Debris d in Debris.All) if (InRangePd(d, n)) line.Add(d);
+            if (line.Count > 1) line.Sort((a, b) => Score(a, n, c).CompareTo(Score(b, n, c)));
+            for (int i = 0; i < line.Count && pdTargets.Count < want; i++)
+                if (ClearPd(line[i])) pdTargets.Add(line[i]);
         }
 
         private static float Score(Debris d, TechNode n, Vector3 c) => (d.transform.position - c).magnitude - (n.ChunksFirst && d.IsChunk ? 1000f : 0f);

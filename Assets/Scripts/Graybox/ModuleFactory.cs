@@ -91,8 +91,7 @@ namespace ProjectN
                 {
                     // v027 포탑 모듈처럼: 잘린 몸체 갑판 위에 회전대 + 기중기 팔 (아래 팔은 늘 위로 들고, 위 팔만 표적 쪽으로 숙임 → 모듈을 뚫지 않음)
                     mount = CutBody(t, slot);
-                    ArmRig arm = ArmDevice(t, mount, up, restFwd);
-                    go.AddComponent<RobotArmModule>().Init(sec, arm.yaw, arm.shoulder, arm.elbow, arm.tip, up, restFwd);
+                    go.AddComponent<RobotArmModule>().Init(sec, ArmDevice(t, mount, up, restFwd, 1), 1, mount, up, restFwd);   // v042 단계가 오르면 RobotArmModule.Restyle
                     break;
                 }
             }
@@ -245,11 +244,27 @@ namespace ProjectN
         }
 
         // v027 로봇팔 장치: 받침판 → 회전대(yaw: 좌우만) → 어깨(아래 팔, 늘 35~75° 들림) → 팔꿈치(위 팔, 표적 쪽으로 숙임 -15° 까지) → 용접 헤드·발광 끝
-        public struct ArmRig { public Transform yaw, shoulder, elbow, tip; }
+        //  v042 단계별 모양 (레벨 단계 = 텍스처 단계: 1단계 Lv1~2 · 2단계 Lv3~4 · 3단계 Lv5, 사용자 참고 그림)
+        //   1단계: 예전 기중기 팔
+        //   2단계(옵션 B): 갑판 위 레일 + 미끄러지는 받침대(수리 대상 쪽으로) · 주황 띠 흰 산업용 팔 · 공구 머리(집게 두 손가락) · 하늘색 경광등 · 공구 선반
+        //   3단계(옵션 A): 팔각 받침(경고 줄무늬) · 뒤 발전기 · 검은 두 줄 들보 + 유압 실린더 · 흰 덮개판 · 하늘색 손목 고리 · 세 손가락 집게(수리 땐 벌어짐)
+        //  관절 자리(회전대·어깨 1.05m·팔꿈치 3.2m·끝 3.1m)는 셋 다 같음 → RobotArmModule 움직임 그대로. 장치는 ArmDevice 아래 한 묶음(단계가 바뀌면 통째로 바꿈)
+        public struct ArmRig { public Transform root, slide, yaw, shoulder, elbow, tip; public Transform[] claw; }
 
-        private static ArmRig ArmDevice(Transform t, Vector3 mount, Vector3 up, Vector3 restFwd)
+        public static ArmRig ArmDevice(Transform t, Vector3 mount, Vector3 up, Vector3 restFwd, int style)
         {
             var r = new ArmRig();
+            r.root = new GameObject("ArmDevice").transform;
+            r.root.SetParent(t, false);
+            if (style >= 3) ArmHeavy(ref r, mount, up, restFwd);
+            else if (style == 2) ArmRail(ref r, mount, up, restFwd);
+            else ArmCrane(ref r, mount, up, restFwd);
+            return r;
+        }
+
+        private static void ArmCrane(ref ArmRig r, Vector3 mount, Vector3 up, Vector3 restFwd)
+        {
+            Transform t = r.root;
             GB.Prim(PrimitiveType.Cube, "ArmBase", t, mount + up * 0.12f, new Vector3(1.7f, 0.24f, 1.7f), Hull.Mat(Hull.Skin.PanelXbrace), default, false);
             r.yaw = Pivot(t, "ArmYaw", mount + up * 0.24f, restFwd, up);
             GB.Prim(PrimitiveType.Cube, "Turntable", r.yaw, new Vector3(0f, 0.22f, 0f), new Vector3(1.4f, 0.44f, 1.4f), Hull.Mat(Hull.Skin.Manifold), default, false);
@@ -267,7 +282,204 @@ namespace ProjectN
             GB.Prim(PrimitiveType.Cube, "Welder", r.elbow, new Vector3(0f, 0f, 2.65f), new Vector3(0.44f, 0.44f, 0.5f), Hull.Mat(Hull.Skin.PanelHatch), default, false);
             GB.Prim(PrimitiveType.Cube, "WelderTip", r.elbow, new Vector3(0f, 0f, 2.98f), Vector3.one * 0.2f, GB.Glow(new Color(0.4f, 1f, 0.55f), 2.5f), default, false);
             r.tip = Point(r.elbow, "Tip", new Vector3(0f, 0f, 3.1f));
-            return r;
+        }
+
+        // ── v042 팔 재질·도형 ──
+        private static readonly Color ArmWhite = new Color(0.93f, 0.93f, 0.9f), ArmDarkTint = new Color(0.5f, 0.52f, 0.56f);
+        private static Material armWhite, armDark, armOrange, armSteel, armStripe, armCyan, armGreen;
+        private static readonly System.Collections.Generic.Dictionary<string, Mesh> tiledBoxes = new System.Collections.Generic.Dictionary<string, Mesh>();
+
+        private static void ArmMats()
+        {
+            if (armWhite != null) return;
+            armWhite = GB.Lit(ArmWhite, 0.25f);
+            armDark = GB.Lit(new Color(0.2f, 0.21f, 0.24f), 0.3f);
+            armOrange = GB.Lit(new Color(0.95f, 0.5f, 0.15f), 0.2f);
+            armSteel = GB.Lit(new Color(0.62f, 0.65f, 0.7f), 0.6f);
+            armSteel.SetFloat("_Metallic", 0.6f);
+            armCyan = GB.Glow(new Color(0.35f, 0.95f, 1f), 2.6f);
+            armGreen = GB.Glow(new Color(0.4f, 1f, 0.55f), 2.5f);
+            // 경고 줄무늬 (주황·검정 대각선 16×16, 점 필터, 반복). 상자에는 0.8m에 한 장
+            var tex = new Texture2D(16, 16, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat, name = "ArmStripes" };
+            var px = new Color32[256];
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                    px[y * 16 + x] = ((x + y) / 4) % 2 == 0 ? new Color32(240, 140, 42, 255) : new Color32(42, 44, 48, 255);
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            armStripe = GB.Lit(Color.white, 0.2f);
+            armStripe.SetTexture("_BaseMap", tex);
+        }
+
+        // 정거장 텍스처를 같은 밀도(1px = 5cm)로 잘라 붙인 상자 (Enemy.SkinBox) — 흰 판·검은 배관
+        private static GameObject SkinPart(Transform parent, string name, Vector3 pos, Vector3 size, Hull.Skin skin, Color tint, Vector3 euler = default)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.AddComponent<MeshFilter>().sharedMesh = Enemy.SkinBox(size, skin, name);
+            go.AddComponent<MeshRenderer>().sharedMaterial = Enemy.SkinMat(skin, tint);
+            return go;
+        }
+
+        // 반복 텍스처 상자 (줄무늬): UV = 면 크기 / tile
+        private static GameObject TiledPart(Transform parent, string name, Vector3 pos, Vector3 size, Material m, float tile, Vector3 euler = default)
+        {
+            string key = $"{size.x:0.00}_{size.y:0.00}_{size.z:0.00}_{tile:0.00}";
+            if (!tiledBoxes.TryGetValue(key, out Mesh mesh) || mesh == null)
+            {
+                // 면 6개 × 꼭짓점 4개 (면마다 법선). Unity 앞면 = Cross(b-a, c-a)가 바깥(법선) 쪽
+                var v = new Vector3[24]; var n = new Vector3[24]; var uv = new Vector2[24]; var tr = new int[36];
+                Vector3 h = size * 0.5f;
+                Vector3[] fn = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+                for (int f = 0; f < 6; f++)
+                {
+                    Vector3 N = fn[f];
+                    Vector3 U = Mathf.Abs(N.y) > 0.5f ? Vector3.right : Vector3.Cross(Vector3.up, N);
+                    Vector3 V = Vector3.Cross(N, U);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float su = k == 1 || k == 2 ? 1f : -1f, sv = k >= 2 ? 1f : -1f;
+                        Vector3 p = Vector3.Scale(N + U * su + V * sv, h);
+                        v[f * 4 + k] = p;
+                        n[f * 4 + k] = N;
+                        uv[f * 4 + k] = new Vector2(Vector3.Dot(p, U), Vector3.Dot(p, V)) / tile;
+                    }
+                    int b0 = f * 4;
+                    tr[f * 6] = b0; tr[f * 6 + 1] = b0 + 1; tr[f * 6 + 2] = b0 + 2; tr[f * 6 + 3] = b0; tr[f * 6 + 4] = b0 + 2; tr[f * 6 + 5] = b0 + 3;
+                    if (Vector3.Dot(Vector3.Cross(v[b0 + 1] - v[b0], v[b0 + 2] - v[b0]), N) < 0f)   // 안쪽을 보면 뒤집음
+                    { tr[f * 6 + 1] = b0 + 2; tr[f * 6 + 2] = b0 + 1; tr[f * 6 + 4] = b0 + 3; tr[f * 6 + 5] = b0 + 2; }
+                }
+                mesh = new Mesh { name = "Tiled_" + key, vertices = v, normals = n, uv = uv, triangles = tr };
+                mesh.RecalculateBounds();
+                tiledBoxes[key] = mesh;
+            }
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = m;
+            return go;
+        }
+
+        private static GameObject Box(Transform parent, string name, Vector3 pos, Vector3 size, Material m, Vector3 euler = default)
+            => GB.Prim(PrimitiveType.Cube, name, parent, pos, size, m, euler, false);
+
+        // 팔각 기둥 (축 = 로컬 y, euler로 돌림): 관절 덮개·받침·손목
+        private static GameObject Oct(Transform parent, string name, Vector3 pos, Vector3 euler, float apothem, float length, Material m)
+        {
+            var ms = new Material[10];
+            for (int i = 0; i < ms.Length; i++) ms[i] = m;
+            return Hull.Body(name, parent, pos, Quaternion.Euler(euler), PrismSpec.Make(8, apothem, length), ms, false);
+        }
+
+        // 2단계 (옵션 B): 레일 위 산업용 팔
+        private static void ArmRail(ref ArmRig r, Vector3 mount, Vector3 up, Vector3 restFwd)
+        {
+            ArmMats();
+            Transform t = r.root;
+            Vector3 eul = Quaternion.LookRotation(restFwd, up).eulerAngles, right = Vector3.Cross(up, restFwd).normalized;
+            // 레일 두 줄 + 가운데 홈판 (갑판 길이 방향)
+            SkinPart(t, "RailBed", mount + up * 0.03f, new Vector3(1.3f, 0.06f, 4.3f), Hull.Skin.Bolted, ArmDarkTint, eul);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                SkinPart(t, "Rail", mount + right * (s * 0.72f) + up * 0.1f, new Vector3(0.16f, 0.16f, 4.4f), Hull.Skin.Manifold, ArmDarkTint, eul);
+                Box(t, "RailStop", mount + right * (s * 0.72f) + up * 0.14f + restFwd * 2.25f, new Vector3(0.22f, 0.24f, 0.12f), armOrange, eul);
+                Box(t, "RailStop", mount + right * (s * 0.72f) + up * 0.14f - restFwd * 2.25f, new Vector3(0.22f, 0.24f, 0.12f), armOrange, eul);
+            }
+            // 공구 선반 (레일 옆 뒤쪽)
+            Transform rack = Pivot(t, "ToolRack", mount + right * 1.4f - restFwd * 1.25f, restFwd, up);
+            for (int i = 0; i < 4; i++)
+                Box(rack, "Post", new Vector3((i % 2 == 0 ? -0.26f : 0.26f), 0.45f, (i < 2 ? -0.32f : 0.32f)), new Vector3(0.05f, 0.9f, 0.05f), armDark);
+            Box(rack, "Shelf", new Vector3(0f, 0.38f, 0f), new Vector3(0.58f, 0.04f, 0.7f), armDark);
+            Box(rack, "Shelf", new Vector3(0f, 0.86f, 0f), new Vector3(0.58f, 0.04f, 0.7f), armDark);
+            Box(rack, "ToolBox", new Vector3(-0.1f, 0.48f, 0.12f), new Vector3(0.22f, 0.16f, 0.28f), armOrange);
+            Box(rack, "ToolBox", new Vector3(0.12f, 0.95f, -0.12f), new Vector3(0.18f, 0.14f, 0.22f), armWhite);
+            GB.Prim(PrimitiveType.Cylinder, "Canister", rack, new Vector3(0.14f, 0.52f, -0.18f), new Vector3(0.12f, 0.12f, 0.12f), armSteel, default, false);
+            // 미끄러지는 받침대 (+ 하늘색 경광등)
+            r.slide = Pivot(t, "ArmSlide", mount + up * 0.18f, restFwd, up);
+            SkinPart(r.slide, "Carriage", new Vector3(0f, 0.12f, 0f), new Vector3(1.6f, 0.24f, 1.5f), Hull.Skin.Locker, ArmWhite);
+            for (int s = -1; s <= 1; s += 2) Box(r.slide, "Skirt", new Vector3(s * 0.82f, 0.06f, 0f), new Vector3(0.08f, 0.22f, 1.5f), armDark);
+            Box(r.slide, "BeaconBase", new Vector3(0.55f, 0.3f, -0.55f), new Vector3(0.24f, 0.1f, 0.24f), armDark);
+            Oct(r.slide, "Beacon", new Vector3(0.55f, 0.45f, -0.55f), Vector3.zero, 0.09f, 0.2f, armCyan);
+            // 회전대: 흰 팔각 + 주황 띠 · 어깨 상자 · 관절 덮개
+            r.yaw = Pivot(r.slide, "ArmYaw", new Vector3(0f, 0.24f, 0f), Vector3.forward, Vector3.up);
+            Oct(r.yaw, "Turntable", new Vector3(0f, 0.15f, 0f), Vector3.zero, 0.62f, 0.3f, armWhite);
+            Oct(r.yaw, "TurnBand", new Vector3(0f, 0.34f, 0f), Vector3.zero, 0.64f, 0.12f, armOrange);
+            SkinPart(r.yaw, "ShoulderHousing", new Vector3(0f, 0.72f, 0.05f), new Vector3(0.85f, 0.72f, 0.8f), Hull.Skin.Locker, ArmWhite);
+            Oct(r.yaw, "ShoulderCap", new Vector3(0f, 1.05f, 0.35f), new Vector3(0f, 0f, 90f), 0.3f, 1.05f, armDark);
+            r.shoulder = Pivot(r.yaw, "Shoulder", new Vector3(0f, 1.05f, 0.35f), Vector3.forward, Vector3.up);
+            // 아래 팔: 흰 몸 + 주황 띠 + 위 검은 줄
+            SkinPart(r.shoulder, "Boom1", new Vector3(0f, 0f, 1.6f), new Vector3(0.42f, 0.42f, 3.0f), Hull.Skin.Locker, ArmWhite);
+            Box(r.shoulder, "Boom1Band", new Vector3(0f, 0f, 1.5f), new Vector3(0.46f, 0.46f, 0.55f), armOrange);
+            SkinPart(r.shoulder, "Boom1Spine", new Vector3(0f, 0.24f, 1.6f), new Vector3(0.2f, 0.06f, 2.6f), Hull.Skin.Manifold, ArmDarkTint);
+            r.elbow = Pivot(r.shoulder, "Elbow", new Vector3(0f, 0f, 3.2f), Vector3.forward, Vector3.up);
+            Oct(r.elbow, "ElbowCap", Vector3.zero, new Vector3(0f, 0f, 90f), 0.27f, 0.8f, armDark);
+            // 위 팔 + 손목 + 공구 머리 (주황, 두 손가락)
+            SkinPart(r.elbow, "Boom2", new Vector3(0f, 0f, 1.2f), new Vector3(0.34f, 0.34f, 2.2f), Hull.Skin.Locker, ArmWhite);
+            Box(r.elbow, "Boom2Band", new Vector3(0f, 0f, 0.5f), new Vector3(0.38f, 0.38f, 0.4f), armOrange);
+            Oct(r.elbow, "WristCap", new Vector3(0f, 0f, 2.35f), new Vector3(0f, 0f, 90f), 0.2f, 0.6f, armDark);
+            Box(r.elbow, "ToolHead", new Vector3(0f, 0f, 2.65f), new Vector3(0.38f, 0.32f, 0.36f), armOrange);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Box(r.elbow, "Finger", new Vector3(s * 0.12f, -0.04f, 2.95f), new Vector3(0.08f, 0.1f, 0.32f), armDark);
+                Box(r.elbow, "FingerPad", new Vector3(s * 0.12f, -0.04f, 3.12f), new Vector3(0.09f, 0.11f, 0.06f), armOrange);
+            }
+            Box(r.elbow, "WelderTip", new Vector3(0f, 0.06f, 3.0f), Vector3.one * 0.12f, armGreen);
+            r.tip = Point(r.elbow, "Tip", new Vector3(0f, 0f, 3.1f));
+        }
+
+        // 3단계 (옵션 A): 유압 중장비 팔 + 세 손가락 집게
+        private static void ArmHeavy(ref ArmRig r, Vector3 mount, Vector3 up, Vector3 restFwd)
+        {
+            ArmMats();
+            Transform t = r.root;
+            Vector3 eul = Quaternion.LookRotation(restFwd, up).eulerAngles;
+            Quaternion q = Quaternion.LookRotation(restFwd, up);
+            SkinPart(t, "BasePlate", mount + up * 0.07f, new Vector3(2.0f, 0.14f, 2.0f), Hull.Skin.Bolted, ArmDarkTint, eul);
+            Oct(t, "Pedestal", mount + up * 0.4f, q.eulerAngles, 0.85f, 0.52f, armWhite);
+            Oct(t, "PedestalStripe", mount + up * 0.24f, q.eulerAngles, 0.87f, 0.16f, armStripe);
+            r.yaw = Pivot(t, "ArmYaw", mount + up * 0.66f, restFwd, up);
+            Oct(r.yaw, "Turret", new Vector3(0f, 0.16f, 0f), Vector3.zero, 0.7f, 0.32f, armWhite);
+            Oct(r.yaw, "TurretStripe", new Vector3(0f, 0.36f, 0f), Vector3.zero, 0.72f, 0.1f, armStripe);
+            SkinPart(r.yaw, "ShoulderBlock", new Vector3(0f, 0.72f, 0.1f), new Vector3(1.0f, 0.75f, 0.95f), Hull.Skin.Manifold, ArmDarkTint);
+            // 뒤 발전기 (흰 상자 + 줄무늬 + 검은 통풍구)
+            SkinPart(r.yaw, "Generator", new Vector3(0f, 0.62f, -0.85f), new Vector3(1.0f, 0.78f, 0.72f), Hull.Skin.Locker, ArmWhite);
+            TiledPart(r.yaw, "GeneratorStripe", new Vector3(0f, 0.36f, -0.85f), new Vector3(1.02f, 0.24f, 0.74f), armStripe, 0.8f);
+            Box(r.yaw, "GeneratorVent", new Vector3(0f, 0.72f, -1.22f), new Vector3(0.6f, 0.32f, 0.04f), armDark);
+            Oct(r.yaw, "ShoulderCap", new Vector3(0f, 0.85f, 0.35f), new Vector3(0f, 0f, 90f), 0.42f, 1.3f, armDark);
+            r.shoulder = Pivot(r.yaw, "Shoulder", new Vector3(0f, 0.85f, 0.35f), Vector3.forward, Vector3.up);
+            // 아래 팔: 검은 두 줄 들보 + 흰 덮개판(양 끝 줄무늬) + 아래 유압 실린더
+            for (int s = -1; s <= 1; s += 2) SkinPart(r.shoulder, "Beam", new Vector3(s * 0.2f, 0f, 1.6f), new Vector3(0.16f, 0.42f, 3.1f), Hull.Skin.Manifold, ArmDarkTint);
+            SkinPart(r.shoulder, "Cover", new Vector3(0f, 0.25f, 1.7f), new Vector3(0.5f, 0.08f, 2.2f), Hull.Skin.Locker, ArmWhite);
+            TiledPart(r.shoulder, "CoverStripe", new Vector3(0f, 0.26f, 0.75f), new Vector3(0.52f, 0.09f, 0.45f), armStripe, 0.8f);
+            TiledPart(r.shoulder, "CoverStripe", new Vector3(0f, 0.26f, 2.65f), new Vector3(0.52f, 0.09f, 0.45f), armStripe, 0.8f);
+            GB.Prim(PrimitiveType.Cylinder, "Hydraulic", r.shoulder, new Vector3(0f, -0.3f, 1.5f), new Vector3(0.14f, 1.1f, 0.14f), armDark, new Vector3(90f, 0f, 0f), false);
+            GB.Prim(PrimitiveType.Cylinder, "Piston", r.shoulder, new Vector3(0f, -0.3f, 2.5f), new Vector3(0.08f, 0.45f, 0.08f), armSteel, new Vector3(90f, 0f, 0f), false);
+            Box(r.shoulder, "HydMount", new Vector3(0f, -0.22f, 0.4f), new Vector3(0.18f, 0.18f, 0.18f), armDark);
+            Box(r.shoulder, "HydMount", new Vector3(0f, -0.22f, 2.95f), new Vector3(0.18f, 0.18f, 0.18f), armDark);
+            r.elbow = Pivot(r.shoulder, "Elbow", new Vector3(0f, 0f, 3.2f), Vector3.forward, Vector3.up);
+            Oct(r.elbow, "ElbowCap", Vector3.zero, new Vector3(0f, 0f, 90f), 0.34f, 1.0f, armDark);
+            // 위 팔: 흰 몸 + 줄무늬 띠 + 옆 검은 레일
+            SkinPart(r.elbow, "Boom2", new Vector3(0f, 0f, 1.15f), new Vector3(0.36f, 0.38f, 2.2f), Hull.Skin.Locker, ArmWhite);
+            TiledPart(r.elbow, "Boom2Stripe", new Vector3(0f, 0f, 0.6f), new Vector3(0.4f, 0.42f, 0.35f), armStripe, 0.8f);
+            for (int s = -1; s <= 1; s += 2) Box(r.elbow, "Boom2Rail", new Vector3(s * 0.2f, 0f, 1.3f), new Vector3(0.06f, 0.2f, 1.8f), armDark);
+            // 손목 (흰 팔각 + 하늘색 발광 고리) + 세 손가락 집게
+            Oct(r.elbow, "Wrist", new Vector3(0f, 0f, 2.4f), new Vector3(90f, 0f, 0f), 0.24f, 0.3f, armWhite);
+            Oct(r.elbow, "WristGlow", new Vector3(0f, 0f, 2.58f), new Vector3(90f, 0f, 0f), 0.26f, 0.08f, armCyan);
+            Oct(r.elbow, "ClawHub", new Vector3(0f, 0f, 2.68f), new Vector3(90f, 0f, 0f), 0.2f, 0.12f, armDark);
+            r.claw = new Transform[3];
+            for (int i = 0; i < 3; i++)
+            {
+                Transform f = Pivot(r.elbow, "Finger" + i, new Vector3(0f, 0f, 2.72f), Vector3.forward, Quaternion.AngleAxis(i * 120f, Vector3.forward) * Vector3.up);
+                Box(f, "Prox", new Vector3(0f, 0.2f, 0.16f), new Vector3(0.1f, 0.1f, 0.36f), armDark, new Vector3(-25f, 0f, 0f));
+                Box(f, "Dist", new Vector3(0f, 0.27f, 0.44f), new Vector3(0.08f, 0.08f, 0.3f), armDark, new Vector3(30f, 0f, 0f));
+                r.claw[i] = f;
+            }
+            Box(r.elbow, "WelderTip", new Vector3(0f, 0f, 3.0f), Vector3.one * 0.12f, armGreen);
+            r.tip = Point(r.elbow, "Tip", new Vector3(0f, 0f, 3.1f));
         }
 
         // 요격·방어 모듈 몸체 (v015): 장치가 얹혀 쓸데없이 커 보이던 부피를 줄임

@@ -10,13 +10,15 @@ namespace ProjectN
     //   140~240초 1.3→0.9초           | EN03 + EN01×3 / EN04 + 작은 폭풍 (EN04는 180초부터, 전엔 폭풍)
     //   240초~    0.9초 고정          | 3번에 1번 EN05 + EN01×3 (240초 뒤 첫 이벤트가 포격함), 나머지는 140~240초 것
     //   적 체력·피해 배율: MHP = 1 + 0.10·max(0, T-1), MDMG = 1 + 0.06·max(0, T-1) (T: 분)
+    //   v042 EN06 배틀크루저(보스): 390초에 처음, 그 뒤 나온 때부터 270~300초마다 (5초 전 경고, 다음 이벤트 자리를 대신함)
+    //        보스가 있는 동안 일반 이벤트 시계가 멈추고 일반 데브리 간격은 1.8초
     public class DebrisSpawner : MonoBehaviour
     {
         public Station station;
         public float spawnRadius = 130f;   // 전술 뷰를 멀리 빼도 갑자기 생기는 게 덜 보이게
         public const float StormWarn = 5f;
 
-        public enum Ev { Storm, Drones, Boarders, CryoDrones, CarrierStorm, Gunship }
+        public enum Ev { Storm, Drones, Boarders, CryoDrones, CarrierStorm, Gunship, Battlecruiser }
 
         // 다음 이벤트 (이름은 예전 그대로 Storm…: HUD·보조 AI가 씀)
         public float StormAt { get; private set; }
@@ -29,13 +31,16 @@ namespace ProjectN
         public float HpMul => EnemyDefs.HpMul(Elapsed);
         public float DmgMul => EnemyDefs.DmgMul(Elapsed);
 
-        private float t0, next;
+        private float t0, next, bossAt;
         private int rot, lateCount, testId;
+        private EnemyBattlecruiser boss;
+        public bool BossUp => boss != null && boss.Alive;
 
         void Start()
         {
             t0 = Time.time;
             next = Time.time + 3f;
+            bossAt = t0 + EnemyDefs.BossFirst;
             Schedule(35f);
         }
 
@@ -48,6 +53,7 @@ namespace ProjectN
                 case Ev.CryoDrones: return "냉각 제압정 + 드론";
                 case Ev.CarrierStorm: return "강습 수송선 + 데브리";
                 case Ev.Gunship: return "궤도 포격함 (엘리트)";
+                case Ev.Battlecruiser: return "배틀크루저 (보스)";
                 default: return "데브리 폭풍";
             }
         }
@@ -83,10 +89,19 @@ namespace ProjectN
         {
             if (station == null || station.Dead) return;
             float t = Elapsed;
+            bool bossUp = BossUp;
             if (Time.time >= next)
             {
-                next = Time.time + Interval(t) * Random.Range(0.7f, 1.3f);
+                next = Time.time + (bossUp ? EnemyDefs.BossDebrisInterval : Interval(t)) * Random.Range(0.7f, 1.3f);
                 Spawn(SkyDir(Random.onUnitSphere), Random.value < Mathf.Lerp(0.02f, 0.08f, Mathf.Clamp01(t / 240f)), 0f);
+            }
+            if (bossUp) { StormAt += Time.deltaTime; return; }   // v042 보스가 있는 동안 이벤트 시계 멈춤
+            // v042 보스 차례: 다음 이벤트보다 먼저면 그 자리를 대신 (경고 5초는 지킴)
+            if (NextEvent != Ev.Battlecruiser && Time.time >= bossAt - StormWarn && bossAt <= StormAt)
+            {
+                StormAt = Mathf.Max(bossAt, Time.time + StormWarn);
+                StormDir = SkyDir(Random.onUnitSphere);
+                NextEvent = Ev.Battlecruiser;
             }
             if (Time.time >= StormAt)
             {
@@ -114,7 +129,19 @@ namespace ProjectN
                 case Ev.CryoDrones: Group<EnemyCryo>(EnemyDefs.Cryo, dir, 1, 0f); Drones(SkyDir(dir + Random.insideUnitSphere * 0.8f), 3); break;
                 case Ev.CarrierStorm: Group<EnemyCarrier>(EnemyDefs.Carrier, dir, 1, 0f); Storm(SkyDir(dir + Random.insideUnitSphere * 0.6f), Random.Range(3, 5)); break;
                 case Ev.Gunship: Group<EnemyGunship>(EnemyDefs.Gunship, dir, 1, 0f); Drones(SkyDir(dir + Random.insideUnitSphere * 0.8f), 3); break;
+                case Ev.Battlecruiser: SpawnBoss(dir); bossAt = Time.time + Random.Range(EnemyDefs.BossEveryMin, EnemyDefs.BossEveryMax); break;
             }
+        }
+
+        // v042 배틀크루저 · v046 수평 230m 밖, 정거장보다 32m 위에서 갑판을 위로 하고 정거장 쪽을 보며 (전술 뷰 화면 끝에서 날아 들어옴)
+        private void SpawnBoss(Vector3 dir)
+        {
+            Vector3 flat = new Vector3(dir.x, 0f, dir.z);
+            if (flat.sqrMagnitude < 1e-4f) flat = Random.onUnitSphere;
+            flat.y = 0f;
+            flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward;
+            Vector3 c = station.transform.position, pos = c + flat * EnemyDefs.BossSpawnDist + Vector3.up * EnemyDefs.BossAlt;
+            boss = Enemy.Spawn<EnemyBattlecruiser>(EnemyDefs.Battlecruiser, station, pos, Quaternion.LookRotation(-flat, Vector3.up), HpMul, DmgMul);
         }
 
         private void Storm(Vector3 dir, int n)
@@ -151,6 +178,7 @@ namespace ProjectN
                 case 2: Group<EnemyBoarder>(def, dir, 1, 0f); break;
                 case 3: Group<EnemyCryo>(def, dir, 1, 0f); break;
                 case 4: Group<EnemyCarrier>(def, dir, 1, 0f); break;
+                case 6: SpawnBoss(dir); break;
                 default: Group<EnemyGunship>(def, dir, 1, 0f); break;
             }
             return $"{def.Code} {def.Name}{(def.Id == 1 ? " ×3" : "")}";
@@ -172,6 +200,12 @@ namespace ProjectN
                     case 2: Enemy.Spawn<EnemyBoarder>(def, station, pos, facing, HpMul, DmgMul); break;
                     case 3: Enemy.Spawn<EnemyCryo>(def, station, pos, facing, HpMul, DmgMul); break;
                     case 4: Enemy.Spawn<EnemyCarrier>(def, station, pos, facing, HpMul, DmgMul); break;
+                    case 6:   // v046 갑판을 위로 (가까이 소환도)
+                        Vector3 fd = new Vector3(dir.x, 0f, dir.z);
+                        if (near) boss = Enemy.Spawn<EnemyBattlecruiser>(def, station, pos, Quaternion.LookRotation(fd.sqrMagnitude > 1e-4f ? fd.normalized : Vector3.forward, Vector3.up), HpMul, DmgMul);
+                        else SpawnBoss((pos - c).normalized);
+                        break;
+                    case 7: Enemy.Spawn<EnemyInterceptor>(def, station, pos, facing, HpMul, DmgMul); break;
                     default: Enemy.Spawn<EnemyGunship>(def, station, pos, facing, HpMul, DmgMul); break;
                 }
             }

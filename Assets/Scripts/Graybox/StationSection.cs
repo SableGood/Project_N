@@ -58,8 +58,7 @@ namespace ProjectN
         private MaterialPropertyBlock mpb;
         private static Material crackMat;
         private static readonly Color Scorch = new Color(0.22f, 0.17f, 0.14f);
-        private static readonly Color SmokeCol = new Color(0.30f, 0.31f, 0.34f);
-        private static readonly Color FireA = new Color(1f, 0.55f, 0.12f);
+        private static readonly Color SmokeTint = new Color(0.42f, 0.4f, 0.4f);   // v042 도트 연기 그림에 곱하는 색 (그을린 회색)
         private static readonly Color FireB = new Color(1f, 0.85f, 0.3f);
 
         public void Init(Station s, ModuleSlot slot, ModuleType type)
@@ -206,6 +205,8 @@ namespace ProjectN
         public void ApplyTier()
         {
             int t = TexTier;
+            RobotArmModule arm = GetComponent<RobotArmModule>();
+            if (arm != null) arm.Restyle(t);   // v042 로봇팔: 2단계 레일 산업용 · 3단계 유압 중장비 (모양을 통째로 바꿈)
             Hull.Retier(transform, t);
             if (Slot != null)
             {
@@ -378,8 +379,13 @@ namespace ProjectN
             if (stage >= 2 && now >= nextSmoke)
             {
                 nextSmoke = now + (stage >= 4 ? 0.18f : stage == 3 ? 0.3f : 0.5f) * Random.Range(0.7f, 1.3f);
+                // v042 연기: 상자 조각 → 도트 연기 뭉치(Fx_puff, 몽글몽글 커지며 흩어짐)가 겉면에서 바깥으로 흘러감
                 if (SurfacePoint(out Vector3 p, out Vector3 n))
-                    GrayboxFx.Puff(p, n * Random.Range(0.8f, 1.6f) + Random.insideUnitSphere * 0.3f, Random.Range(0.7f, 1.3f) * (stage >= 4 ? 1.4f : 1f), SmokeCol, Random.Range(1.2f, 2f));
+                {
+                    float sz = Random.Range(0.8f, 1.4f) * (stage >= 4 ? 1.5f : 1f);
+                    PixelFx.Play(PixelFx.Puff, p + n * 0.2f, Vector3.zero, sz / 36f, null, Random.Range(0.5f, 0.7f), stage >= 4 ? 0.9f : 0.75f,
+                                 SmokeTint * Random.Range(0.85f, 1.1f), n * Random.Range(0.8f, 1.6f) + Random.insideUnitSphere * 0.3f);
+                }
             }
             if (stage >= 3 && now >= nextSpark)
             {
@@ -390,8 +396,15 @@ namespace ProjectN
             if (stage >= 4 && now >= nextFire)
             {
                 nextFire = now + Random.Range(0.06f, 0.14f);
+                // v042 불: 상자 조각 → 도트 불꽃(Fx_flame)이 겉면에서 바깥(법선) 쪽으로 타오름 + 가끔 불티
                 if (SurfacePoint(out Vector3 p, out Vector3 n))
-                    GrayboxFx.Puff(p + n * 0.2f, n * Random.Range(1f, 2.2f), Random.Range(0.4f, 0.8f), Random.value < 0.5f ? FireA : FireB, Random.Range(0.25f, 0.5f));
+                {
+                    float sz = Random.Range(0.5f, 0.95f) * (State == SectionState.Wrecked ? 1.3f : 1f);
+                    PixelFx.Play(PixelFx.Flame, p + n * 0.05f, n, sz / 26f, null, Random.Range(0.85f, 1.25f), 1f,
+                                 Random.value < 0.5f ? Color.white : new Color(1f, 0.85f, 0.7f), n * Random.Range(0.2f, 0.6f), 0f, 90f);
+                    if (Random.value < 0.15f)
+                        PixelFx.Play(PixelFx.Hit, p + n * 0.3f, n + Random.insideUnitSphere * 0.6f, 0.012f * Random.Range(0.8f, 1.3f), null, 1.3f, 1f, FireB);
+                }
             }
         }
 
@@ -452,9 +465,16 @@ namespace ProjectN
     //      · 정거장에서 일정 거리(HeatFrom 120m) 넘게 멀어지면 붉게 달아오르기 시작 → HeatFull(220m)에서 완전히 붉어지면 불이 붙음
     //        (몸이 흰빛·주황으로, 뒤로 열 꼬리) → 작아져 사라짐. 그래서 불은 늘 정거장에서 멀리 아래쪽에서만 붙음 (가까이서 엉성해 보이지 않게)
     //      · 정거장·플레이어·적·데브리·다른 잔해와 부딪혀 튕김. 빠르게(2m/s 이상) 박으면 피해 (정거장 모듈은 떨어져 나온 지 3초 뒤부터). 불이 붙으면 더 안 부딪힘
+    //  - v043 판재 잔해(plateHp > 0, 큰 함선 조각 대신 ShardFx.Plates): 1인칭으로 쏘면 깎여 부서짐 · 정거장 모듈에 박으면 피해를 주고 부서짐
+    //  - v043 maxAge: 이 나이가 되면 거리와 상관없이 불붙어 사라짐 (날아간 포탑·함체 조각은 짧게)
     public class WreckBurn : MonoBehaviour
     {
         public const float BurnTime = 6f, CollideDelay = 1.2f, MinImpact = 2f, HeatFrom = 120f, HeatFull = 220f, MaxAge = 240f;
+        public const float PlateBaseHp = 40f, PlateHpPerM2 = 3f;   // v043 판재: 40 + 넓이(m²) × 3
+        public float plateHp;            // v043 > 0 이면 판재 (쏘면 부서짐)
+        public float maxAge = MaxAge;    // v043
+        public Mesh ownMesh;             // v043 판재 메시 (없어질 때 같이 지움)
+        public bool IsPlate => plateHp > 0f;
         public const float PullRamp = 0.02f, PullMax = 12f;   // 아래로 끄는 가속 = 나이 × 0.02 (m/s², 최대 12): 30초 ≈ 90m, 40초 ≈ 210m 내려감
         public const int Max = 300;
         public static int Count;
@@ -502,7 +522,35 @@ namespace ProjectN
             Solidify();
         }
 
-        void OnDestroy() { if (counted) Count--; }
+        void OnDestroy()
+        {
+            if (counted) Count--;
+            if (ownMesh != null) Destroy(ownMesh);
+        }
+
+        // v043 판재 잔해 맞음: 깎이다 0이면 부스러기로 부서짐 (불티 + 작은 폭발)
+        public void HitPlate(float dmg, Vector3 at, Vector3 dir)
+        {
+            if (plateHp <= 0f || burning) return;
+            plateHp -= dmg;
+            if (rb != null && !rb.isKinematic) rb.AddForceAtPosition(dir.normalized * Mathf.Clamp(dmg * 0.04f, 0.1f, 4f), at, ForceMode.Impulse);
+            if (plateHp > 0f) return;
+            Break(at);
+        }
+
+        private void Break(Vector3 at)
+        {
+            plateHp = 0f;
+            Renderer r = GetComponent<Renderer>();
+            MeshFilter mf = GetComponent<MeshFilter>();
+            Vector3 v = rb != null ? rb.linearVelocity : velocity;
+            Vector3 c = rb != null ? rb.worldCenterOfMass : transform.position;
+            if (r != null && mf != null && mf.sharedMesh != null)
+                ShardFx.Chips(r.sharedMaterial, c, Vector3.Scale(mf.sharedMesh.bounds.size, transform.lossyScale), v, (c - at).sqrMagnitude > 1e-4f ? (c - at).normalized : Random.onUnitSphere, 6);
+            GrayboxFx.Burst(at, 1.2f, new Color(1f, 0.7f, 0.45f));
+            PixelFx.Play(PixelFx.Explosion, at, Vector3.zero, 0.03f * WeaponFx.Scale, null, 1.2f, 1f, Color.white);
+            Destroy(gameObject);
+        }
 
         // 크기 재기: 상자 하나짜리 조각은 메시 크기 × 배율로 큰지 판단, 여럿 묶음(모듈 통째)은 늘 큼
         private bool Measure(out float sz, out float vol)
@@ -589,7 +637,7 @@ namespace ProjectN
             // 정거장에서 멀어진 만큼 붉게 (red 0→1), 완전히 붉어지면 불이 붙음 (burn 0→BurnTime)
             float dist = rb != null ? rb.worldCenterOfMass.magnitude : transform.position.magnitude;   // 정거장 = 원점
             float red = Mathf.InverseLerp(heatFrom, heatFrom + (HeatFull - HeatFrom), dist);
-            if (!burning && (red >= 1f || age >= MaxAge)) { burning = true; solid = false; if (box != null) box.enabled = false; }
+            if (!burning && (red >= 1f || age >= maxAge)) { burning = true; solid = false; if (box != null) box.enabled = false; }
             float ign = 0f, shrink = 0f;
             if (burning)
             {
@@ -697,6 +745,7 @@ namespace ProjectN
                 if (age < 3f || sec.State == SectionState.Lost) return;   // 막 떨어져 나온 잔해는 옆 모듈을 안 깎음
                 nextHit = Time.time + 0.4f;
                 sec.Damage(rel * k, p, dir, Mathf.Clamp(size * 0.6f, 0.6f, 2f));
+                if (IsPlate) Break(p);   // v043 판재는 박으면 부서짐
                 return;
             }
             Debris d = o.GetComponentInParent<Debris>();

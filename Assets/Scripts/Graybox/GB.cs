@@ -154,6 +154,7 @@ namespace ProjectN
             m.SetFloat("_AlphaClip", 1f);
             m.SetFloat("_Cutoff", 0.5f);
             m.EnableKeyword("_ALPHATEST_ON");
+            m.SetFloat("_AlphaToMask", 1f);   // v044 MSAA가 켜져 있으면 구멍 테두리를 커버리지로 부드럽게 (멀리서 트러스가 깜빡이지 않게)
             m.SetFloat("_Cull", 0f);
             m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             return m;

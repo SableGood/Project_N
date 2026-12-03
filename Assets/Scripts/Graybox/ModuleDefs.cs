@@ -26,7 +26,13 @@ namespace ProjectN
     {
         public const int MaxLevel = 5;           // v016: 3→5 (자원·동력이 빡빡하다는 피드백)
         public const float StartHe3 = 250f;
-        public const float OrbitDecay = 1.0f;      // 추진이 없으면 궤도 %/초씩 떨어짐 (채집관이 대기에 끌림). 궤도 추진기 4개 Lv1 = +1.6 (v015 조정서: 0.8→1.0)
+        // v042 궤도 감소 = 테더 대기 항력(Lv별) + 척추 모듈 수 × 0.14 + 곁가지 포드 수 × 0.08 (%/초, v040 개편안). 예전 고정 1.0
+        public static readonly float[] TetherDrag = { 0.55f, 0.65f, 0.80f, 0.95f, 1.10f };
+        public const float SpineMass = 0.14f, PodMass = 0.08f;
+        // v042 잉여 추력 보너스: 고도 100%에서 남는 추력 0.5%/초마다 데브리 충돌 피해 -5% (최대 -15%)
+        public const float SurplusStep = 0.5f, SurplusCut = 0.05f, SurplusMax = 0.15f;
+        // v042 코어 손상 출력: 내구도 60% 이상은 그대로, 그 아래는 최저 60%까지 줄어듦
+        public static float CorePowerMul(float hp01) => hp01 >= 0.6f ? 1f : UnityEngine.Mathf.Lerp(0.6f, 1f, hp01 / 0.6f);
         public const float ChunkImpact = 75f;      // 트리톤 덩어리가 부딪혀 주는 피해 × 크기 (v015 조정서: 90→75)
         public const float Refund = 0.5f;          // 해체 때 돌려받는 비율 (잔해면 절반)
 
@@ -36,7 +42,7 @@ namespace ProjectN
         {
             { ModuleType.Core, new ModuleDef {
                 Type = ModuleType.Core, Name = "융합로 코어", Desc = "정거장 전체에 동력 공급. 다치면 동력도 줄어듦",
-                Upgrade = new[] { 150, 250, 380, 550 }, Hp = new[] { 600f, 750f, 900f, 1050f, 1200f }, Power = new[] { 130f, 190f, 260f, 340f, 430f },
+                Upgrade = new[] { 150, 250, 380, 550 }, Hp = new[] { 600f, 750f, 900f, 1050f, 1200f }, Power = new[] { 140f, 220f, 320f, 440f, 580f },   // v042 130/190/260/340/430 →
                 Priority = -1, Fixed = true } },
             { ModuleType.Tether, new ModuleDef {
                 Type = ModuleType.Tether, Name = "궤도 테더", Desc = "해왕성 대기를 빨아들여 He-3 채취",
@@ -45,7 +51,7 @@ namespace ProjectN
             { ModuleType.Thruster, new ModuleDef {
                 Type = ModuleType.Thruster, Name = "궤도 추진기", Desc = "테더 둘레 4개. 아래로 분사해 궤도 고도를 지킴",
                 Build = 60, Upgrade = new[] { 50, 80, 120, 170 }, Hp = new[] { 180f, 220f, 260f, 300f, 340f }, Power = new[] { 4f, 5f, 6f, 7f, 8f },
-                Stat = new[] { 0.4f, 0.55f, 0.7f, 0.85f, 1f }, Priority = 0, Fixed = true } },
+                Stat = new[] { 0.35f, 0.50f, 0.68f, 0.86f, 1.05f }, Priority = 0, Fixed = true } },   // v042 개당 추력 (4기 1.40~4.20)
             { ModuleType.Defense, new ModuleDef {
                 Type = ModuleType.Defense, Name = "방어 모듈", Desc = "데브리·적 투사체를 막음. 능동 요격 / 감속장 / 방어막 갈래 (수치는 TechTree)",
                 Build = 100, Upgrade = new[] { 90, 140, 200, 280 }, Hp = new[] { 250f, 300f, 350f, 400f, 450f }, Power = new[] { 18f, 24f, 30f, 36f, 42f },

@@ -9,7 +9,7 @@ ROOT = r"C:\Users\sabre\Desktop\Project_D\Project_N"
 BL = os.path.join(ROOT, "ArtSource", "Blend")
 RES = os.path.join(ROOT, "Assets", "Resources")
 
-SHIPS = {"EN03": 0.78, "EN04": 0.75, "EN05": 1.3}   # 배율: 예전 상자 모델 길이에 맞춤 (EN03 ~6m · EN04 ~5.9m · EN05 ~16m)
+SHIPS = {"EN03": 1.56, "EN04": 1.5, "EN05": 2.6}   # 배율: v046 두 배 (EN03 ~12m · EN04 ~11.8m · EN05 ~32m), 예전 0.78 · 0.75 · 1.3
 GUNS = {
     "AKM": dict(out="WP06_akm_v2", length=0.75, grip="AK_Pistol_Grip", bore="AK_Muzzle_DeepBore", eject="AK_Bolt_Carrier"),
     "K-44": dict(out="WP01_k44", length=0.66, grip="Pistol_Grip_White", bore="Muzzle_Bore_Cavity", eject="EjectionPort_Recess"),
