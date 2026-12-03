@@ -25,13 +25,15 @@ namespace ProjectN
         private Station station;
         private DebrisSpawner spawner;
         private Transform arm;
+        private PlayerModel.Rig orion;   // v036 오리온 관절 (있으면 팔·머리를 움직임)
         private Renderer lens;
         private readonly Renderer[] spine = new Renderer[5];
         private Material green, yellow, red, off;
         private Vector3 threatDir = Vector3.forward;
         private int threatLevel;   // 0 없음, 1 가까움, 2 위험
         private float startTime, nextIdle, lastStormAt = -1f;
-        private bool saidStart, saidHalf, saidDead;
+        private bool saidStart, saidHalf, saidDead, saidOrbit;
+        private float lastOverloadLine = -99f;
         private int killStep, idleIndex;
 
         void Awake()
@@ -54,6 +56,17 @@ namespace ProjectN
         private void BuildBack()
         {
             Transform t = transform;
+            // v036 블렌더 모델: 오리온 = 배낭 오른쪽 옆면에서 솟은 관절 팔(카메라 머리가 센서). LED 5칸은 배낭 뒤 탱크 사이 세로줄
+            PlayerModel.Rig rig = PlayerModel.Last;
+            if (rig != null && rig.Root != null && rig.Root.IsChildOf(t) && rig.Head != null && rig.LensRenderer != null)
+            {
+                orion = rig;
+                arm = rig.Head;
+                lens = rig.LensRenderer;
+                for (int i = 0; i < spine.Length; i++)
+                    spine[i] = GB.Prim(PrimitiveType.Cube, "AXIS_LED" + i, t, new Vector3(0f, 0.12f + i * 0.06f, -0.288f), new Vector3(0.035f, 0.035f, 0.012f), off, default, false).GetComponent<Renderer>();
+                return;
+            }
             Material frame = GB.Lit(new Color(0.22f, 0.23f, 0.25f));
             Material accent = GB.Lit(new Color(0.95f, 0.55f, 0.15f));
             GB.Prim(PrimitiveType.Cube, "AXIS_Spine", t, new Vector3(0f, 0.2f, -0.5f), new Vector3(0.14f, 0.95f, 0.1f), frame, default, false);
@@ -82,9 +95,9 @@ namespace ProjectN
         private void OnSectionChanged(StationSection s)
         {
             if (s.IsCore) return;
-            if (s.State == SectionState.Wrecked) Say($"{s.DisplayName} 구획 파괴. 잔해 상태로 유지 중. 수리를 권장합니다.");
-            else if (s.State == SectionState.Lost) Say($"{s.DisplayName} 구획 분리. 회수 불가.");
-            else Say($"{s.DisplayName} 구획 복구 완료. 본 유닛의 용접 품질은 규격 이내입니다.");
+            if (s.State == SectionState.Wrecked) Say($"{s.DisplayName} 파괴. 기능 정지, 잔해 상태로 유지 중. 수리를 권장합니다.");
+            else if (s.State == SectionState.Lost) Say($"{s.DisplayName} 분리. 회수 불가. 빈 자리에 다시 지을 수 있습니다.");
+            else Say($"{s.DisplayName} 복구 완료. 본 유닛의 용접 품질은 규격 이내입니다.");
         }
 
         public void Say(string text, float duration = 4.5f)
@@ -116,6 +129,20 @@ namespace ProjectN
             if (player == null || cam == null) return;
             float k = 1f - Mathf.Exp(-18f * Time.deltaTime);   // 빠르게 꺾임
             Quaternion threatRot = Look(threatDir);
+            if (orion != null)
+            {
+                // 오리온: 평소엔 앞을 천천히 둘러보고(좌우 ±30°, 위아래 살짝), 위협이 있으면 카메라 머리가 그쪽으로 꺾임 · 팔 마디도 조금 따라 기움
+                float tt = Time.time;
+                Quaternion idle = player.transform.rotation * Quaternion.Euler(8f + Mathf.Sin(tt * 0.37f) * 6f, Mathf.Sin(tt * 0.23f) * 30f, 0f);
+                arm.rotation = Quaternion.Slerp(arm.rotation, threatLevel > 0 ? threatRot : idle, threatLevel > 0 ? k : k * 0.25f);
+                if (orion.Arm2 != null)
+                {
+                    Vector3 local = player.transform.InverseTransformDirection(threatLevel > 0 ? threatDir : player.transform.forward);
+                    Quaternion lean = Quaternion.Euler(Mathf.Clamp(-local.y, -0.4f, 0.4f) * 20f, 0f, Mathf.Clamp(-local.x, -0.6f, 0.6f) * 15f);
+                    orion.Arm2.localRotation = Quaternion.Slerp(orion.Arm2.localRotation, lean, k * 0.5f);
+                }
+                return;
+            }
             Quaternion rest = player.transform.rotation * Quaternion.Euler(-25f, 25f, 0f);
             arm.rotation = Quaternion.Slerp(arm.rotation, threatLevel > 0 ? threatRot : rest, k);
         }
@@ -137,7 +164,7 @@ namespace ProjectN
             {
                 if (d == null) continue;
                 Vector3 p = d.transform.position;
-                if (Vector3.Dot(d.Velocity, st - p) <= 0f) continue;
+                if (!d.Threat) continue;
                 float dist = Vector3.Distance(p, pp);
                 if (dist < best) { best = dist; threatDir = (p - pp).normalized; chunk = d.IsChunk; }
             }
@@ -153,11 +180,23 @@ namespace ProjectN
             if (spawner != null && spawner.StormWarning && !Mathf.Approximately(lastStormAt, spawner.StormAt))
             {
                 lastStormAt = spawner.StormAt;
-                Say("경고: 데브리 밀집 접근. 센서 암이 방향을 가리킵니다.");
+                Say(spawner.EventIsEnemy ? $"경고: {spawner.EventLabel} 접근. 센서 암이 방향을 가리킵니다." : "경고: 데브리 밀집 접근. 센서 암이 방향을 가리킵니다.");
             }
             if (!saidHalf && station.Core.Hp < station.Core.MaxHp * 0.5f) { saidHalf = true; Say("융합로 코어 내구도 50% 미만. 소유주 생존 확률 계산은 생략합니다."); }
             if (player.Kills >= (killStep + 1) * 15) { killStep++; Say("적대 개체 소멸. 보건 매뉴얼 4조에 따라 규정 칭찬을 출력합니다. ...수고하셨습니다. [출력 종료]", 6f); }
-            if (station.Dead && !saidDead) { saidDead = true; Say("융합로 정지. 소유주 생체 신호 정상. ...보고 종료.", 8f); }
+            if (!station.Dead && station.Overloaded && now - lastOverloadLine > 25f)
+            {
+                lastOverloadLine = now;
+                Say("동력 부족. 우선순위가 낮은 모듈부터 차단합니다.");
+            }
+            if (!station.Dead && station.OrbitRate < 0f && !saidOrbit) { saidOrbit = true; Say("궤도 고도 하강 중. 추진기 상태를 확인하십시오."); }
+            if (saidOrbit && station.OrbitRate >= 0f && station.Orbit >= 99.9f) saidOrbit = false;
+            if (station.Dead && !saidDead)
+            {
+                saidDead = true;
+                if (station.OrbitLost) Say("궤도 유지 실패. 대기권 진입까지 남은 시간 계산은 생략합니다. ...보고 종료.", 8f);
+                else Say("융합로 정지. 소유주 생체 신호 정상. ...보고 종료.", 8f);
+            }
             if (now >= nextIdle && now - LineTime > 8f)
             {
                 nextIdle = now + Random.Range(40f, 70f);

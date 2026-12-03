@@ -1,0 +1,189 @@
+﻿using System.Collections.Generic;
+using UnityEngine;
+
+namespace ProjectN
+{
+    // v037 사용자 블렌더 모델 공통 (ArtSource/Blend/blend_export.py가 만든 JSON): 재질 · 메시
+    //  - 재질은 블렌더 재질 이름 키워드로 정한 kind + 바탕색(col, sRGB)
+    //    함선: Hull.Skin 이름(정거장 텍스처, 1px = 5cm로 반복, 색을 곱함) · glowBlue/glowOrange(육각 분사구 + 발광 맵, 면에 한 장) · dark(색만)
+    //    총: metal(우주복 금속 텍스처) · poly(우주복 실리콘) · gold(금속 금색) · lens(반짝이는 렌즈, 은은한 발광) · glow(발광) · dark
+    //  - UV는 미터 단위 박스 투영 → 재질의 텍스처 한 장 크기로 나눔
+    public static class ArtModel
+    {
+        [System.Serializable] public class MatJ { public string name, kind; public float[] col; public float emi; }
+        [System.Serializable] public class SubJ { public int m; public int[] t; }
+        [System.Serializable] public class MeshJ { public string name, role; public float[] pos, v, n, uv; public SubJ[] subs; }   // role: v039 총 부품
+
+        public const float GunTile = 0.2f;   // 총 질감 한 장 = 20cm (64px → 3mm/px)
+        public static readonly Color HeatColor = new Color(1f, 0.42f, 0.12f);   // v039 heat: 달궈진 금속 (발광은 처음엔 꺼짐, 쓰는 쪽이 켬)
+
+        private struct Built { public Mesh Mesh; public Material[] Mats; }
+        private static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
+        private static readonly Dictionary<string, Built> built = new Dictionary<string, Built>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { mats.Clear(); built.Clear(); }
+
+        public static Color Col(MatJ m) => m != null && m.col != null && m.col.Length >= 3 ? new Color(m.col[0], m.col[1], m.col[2]) : new Color(0.6f, 0.62f, 0.66f);
+
+        private static Texture2D SuitTex(string file)
+        {
+            Texture2D t = Resources.Load<Texture2D>("Player/" + file);
+            if (t != null) { t.filterMode = FilterMode.Point; t.wrapMode = TextureWrapMode.Repeat; }
+            return t;
+        }
+
+        // 재질 + UV를 나눌 텍스처 한 장 크기(미터). fit = 면 묶음에 텍스처를 한 장으로 맞춤 (분사구 불빛)
+        public static Material Mat(MatJ j, out Vector2 tile, out bool fit)
+        {
+            string kind = j != null && j.kind != null ? j.kind : "dark";
+            Color c = Col(j);
+            tile = Vector2.one;
+            fit = kind == "glowBlue" || kind == "glowOrange";
+            Hull.Skin skin = Hull.Skin.ExtArmor;
+            bool isSkin = !fit && System.Enum.TryParse(kind, out skin);
+            Texture2D st = isSkin ? Hull.Tex(skin) : null;
+            if (st != null) tile = new Vector2(st.width * Hull.Px, st.height * Hull.Px);
+            else if (kind == "metal" || kind == "poly" || kind == "heat") tile = Vector2.one * GunTile;
+
+            string key = kind + "_" + ColorUtility.ToHtmlStringRGB(c) + "_" + (j != null ? j.emi : 0f).ToString("0.0");
+            if (mats.TryGetValue(key, out Material m) && m != null) return m;
+            if (isSkin)
+            {
+                m = GB.Lit(c, 0.1f);
+                if (st != null) m.SetTexture("_BaseMap", st);
+            }
+            else if (fit)
+            {
+                m = GB.Lit(Color.white, 0.2f);
+                Texture2D bt = Hull.Tex(Hull.Skin.HexNozzle);
+                if (bt != null) m.SetTexture("_BaseMap", bt);
+                Emit(m, Color.white * 2f);
+                Texture2D et = Hull.Tex(kind == "glowBlue" ? Hull.Skin.NozzleGlowBlue : Hull.Skin.NozzleGlowOrange);
+                if (et != null) m.SetTexture("_EmissionMap", et);
+            }
+            else if (kind == "metal" || kind == "poly" || kind == "heat")
+            {
+                m = GB.Lit(c, kind == "poly" ? 0.12f : 0.4f);
+                if (kind != "poly") m.SetFloat("_Metallic", kind == "heat" ? 0.5f : 0.25f);
+                if (kind == "heat") Emit(m, Color.black);   // v039 발광 켜 둠 (밝기는 Emitter가 조절)
+                Texture2D t = SuitTex(kind == "poly" ? "spacesuit_silicone_white_64x64" : "spacesuit_metal_white_64x64");
+                if (t != null) m.SetTexture("_BaseMap", t);
+            }
+            else if (kind == "gold")
+            {
+                m = GB.Lit(c, 0.78f);
+                m.SetFloat("_Metallic", 0.85f);
+                Emit(m, c * 0.25f);   // 어두운 곳에서도 금빛이 죽지 않게 (바이저와 같은 방식)
+            }
+            else if (kind == "lens")
+            {
+                m = GB.Lit(c, 0.9f);
+                Emit(m, c * 0.6f);
+            }
+            else if (kind == "glow")
+            {
+                m = GB.Lit(c, 0.3f);
+                Emit(m, c * 1.5f);
+            }
+            else m = GB.Lit(c, 0.2f);
+            m.name = "Art_" + key;
+            mats[key] = m;
+            return m;
+        }
+
+        private static void Emit(Material m, Color e)
+        {
+            m.EnableKeyword("_EMISSION");
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            m.SetColor("_EmissionColor", e);
+        }
+
+        // 메시 + 재질 배열 (재질마다 하위 메시). origin = 꼭짓점에서 뺄 자리. 같은 key는 한 번만 만듦
+        public static Mesh Build(string key, MeshJ o, MatJ[] mj, Vector3 origin, out Material[] ms)
+        {
+            if (built.TryGetValue(key, out Built b) && b.Mesh != null) { ms = b.Mats; return b.Mesh; }
+            int n = o.v.Length / 3;
+            var v = new Vector3[n]; var nm = new Vector3[n]; var uv = new Vector2[n];
+            for (int i = 0; i < n; i++)
+            {
+                v[i] = new Vector3(o.v[i * 3], o.v[i * 3 + 1], o.v[i * 3 + 2]) - origin;
+                if (o.n != null && o.n.Length >= n * 3) nm[i] = new Vector3(o.n[i * 3], o.n[i * 3 + 1], o.n[i * 3 + 2]);
+                if (o.uv != null && o.uv.Length >= n * 2) uv[i] = new Vector2(o.uv[i * 2], o.uv[i * 2 + 1]);
+            }
+            int subs = o.subs != null ? o.subs.Length : 0;
+            ms = new Material[subs];
+            // 부품마다 텍스처 시작 자리를 조금 옮김 (같은 모양 부품이 똑같이 보이지 않게, 픽셀 단위)
+            int h = Mathf.Abs(key.GetHashCode());
+            for (int s = 0; s < subs; s++)
+            {
+                SubJ sj = o.subs[s];
+                MatJ mat = mj != null && sj.m >= 0 && sj.m < mj.Length ? mj[sj.m] : null;
+                ms[s] = Mat(mat, out Vector2 tile, out bool fit);
+                if (sj.t == null || sj.t.Length == 0) continue;
+                if (fit)
+                {
+                    Vector2 lo = Vector2.positiveInfinity, hi = Vector2.negativeInfinity;
+                    foreach (int i in sj.t) { lo = Vector2.Min(lo, uv[i]); hi = Vector2.Max(hi, uv[i]); }
+                    Vector2 d = Vector2.Max(hi - lo, Vector2.one * 1e-4f);
+                    var done = new HashSet<int>();
+                    foreach (int i in sj.t) if (done.Add(i)) uv[i] = new Vector2((uv[i].x - lo.x) / d.x, (uv[i].y - lo.y) / d.y);
+                }
+                else
+                {
+                    Vector2 off = new Vector2((h % 64) / 64f, ((h / 64) % 16) / 16f);
+                    var done = new HashSet<int>();
+                    foreach (int i in sj.t) if (done.Add(i)) uv[i] = new Vector2(uv[i].x / tile.x, uv[i].y / tile.y) + off;
+                }
+            }
+            var mesh = new Mesh { name = "Art_" + key };
+            if (n > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.vertices = v; mesh.normals = nm; mesh.uv = uv;
+            mesh.subMeshCount = subs;
+            for (int s = 0; s < subs; s++) mesh.SetTriangles(o.subs[s].t ?? new int[0], s);
+            mesh.RecalculateBounds();
+            built[key] = new Built { Mesh = mesh, Mats = ms };
+            return mesh;
+        }
+    }
+
+    // v037 함선 모델 (Resources/Ships/{코드}.json): 블렌더 오브젝트 하나 = 부품 하나(렌더러 하나, 회전 없음, 자리 = 부품 가운데)
+    //  → 부서질 때 부품 단위로 흩어짐. 콜라이더·약점은 Enemies 쪽에서 부품 이름으로 정함. 파일이 없으면 null (예전 상자 모델)
+    public static class ShipModel
+    {
+        [System.Serializable] private class ModelJ { public float[] size; public ArtModel.MatJ[] mats; public ArtModel.MeshJ[] parts; }
+        private static readonly Dictionary<string, ModelJ> models = new Dictionary<string, ModelJ>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { models.Clear(); }
+
+        private static ModelJ Load(string code)
+        {
+            if (models.TryGetValue(code, out ModelJ j)) return j;
+            TextAsset ta = Resources.Load<TextAsset>("Ships/" + code);
+            j = ta != null ? JsonUtility.FromJson<ModelJ>(ta.text) : null;
+            if (j != null && (j.parts == null || j.parts.Length == 0)) j = null;
+            models[code] = j;
+            return j;
+        }
+
+        public static List<GameObject> Build(string code, Transform parent)
+        {
+            ModelJ j = Load(code);
+            if (j == null) return null;
+            var list = new List<GameObject>(j.parts.Length);
+            foreach (ArtModel.MeshJ p in j.parts)
+            {
+                if (p.v == null || p.v.Length < 9) continue;
+                Mesh mesh = ArtModel.Build(code + "/" + p.name, p, j.mats, Vector3.zero, out Material[] ms);
+                var go = new GameObject(p.name);
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = p.pos != null && p.pos.Length >= 3 ? new Vector3(p.pos[0], p.pos[1], p.pos[2]) : Vector3.zero;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterials = ms;
+                list.Add(go);
+            }
+            return list;
+        }
+    }
+}

@@ -37,7 +37,7 @@ namespace ProjectN
             Vector3 away = new Vector3(-sunFwd.x, 0f, -sunFwd.z).normalized;
             shine.transform.rotation = Quaternion.LookRotation((Vector3.up + away * 0.6f).normalized);
 
-            BuildBackdrop();
+            StarField stars = BuildBackdrop(sun.transform.forward);
             Station station = Station.Build();
             GameObject player = BuildPlayer();
 
@@ -53,6 +53,7 @@ namespace ProjectN
             tp.Init(orbit, station);
             orbit.Init(tp, station.transform);
             var pixel = camGo.AddComponent<PixelRender>();
+            stars.Init(cam, pixel);
 
             var spawner = new GameObject("DebrisSpawner").AddComponent<DebrisSpawner>();
             spawner.station = station;
@@ -75,65 +76,51 @@ namespace ProjectN
             rb.isKinematic = true;   // v003 구면 궤도 위를 코드로 움직임 (데브리는 밀려남)
             rb.interpolation = RigidbodyInterpolation.Interpolate;
 
-            Material suit = GB.Lit(new Color(0.90f, 0.90f, 0.88f));
-            Material visor = GB.Lit(new Color(0.15f, 0.35f, 0.55f), 0.9f);
-            Material pack = GB.Lit(new Color(0.95f, 0.55f, 0.15f));
-            Material dark = GB.Lit(new Color(0.25f, 0.27f, 0.30f));
             Transform t = p.transform;
-            GB.Prim(PrimitiveType.Capsule, "Body", t, Vector3.zero, new Vector3(0.8f, 0.9f, 0.8f), suit, default, false);
-            GB.Prim(PrimitiveType.Sphere, "Helmet", t, new Vector3(0f, 0.75f, 0f), Vector3.one * 0.6f, suit, default, false);
-            GB.Prim(PrimitiveType.Cube, "Visor", t, new Vector3(0f, 0.78f, 0.2f), new Vector3(0.42f, 0.25f, 0.25f), visor, default, false);
-            GB.Prim(PrimitiveType.Cube, "Pack", t, new Vector3(0f, 0.15f, -0.38f), new Vector3(0.6f, 0.8f, 0.3f), pack, default, false);
-            GB.Prim(PrimitiveType.Cube, "Gun", t, new Vector3(0.38f, 0.1f, 0.35f), new Vector3(0.1f, 0.12f, 0.55f), dark, default, false);
+            // v036 블렌더 로우폴리 우주복 (발밑 = 캡슐 아래끝). 모델 파일이 없으면 예전 그레이박스 상자
+            if (PlayerModel.Build(t, new Vector3(0f, -0.9f, 0f)) == null)
+            {
+                Material suit = GB.Lit(new Color(0.90f, 0.90f, 0.88f));
+                GB.Prim(PrimitiveType.Capsule, "Body", t, Vector3.zero, new Vector3(0.8f, 0.9f, 0.8f), suit, default, false);
+                GB.Prim(PrimitiveType.Sphere, "Helmet", t, new Vector3(0f, 0.75f, 0f), Vector3.one * 0.6f, suit, default, false);
+            }
             p.AddComponent<Companion>();   // 등의 척추 보조 AI (몸체 부품을 여기서 붙임 → 1인칭에서 몸과 같이 숨김)
             GB.SetLayer(p, GB.PlayerLayer);
             p.AddComponent<TetherPlayer>();
             return p;
         }
 
-        private static void BuildBackdrop()
+        // 배경 (Backdrop 레이어: 배경 카메라가 정거장보다 고운 해상도로 따로 그림, PixelRender 참고)
+        //  - 해왕성: 정거장 바로 아래 (저궤도). 적도가 정거장 밑에 오게 자전축을 옆으로 눕힘 → 띠·폭풍이 천천히 흘러감
+        //  - 메탄 구름층: 조금 큰 구에 더하기 섞기, 행성보다 조금 빨리 돎
+        private static StarField BuildBackdrop(Vector3 sunFwd)
         {
             Transform root = new GameObject("Backdrop").transform;
-            // 해왕성: 정거장 바로 아래 (저궤도). 채집관 끝이 구름 꼭대기 근처
-            GameObject neptune = GB.Prim(PrimitiveType.Sphere, "Neptune", root, new Vector3(0f, -2510f, 300f), Vector3.one * 4000f, GB.Lit(new Color(0.22f, 0.42f, 0.78f), 0.05f), default, false);
-            // 트리톤: 멀리 작게
-            GameObject triton = GB.Prim(PrimitiveType.Sphere, "Triton", root, new Vector3(1600f, 500f, 2400f), Vector3.one * 90f, GB.Lit(new Color(0.80f, 0.70f, 0.70f)), default, false);
-            neptune.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            triton.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            BuildStars(root);
-        }
+            Vector3 np = new Vector3(0f, -2510f, 300f);
+            Quaternion tilt = Quaternion.Euler(0f, 0f, 90f);   // 극이 옆(±X)으로
 
-        private static void BuildStars(Transform root)
-        {
-            const int n = 500;
-            var v = new Vector3[n * 4];
-            var tri = new int[n * 6];
-            for (int i = 0; i < n; i++)
+            Texture2D surf = GB.SeamlessX(Resources.Load<Texture2D>("Planet/Neptune"), 0.06f);   // 경도 이음매가 안 보이게
+            Material nm = GB.Lit(surf != null ? Color.white : new Color(0.22f, 0.42f, 0.78f), 0.05f);
+            if (surf != null) nm.SetTexture("_BaseMap", surf);
+            GameObject neptune = GB.SphereHi("Neptune", root, np, 4000f, nm, tilt.eulerAngles);   // 촘촘한 구 (기본 구는 각져 보임)
+            neptune.AddComponent<Spin>().degPerSec = 0.2f;
+
+            Texture2D atm = GB.SeamlessX(Resources.Load<Texture2D>("Planet/Neptune_Atm"), 0.08f);
+            if (atm != null)
             {
-                Vector3 dir = Random.onUnitSphere;
-                if (dir.y < -0.3f) dir.y = -dir.y;   // 해왕성 뒤쪽은 어차피 가려짐
-                Vector3 c = dir * 4500f;
-                Vector3 right = Vector3.Cross(dir, Mathf.Abs(dir.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
-                Vector3 up = Vector3.Cross(right, dir);
-                float s = Random.Range(10f, 22f);
-                v[i * 4 + 0] = c + (-right - up) * s;
-                v[i * 4 + 1] = c + (right - up) * s;
-                v[i * 4 + 2] = c + (right + up) * s;
-                v[i * 4 + 3] = c + (-right + up) * s;
-                tri[i * 6 + 0] = i * 4; tri[i * 6 + 1] = i * 4 + 1; tri[i * 6 + 2] = i * 4 + 2;
-                tri[i * 6 + 3] = i * 4; tri[i * 6 + 4] = i * 4 + 2; tri[i * 6 + 5] = i * 4 + 3;
+                GameObject clouds = GB.SphereHi("NeptuneClouds", root, np, 4024f, GB.Additive(atm, new Color(0.78f, 0.86f, 0.92f)), tilt.eulerAngles);
+                clouds.AddComponent<Spin>().degPerSec = 0.32f;
             }
-            var mesh = new Mesh { name = "Stars", vertices = v, triangles = tri };
-            mesh.RecalculateBounds();
-            var go = new GameObject("Stars");
-            go.transform.SetParent(root, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            Material m = new Material(GB.Unlit(new Color(0.85f, 0.9f, 1f)));
-            m.SetFloat("_Cull", 0f);   // 양면
-            mr.sharedMaterial = m;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
+
+            // 트리톤: 햇빛이 가는 쪽 하늘(지평선 위)에 둬서 밝은 면이 보이게. 실제보다 크게 (게임에서 알아보게)
+            Vector3 td = new Vector3(sunFwd.x, 0.3f, sunFwd.z).normalized;
+            // 표면은 데브리 텍스처 (반구에 한 장). 구의 +z(첫 장 가운데)가 정거장 쪽을 보게 → 이음매(±x)는 보이는 면 가장자리
+            GameObject triton = GB.SphereHi("Triton", root, td * 3500f, 220f, DebrisArt.Triton(), Quaternion.LookRotation(-td, Vector3.up).eulerAngles, 64);
+            triton.AddComponent<TritonApproach>().Init(td);   // v027 시간이 갈수록 정거장 위로 다가옴 (20분에 코앞)
+
+            StarField stars = StarField.Build(root, 500);   // v028 별 절반 (1000 → 500)
+            GB.SetLayer(root.gameObject, GB.BackdropLayer);
+            return stars;
         }
     }
 }

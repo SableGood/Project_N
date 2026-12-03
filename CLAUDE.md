@@ -11,6 +11,8 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 히트스톱·시간 정지 연출 금지 (멀티 대비).
 - 멀티(Co-op) 대비: 판정은 한곳(나중에 호스트)에서, 전역 static 상태는 최소로.
 - 배포: 새 출력 폴더에 복사 → 커밋 → 다시 가져와 cmp 까지.
+- 개발 순서: 싱글 게임플레이 완성 → 캠페인 → 멀티플레이 (스토리는 캠페인 만들 때 다시 정함).
+- 모듈 역할: 요격 = 공격 / 방어 = 데브리·적 투사체를 막기만 함(적대 세력은 공격하지 않음) / 로봇팔 = 수리 / 디버프·지원은 따로 모듈로 (로봇팔과 겹치지 않게). Project_D의 익살 포탑(바나나·불꽃놀이 등)은 안 가져옴.
 
 ## 교훈
 - 입력은 Input System만 (UnityEngine.Input 쓰면 예외). Keyboard.current / Mouse.current.
@@ -26,6 +28,89 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 콜라이더 없는 도형은 처음부터 MeshFilter+MeshRenderer로 만듦 (Destroy는 프레임 끝까지 남아 GetComponentsInChildren에 잡히고, DestroyImmediate는 충돌 콜백 안에서 금지).
 - UI 글꼴은 Galmuri11 (Resources/Fonts, UIFont). 크기는 UIFont.Px로 12의 배수만, IMGUI 스타일은 clipping Overflow.
 - 데브리는 위쪽 반구에서만 (아래 = 해왕성 쪽 안전 지대). 새 스폰 코드도 DebrisSpawner.SkyDir를 거칠 것.
+- 막 만든 콜라이더의 Collider.bounds는 옛 위치(원점) 값일 수 있음 (자동 동기화 꺼짐) → Physics.SyncTransforms() 뒤에 읽을 것.
+- MonoBehaviour 안에 Start·Update 같은 이벤트 이름으로 매개변수 있는 메서드를 만들지 말 것 (Unity가 이벤트로 착각).
+- IMGUI 그림자 글자(Text)에 <color> 태그를 쓰면 그림자도 그 색이 됨 → 색이 다른 부분은 따로 그릴 것.
+- 모듈 수치는 ModuleDefs 한 곳 (나중에 시트/CSV로). 동력·He-3·궤도 계산은 Station 한 곳 (멀티 때 호스트).
+- 모듈 몸체는 Hull 각기둥(PrismSpec: 변 수·크기·UV 규칙, 로컬 Y 축). 1텍셀 = 5cm. 핵심 팔각 156px, 기능 모듈 팔각 한 변 32px, 추진기 육각 한 변 64px, 연결관 32px. 새 텍스처도 이 밀도로.
+- 128×32 같은 긴 벽 텍스처는 가로를 늘 축 방향(AxisU). 정사각·세로 텍스처는 위쪽이 세상 위(Upright).
+- 수평 축 모듈 회전은 Hull.AxisRot (FromToRotation은 대각선 방향에서 면이 비스듬히 돌아감).
+- 텍스처 가져오기 설정(.meta)은 Project_D의 도트 텍스처 meta를 본떠 guid만 새로 (Point·압축 없음·NPOT 그대로).
+- 모듈 색 상태(다침·잔해·꺼짐)는 재질 교체 대신 MaterialPropertyBlock _BaseColor 덧칠 (여러 재질 몸체도 한 번에).
+- 기능 장치는 모듈 윗면에 (옆은 모듈 덧붙일 자리). 요격·방어 모듈은 위쪽 절반을 잘라 낸 몸체(Hull.HalfBody)의 잘린 면 가운데 (ModuleFactory.CutBody가 장치 자리를 돌려줌).
+- 발광은 재질 _EmissionMap/_EmissionColor로 (모듈 색 덧칠 MPB는 _BaseColor만 건드려 겹치지 않음). 레벨·깜빡임이 다른 건 모듈마다 재질 복사본.
+- 조작: 전술 뷰 WASD = 구면 위 돌기 / 1인칭 = 자유 이동(WASD+Space/Ctrl). 둘을 섞지 말 것.
+- 배경(해왕성·트리톤·별)은 Backdrop 레이어(4)에 두고 배경 카메라가 따로 그림. 메인 카메라는 투명 바탕이라 HDR·MSAA 끔(알파 유지). 새 배경 물체도 이 레이어로.
+- 별처럼 '화면에서 몇 픽셀'이어야 하는 건 월드 크기 대신 픽셀 각도(화각/세로 픽셀)로 크기를 계산.
+- 픽셀화 기본값: 1인칭 270p · 전술 360p → 480p(70m+) → 540p(120m+) (OrbitCamera가 단계 바뀔 때만 맞춤, 돌아올 땐 8m 여유).
+- 큰 구(행성·위성)는 GB.SphereHi (기본 Sphere 프리미티브는 크게 보면 각짐).
+- 런타임에 픽셀을 읽어 가공하는 텍스처(행성 이음매, 데브리 변형)는 meta에서 isReadable 1, 무압축으로.
+- 요격·방어 모듈 수치는 TechTree 노드(StationSection.Node). Lv 배열(ModuleDefs)은 코어·테더·추진기·로봇팔만. 장치 모양은 TurretModule.Rebuild가 노드에 맞춰 다시 만듦.
+- Project_D 모델은 ProBuilder 메시를 JSON(꼭짓점·UV·삼각형)으로 뽑아 Resources에 두고 런타임에 Mesh로 (프리팹·ProBuilder 패키지 없이).
+- 일시정지는 GrayboxHUD.Paused + timeScale 0. 일시정지 중엔 메뉴만 그림 (IMGUI는 먼저 그린 버튼이 클릭을 가져감). 다시 시작할 땐 timeScale 1로 되돌린 뒤 씬 로드.
+- 화염·빔처럼 색이 정해진 표시물은 NoTint를 붙여 모듈 색 덧칠(MPB)에서 뺄 것 (MPB가 재질 색·오프셋을 덮음).
+- 스프라이트 시트 애니메이션은 재질 복사본의 _BaseMap 타일링(1/칸 수)·오프셋으로. 칸이 섞이지 않게 그 텍스처는 밉맵 끔.
+- Project_D 포탑은 프리팹 계층(이름·부모·로컬 변환·ProBuilder 메시·텍스처)을 JSON으로 + 강화 부품은 Project_D TurretParts.json 그대로 (TurretArt.Build). 새 포탑도 이 방식으로 (모델만 따로 떼면 위치·부품이 어긋남).
+- Project_D 색 → 정거장 색은 recolor 규칙 하나로 (청록·파랑·초록 → 밝은 흰회색, 따뜻한 색 → 주황, 어두운 곳 그대로). 강화 부품은 재질 키 색만 바꾸고 빛나는 조각은 그대로.
+- 무기 연출은 PixelFx(Resources/Fx 시트 + txt) · BulletFx · WeaponFx. 크기는 WeaponFx.Scale 한 곳. 판정은 쏘는 순간(탄 그림은 따라감), 포탄만 닿을 때.
+- 데브리 상태(제압·표식·화상·밀어냄·연막)는 Debris 한 곳. 감속은 여러 원인 중 가장 센 것만 (속도 배율을 되돌릴 수 있게).
+- Esc는 GrayboxHUD 한 곳에서만 처리 (선택 해제 → 메뉴). 다른 스크립트에서 Esc를 읽지 말 것.
+- 적·적 투사체는 Debris를 이어받음 (Kind: Debris·Enemy·Projectile, Threat: 다가오는 중). 요격 = 데브리+적, 방어 = 데브리+투사체. "정거장 쪽으로 오나"는 Vector3.Dot 대신 d.Threat.
+- 피해 입구 셋: Hit(그냥) · HitFrom(포탑: 쏜 곳·노드 → 정면 장갑·상성) · HitFp(1인칭: 콜라이더·무기 → 약점·부위). 약점·부위는 Weakpoint 콜라이더, 포탑은 레이를 안 써서 본체만 맞음.
+- 적 수치는 EnemyDefs, 1인칭 무장 수치는 WeaponDefs 한 곳. 이벤트 로테이션·시간 배율은 DebrisSpawner. ModuleDefs 노드 수치는 v015부터 손으로 고침 (gen/nodes.py는 v014 기준).
+- 정거장 확장은 ModuleSlot 부모·자식(ChildGeom, Attached). 자리 겹침은 축 선분 + 외접 반지름으로 계산(Station.Blocked) — 꺼진 자리도 예약으로 셈. 모듈을 잃으면 BreakChildren으로 자식 모듈도 떨어짐.
+- 정거장 크기에 따라 달라지는 거리(플레이어 궤도·생명선·수리)는 Station.Extent에서. 고정값 26m·70m를 직접 쓰지 말 것.
+- 실루엣 같은 보조 화면은 전용 레이어(GB.WireLayer 31) + 전용 카메라 RT. 메인 카메라 cullingMask에서 그 레이어를 꼭 뺄 것 (PixelRender.Apply).
+- HUD 글씨는 uF 한 크기, 칸 배치는 uL·uS·uB 등 예전 단위 (글씨 크기를 바꿔도 배치가 안 무너지게). 스타일 fontSize를 배치 계산에 쓰지 말 것.
+- 탄피는 CasingFx(도트 스프라이트 풀). 오브젝트를 발마다 만들지 말 것 (연사 포탑).
+- 업그레이드 단계 텍스처는 Hull.Mat(skin, tier)·Hull.Retier(root, tier) — 재질→Skin 역참조로 같은 벽 종류를 유지. 모듈은 만들 때·SetLevel·SetNode에서 StationSection.ApplyTier. 단계 기준은 StationWire.Tier01 → Hull.TierOf 한 곳.
+- 새 텍스처 meta는 같은 종류 기본 텍스처 meta를 복사하고 guid만 새로 (점 필터·무압축 유지).
+- 한 렌더러의 여러 재질은 모듈 색 덧칠(MPB _BaseColor)을 같이 받음 → 한 몸체에 기본색이 다른 재질(어두운 단색 + 흰 텍스처)을 섞지 말 것. 단색 부품은 따로 렌더러로.
+- 발광은 발광 맵(색 있는 부분만) + _EmissionColor 세기. HDR이 꺼져 있어 세기를 너무 올리면 색이 하얗게 날아감 (1~2 정도).
+- 아이콘·미리 보기는 장치 만드는 코드를 그대로 써서(TurretModule.BuildPreview) 전용 레이어(30)에서 RT로 한 번 찍음. 메인 카메라 cullingMask에서 30·31을 뺄 것.
+- 1인칭 무장 모델은 Resources/Weapons/{파일}.json(메시) + .png(사용자가 칠하는 텍스처), 원본·OBJ·UV 가이드는 ArtSource/Weapons. 모양을 바꾸면 UV 자리도 바뀌니 사용자에게 알릴 것. 생성기는 컨테이너 /home/claude/gen/vm/carbine.py.
+- 숨기는 표시물(빈 자리 틀·연결관)이 부서져 사라질 땐 메시 복제 + SectionDrift로 떠내려 보냄 (ModuleSlot.Refresh(breakAway)). 해체·잠깐 숨김과 구분.
+- IMGUI 강조(마우스·선택)는 바탕을 밝히거나 글자 그림자를 겹치지 말고 테두리·왼쪽 막대·글자색으로. 도트 글씨에 2px 그림자면 글자가 두 번 찍혀 보임.
+- 1인칭 무장 원본은 ArtSource/Weapons/*.bbmodel (Blockbench, 모델이 -Z를 봄) → Unity는 (x, y, -z)·삼각형은 법선 쪽으로 다시 감음. UV는 직접 배치(윗면 회전 270·아랫면 90이면 총구가 오른쪽), 변환은 Blockbench 메시(matrixWorld)를 덤프해서 (회전·inflate까지 정확).
+- 1인칭 무장은 ViewModels 표에서 무기 코드 → (메시, 텍스처)를 따로 지정. 새 텍스처 PNG에는 기존 무기 텍스처 meta를 복사해 guid만 새로 (점 필터·밉맵 없음).
+- 무장 텍스처는 4배(UV 1칸 = 5mm = 4px)가 기준 (v022 비교 뒤 사용자가 고름). 큰 텍스처를 Blockbench에 넣을 땐 data URL 대신 PNG를 먼저 기기에 두고 Texture.fromPath로 연결.
+- 새 무장 수치는 WeaponDefs 한 줄 + 0이면 꺼지는 항목(제압·퍼짐·예광탄·넉백)으로. 무기 수는 WeaponDefs.All.Length를 따름 (숫자키 1~9, 탄약 배열).
+- 1인칭 총 자세는 OrbitCamera HoldPos·HoldRot (모델 JSON grip = 손잡이 위가 기준). 바꿀 땐 목업 렌더(카메라 원점 +z, 세로 75°, Euler = Ry·Rx·Rz)로 개머리가 화면 밖인지 먼저 확인.
+- 1인칭 사격 이펙트는 총구 fpTip(지금 총에 붙음)을 따라가게: 탄도 선은 FpTracer(실행 순서 500), 화염은 PixelFx follow. OrbitCamera는 실행 순서 -50 (카메라가 먼저).
+- 탄 퍼짐은 WeaponDef Spread*(원뿔 반각) 한 곳 — 실제 탄(SpreadDir)과 조준점(SpreadPx)이 같은 값을 씀. 조준점 모양은 Reticle.
+- 적 모델은 Enemy.Blk(장식, 콜라이더 없음)·Glow(빛나는 면)·Group(약점·부위 묶음 = 빈 오브젝트 + 상자 콜라이더, 장식은 그 아래) 상자만. 처치 시 ShardFx.Shatter가 렌더러 상자를 떼어 흩뿌림.
+- 시험 소환은 DebrisSpawner.TestEnemy/TestDebris/TestClear (시험 창 F1). 새 적을 넣으면 TestEnemy switch에도 추가.
+- 적 질감은 Enemy.SBlk(이름, 자리, 크기, Hull.Skin, 곱할 색): 정거장 텍스처를 1px = 5cm로 면마다 잘라 붙인 상자 메시(크기·이름별 캐시). 텍스처 반복(wrap)에 기대지 말 것.
+- 잔해는 WreckBurn 하나 (SectionDrift는 그 자식, ShardFx는 조각에 WreckBurn을 붙임). 수명·낙하·연소를 바꾸려면 WreckBurn만.
+- 정거장 피해에 맞은 자리가 있으면 StationSection.Damage(피해, 자리, 방향, 이펙트 크기) — 피격 도트(Fx_player_hit)가 같이 남. 자리 없는 지속 피해만 Damage(피해).
+- 모듈 꾸밈은 자리(slot) 모양·연결 위치를 바꾸지 말고 겉에만 덧붙임 (곁가지 모듈과 겹치는 높이 주의: 코어 꾸밈은 y ±2.2~3.2 안). 꾸밈 오브젝트에 MeshFilter를 따로 만들면 StationWire 복제에도 들어감.
+- 선택 테두리는 오브젝트를 만들지 않고 Graphics.RenderMesh로 매 프레임 (SelectOutline). URP에선 패스 하나짜리 셰이더 2개(마스크 큐 Overlay+9 → 테두리 Overlay+10).
+- 확장 규칙은 Station.Expand 한 곳 (ModuleSlot.Depth = 척추 몇 번째 칸, Pod = 곁가지). 곁가지는 척추 2번째 칸부터, 곁가지는 더 안 뻗음.
+- 큰 잔해는 물리 몸체(데브리 레이어, Rigidbody)라 transform을 직접 옮기지 말 것. 떨어져 나간 모듈(State Lost)은 SectionOf·피해 대상에서 빼기.
+- 발광은 덧붙인 판보다 텍스처 발광(단계 텍스처 _glow)이 어울림. 주황 발광을 세게(×2) 주면 화면에서 노랗게 날아감.
+- 잔해 불은 정거장에서 멀어진 뒤에만 (WreckBurn HeatFrom·HeatFull). 가까이서 불 이펙트는 엉성해 보임.
+- 궤도 저하 연출은 Station.Reentry(30% 밑 0→1) 하나를 HUD(민트·경고·화이트아웃)·모듈(흔들림·내구도)이 같이 씀. 모듈 흔들림은 모듈 뿌리 localPosition (자리 아래일 때만).
+- 추진기 화염·분사구는 하늘색 고정 (레벨은 크기만). 잔해 연소 불꽃은 파랑 계열 (붉은 불 금지).
+- 정거장을 움직이는 연출(흔들림 등)은 자리(ModuleSlot) transform을 움직임. 1인칭 몸은 TetherPlayer.Depenetrate가 겹침을 밀어내므로 Slide만 믿지 말 것.
+- 정거장 가까이 보이는 이펙트는 저해상도 도트(16px 칸 등)로. 고해상도 스프라이트(Fx_puff 64px)는 도트 화면과 안 어울림.
+- 작은 도트 이펙트는 하나씩 띄우면 거의 안 보임 → 여러 개를 한꺼번에 + 가끔 섬광으로 묶어 띄울 것.
+- 적 함선 발광 면은 Enemy.NozzleGlow(정거장 노즐 텍스처 + 발광 맵). 단색 Glow는 떠 보이니 새로 쓰지 말 것.
+- 생명선은 TetherPlayer.DrawLifeline의 마디 줄 물리 (늘어남만 막는 제약 + 정거장 겉면 밀어내기). 끝점은 TetherAnchor · BackPoint.
+- 플레이어 모델은 블렌더(ArtSource/Player/blender_build2.py → blender_export.py)에서 Resources/Player/player.json으로. 모양을 고치면 두 스크립트를 블렌더에서 차례로 실행. 좌표 변환 블렌더(x,y,z) → Unity(-x,z,-y).
+- 메탈릭 재질은 어두운 우주에서 비출 게 없어 칙칙해짐 → 은은한 발광을 섞어 색을 살림.
+- 사용자 블렌더 모델(함선·총)은 ArtSource/Blend/blend_export.py → Resources/Ships·Weapons JSON. 재질 이름 키워드로 질감 종류를 정함(새 재질 이름이면 표에 추가). 함선 부품은 회전 없이 가운데 자리 + 자기 상자 콜라이더, 약점은 이름 앞머리로 묶음.
+- 1인칭 총 자세는 OrbitCamera.HoldPos/HoldRot(쥐는 자리 기준). 개머리를 축으로 돌릴 땐 개머리 자리가 그대로 남도록 HoldPos를 다시 계산. 반동은 느린 몫(kick) + 스프링 몫(spring) 둘.
+- 블렌더가 꺼져 있어도 .blend(4.2, 압축 안 함)는 ArtSource/Blend/tools의 파이썬 읽기 도구로 직접 메시·재질을 읽을 수 있음. 4.x는 오브젝트 월드 행렬이 저장 안 돼 loc·rot·scale·parentinv로 계산.
+- 1인칭 무기 부품: JSON parts(role bolt·spin·glow) + style(mag·rock·drum·cell·pistol·none). 발광 조절은 MaterialPropertyBlock(재질 공유 유지), 발광을 켤 재질은 처음부터 _EMISSION 켜 둠(heat).
 
 ## 나중에 (아이디어)
-- 구획이 분리될 때 모듈이 여러 조각으로 부서져 흩어지며 떨어져 나가게 (지금은 통째로 흘러감).
+- 위·아래로 쌓는 확장: 지금은 막음. 새 모듈을 추가할 때 위아래로 확장할 동기(전용 모듈·보너스 등)와 정거장 종류 지정(종류별 확장 모양)을 같이 정하기.
+- 구획이 분리될 때 모듈이 여러 조각으로 부서져 흩어지며 떨어져 나가게 (테더 채집관만 v016에 토막 남, 나머지는 통째로 흘러감).
+- 정거장 크기 한계(지금 MaxReach 34m)와 모듈 수 한계 — 캠페인·멀티에서 다시 정함.
+- 확장 모듈: 전투 모듈(직접 조종하는 유인 포탑·외골격), 요격기 모듈(무인 드론·유인 전투기), 에너지 뱅크(동력 확장), 파편 포집기(파편·잔해 → 자원).
+- 업그레이드 표시 (주황 고리는 잔해에서 어색해 뺌): 장치 모양 변화 외에 다른 표시 방법 찾기.
+- 로봇팔 보급 기능.
+- 무장 15종 로드맵의 나머지 10종 (기획 조정서: 기동대·정밀 타격수·화력 지원수·궤도 공병·공용 보조).
+- 적 그레이박스 → 모델·이펙트 (지금은 상자·원기둥).
+- 모듈 이름은 기능이 정해진 뒤 다시 정함.
+- 텍스처 더 필요: 작은 모듈 끝 뚜껑(팔각 한 변 32px ≈ 78×78, 지금은 큰 뚜껑을 줄여 씀), 포탑·로봇팔 부품, 데브리, 손상 데칼(균열·그을림), 이펙트(연기·불꽃·폭발), 에어록 문, 빈 자리 건설 틀.
