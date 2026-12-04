@@ -6,23 +6,24 @@ namespace ProjectN
     // v043 주인공 기체 HERO01: 본체(전투기) + 부스터 링 (사용자 GeneralVessel.blend ×2 → Resources/Ships/HERO01.json, build_ships.py)
     //  - 쓰임(예정): 캠페인 초반 · 싱글/멀티 인트로 컷씬 · 특수 모듈로 직접 조종. 이번 판은 모델 + 결합/분리 연출 + 시험 창 버튼
     //  - 설정: 링 = 추가 추진기·기동력. 해왕성(외행성계)까지 이걸 달고 날아옴 → 링 뒤 추진기 2 + 본체 중앙 추진기 1
-    //  - 재질: v046 정거장과 같은 도트 판재(Hull 질감 ExtArmor·Bolted·Manifold, 색은 그대로) · 캐노피 유리 · 주황 발광 (v043 toon은 너무 밋밋해 바꿈)
+    //  - 재질: v047 사용자 아틀라스(블렌더 Mat_Hero_RingShip_Atlas: 512px 한 장 + 발광 맵, 블렌더 UV 그대로, ArtModel kind atlas)
+    //    (v046 정거장 도트 판재는 거칠어 보여 바꿈) · 분사구 = 발광 맵 + 주황 점광원 (v047 도트 불꽃은 엉성해 없앰)
     //  - 묶음: Body(본체·꼬리 날개·포탑) · RingL/RingR(링 반쪽 + 지지대·RCS·뒤 추진기·걸쇠, 앞쪽 끝 = 경첩)
-    //    꼬리 날개 FinL/FinR: 경첩(TailFin_HingeKnuckle 가운데)에서 앞뒤 축으로 돎. 결합 = 세움(수직) · 분리 비행 = 바깥으로 눕힘(수평)
-    //  - 분리 Undock (4.8초): 걸쇠 열림(0~0.5) → 날개 눕힘(0.2~1.4) → 링 반쪽이 앞 경첩에서 26° 벌어짐(0.8~2.2)
+    //    꼬리 날개 FinL/FinR: 경첩(TailFin_HingeKnuckle 가운데)에서 앞뒤 축으로 돎. 결합 = 세움(수직) · 분리 비행 = 바깥으로 45° 비스듬히 (v047, 예전 수평)
+    //  - 분리 Undock (4.8초): 걸쇠 열림(0~0.5) → 날개 45° 펼침(0.2~1.4) → 링 반쪽이 앞 경첩에서 26° 벌어짐(0.8~2.2)
     //    → 본체가 뒤로 17m 빠짐(2.0~4.0, 링 추진기 꺼짐) → 링 닫힘(3.8~4.8). 결합 Dock은 거꾸로 (본체가 뒤에서 들어와 날개를 세움)
     //    (벌어짐 26°: 날개 끝·지지대가 링에 걸리지 않는 최소 20° + 여유, ArtSource/Blend/tools/hero_clearance.py로 확인)
     public class HeroShip : MonoBehaviour
     {
         public enum Dock { Docked, Undocking, Undocked, Docking }
         public const string Code = "HERO01";
-        public const float OpenDeg = 26f, BackOut = 17f, ClaspOut = 0.35f, Duration = 4.8f;
+        public const float OpenDeg = 26f, BackOut = 17f, ClaspOut = 0.35f, Duration = 4.8f, FinDeg = 45f;   // v047 날개 45° (hero_clearance.py FOLD=45: 26°에서 안 걸림)
+        private static readonly Color CoreLight = new Color(1f, 0.55f, 0.18f);
 
         public Dock State { get; private set; } = Dock.Docked;
         public Transform Body { get; private set; }
         public Transform RingL { get; private set; }
         public Transform RingR { get; private set; }
-        public bool Thrust = true;   // 켜진 추진기 뒤로 불꽃
 
         public static HeroShip Test { get; private set; }   // 시험 창이 만든 것
 
@@ -31,8 +32,8 @@ namespace ProjectN
         private readonly List<Vector3> claspL0 = new List<Vector3>(), claspR0 = new List<Vector3>();
         private readonly List<Renderer> ringCores = new List<Renderer>(), bodyCores = new List<Renderer>();
         private float t;          // 0 = 결합 · Duration = 분리 끝
-        private float nextFlame;
         private MaterialPropertyBlock mpb;
+        private readonly Dictionary<Renderer, Light> coreLights = new Dictionary<Renderer, Light>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Test = null; }
@@ -97,7 +98,24 @@ namespace ProjectN
                     if (n.EndsWith("AmberCore")) bodyCores.Add(p.GetComponent<Renderer>());
                 }
             }
+            // v047 분사구 점광원: 분사구 바로 뒤에서 주변(선체·링)을 주황으로 비춤
+            foreach (Renderer r in ringCores) AddCoreLight(r);
+            foreach (Renderer r in bodyCores) AddCoreLight(r);
             return true;
+        }
+
+        private void AddCoreLight(Renderer r)
+        {
+            if (r == null) return;
+            var lg = new GameObject("CoreLight").AddComponent<Light>();
+            lg.transform.SetParent(r.transform, false);
+            lg.transform.position = r.bounds.center - transform.forward * 0.6f;
+            lg.type = LightType.Point;
+            lg.color = CoreLight;
+            lg.range = 7f;
+            lg.intensity = 3f;
+            lg.shadows = LightShadows.None;
+            coreLights[r] = lg;
         }
 
         private Transform Group(string name, Vector3 local)
@@ -146,8 +164,8 @@ namespace ProjectN
             float back = Seg(t, 2.0f, 4.0f);
             for (int i = 0; i < claspL.Count; i++) if (claspL[i] != null) claspL[i].localPosition = claspL0[i] + Vector3.left * ClaspOut * clasp;
             for (int i = 0; i < claspR.Count; i++) if (claspR[i] != null) claspR[i].localPosition = claspR0[i] + Vector3.right * ClaspOut * clasp;
-            if (finL != null) finL.localRotation = Quaternion.Euler(0f, 0f, 90f * fold);    // 왼쪽(-x)으로 눕힘
-            if (finR != null) finR.localRotation = Quaternion.Euler(0f, 0f, -90f * fold);
+            if (finL != null) finL.localRotation = Quaternion.Euler(0f, 0f, FinDeg * fold);    // 왼쪽(-x)으로 45°
+            if (finR != null) finR.localRotation = Quaternion.Euler(0f, 0f, -FinDeg * fold);
             RingL.localRotation = Quaternion.Euler(0f, OpenDeg * open, 0f);                 // 뒤끝이 바깥(-x)으로
             RingR.localRotation = Quaternion.Euler(0f, -OpenDeg * open, 0f);
             Body.localPosition = Vector3.back * BackOut * back;
@@ -161,6 +179,7 @@ namespace ProjectN
             foreach (Renderer r in rs)
             {
                 if (r == null) continue;
+                if (coreLights.TryGetValue(r, out Light lg) && lg != null) lg.enabled = on;
                 mpb.Clear();
                 if (!on) { mpb.SetColor("_EmissionColor", Color.black); mpb.SetColor("_BaseColor", new Color(0.18f, 0.15f, 0.13f)); }
                 r.SetPropertyBlock(mpb);
@@ -179,25 +198,6 @@ namespace ProjectN
             {
                 SetPose(t - dt);
                 if (t <= 0f) State = Dock.Docked;
-            }
-            if (Thrust && Time.time >= nextFlame)
-            {
-                nextFlame = Time.time + 0.05f;
-                bool ringOn = Body.localPosition.z > -BackOut * 0.05f;
-                Flames(bodyCores);
-                if (ringOn) Flames(ringCores);
-            }
-        }
-
-        // 추진기 불꽃: 켜진 분사구 뒤로 도트 불꽃 (그림이 위로 그려져 있어 drawnAngle 90)
-        private void Flames(List<Renderer> rs)
-        {
-            foreach (Renderer r in rs)
-            {
-                if (r == null) continue;
-                Vector3 back = -transform.forward;
-                Vector3 p = r.bounds.center + back * 0.1f;
-                PixelFx.Play(PixelFx.Flame, p, back, Random.Range(0.7f, 1f) / 26f, null, Random.Range(1f, 1.3f), 0.9f, new Color(1f, 0.82f, 0.55f), back * 2f, 0f, 90f);
             }
         }
     }

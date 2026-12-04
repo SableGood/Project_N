@@ -58,7 +58,7 @@ namespace ProjectN
         private static readonly Color Empty = new Color(0.55f, 0.6f, 0.7f), Wreck = new Color(1f, 0.3f, 0.25f), OffCol = new Color(0.5f, 0.52f, 0.55f);
 
         // 종류 색 · 글자 (HUD 안내 줄도 이걸 씀)
-        public static readonly ModuleType[] LegendTypes = { ModuleType.Core, ModuleType.Tether, ModuleType.Thruster, ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };
+        public static readonly ModuleType[] LegendTypes = { ModuleType.Command, ModuleType.Core, ModuleType.Tether, ModuleType.Thruster, ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };
         public static Color TypeColor(ModuleType t)
         {
             switch (t)
@@ -69,6 +69,11 @@ namespace ProjectN
                 case ModuleType.Interceptor: return new Color(1f, 0.42f, 0.35f);
                 case ModuleType.Defense: return new Color(1f, 0.8f, 0.3f);
                 case ModuleType.RobotArm: return new Color(0.78f, 0.55f, 1f);
+                case ModuleType.Command: return new Color(0.55f, 0.92f, 1f);     // v054
+                case ModuleType.Hangar: return new Color(0.95f, 0.65f, 0.4f);
+                case ModuleType.MannedMissile:
+                case ModuleType.MannedGatling:
+                case ModuleType.MannedRail: return new Color(1f, 0.55f, 0.7f);
             }
             return Empty;
         }
@@ -82,6 +87,11 @@ namespace ProjectN
                 case ModuleType.Interceptor: return "요";
                 case ModuleType.Defense: return "방";
                 case ModuleType.RobotArm: return "팔";
+                case ModuleType.Command: return "사";
+                case ModuleType.Hangar: return "격";
+                case ModuleType.MannedMissile:
+                case ModuleType.MannedGatling:
+                case ModuleType.MannedRail: return "포";
             }
             return "?";
         }
@@ -95,6 +105,11 @@ namespace ProjectN
                 case ModuleType.Interceptor: return "요격";
                 case ModuleType.Defense: return "방어";
                 case ModuleType.RobotArm: return "로봇팔";
+                case ModuleType.Command: return "사령부";
+                case ModuleType.Hangar: return "격납고";
+                case ModuleType.MannedMissile:
+                case ModuleType.MannedGatling:
+                case ModuleType.MannedRail: return "유인 포탑";
             }
             return "";
         }
@@ -252,7 +267,7 @@ namespace ProjectN
             foreach (Proxy p in proxies.Values)
             {
                 if (p.body == null || p.slot == null) continue;
-                var pb = new Bounds(station.transform.TransformPoint(p.slot.Center), Vector3.one * (Mathf.Max(p.halfLen, p.radius) * 2f));
+                var pb = new Bounds(p.body.position, Vector3.one * (Mathf.Max(p.halfLen, p.radius) * 2f));   // v054 몸체 자리 (격납고는 자리 가운데와 다름)
                 if (!any) { b = pb; any = true; }
                 else b.Encapsulate(pb);
             }
@@ -276,7 +291,16 @@ namespace ProjectN
             PrismSpec sh = s.Shape;
             p.halfLen = sh.Length * 0.5f;
             p.radius = sh.Radius;
-            p.body = Piece(p.root, "b", s.Center, s.Rot, sh.Sides, sh.Apothem, sh.Length, p.fill, p.line);
+            if (m != null && m.Type == ModuleType.Hangar)
+            {
+                // v054 격납고: 얇은 팔각 기둥 + 긴 칸 (자리 모양보다 훨씬 큼)
+                Quaternion ar = Hull.AxisRot(s.Axis);
+                Piece(p.root, "p", s.InnerEnd + s.Axis * (ModuleFactory.HangarPillar * 0.5f), ar, 8, 1.4f, ModuleFactory.HangarPillar, p.fill, p.line);
+                p.body = Piece(p.root, "b", s.InnerEnd + s.Axis * (ModuleFactory.HangarPillar + ModuleFactory.HangarLen * 0.5f), ar, 8, ModuleFactory.HangarH * 0.55f, ModuleFactory.HangarLen, p.fill, p.line);
+                p.halfLen = ModuleFactory.HangarReach * 0.5f;
+                p.radius = ModuleFactory.HangarW * 0.5f;
+            }
+            else p.body = Piece(p.root, "b", s.Center, s.Rot, sh.Sides, sh.Apothem, sh.Length, p.fill, p.line);
             if (s.Geom.HasJoint)
             {
                 if (jointFill == null)
@@ -285,7 +309,8 @@ namespace ProjectN
                     jointLine = NewMat(); jointLine.SetColor(BaseColor, new Color(0.38f, 0.4f, 0.46f, 1f));
                 }
                 PrismSpec j = Hull.Joint;
-                Piece(p.root, "j", s.Geom.JointCenter, s.Geom.JointRot, j.Sides, j.Apothem, j.Length, m != null ? jointFill : null, jointLine);
+                float jl = s.Geom.JointLen > 0f ? s.Geom.JointLen : j.Length;   // v054 추진기 버팀대
+                Piece(p.root, "j", s.Geom.JointCenter, s.Geom.JointRot, j.Sides, j.Apothem, jl, m != null ? jointFill : null, jointLine);
             }
             return p;
         }

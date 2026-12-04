@@ -15,7 +15,9 @@ namespace ProjectN
         private void DrawSettings(Rect area, float k)
         {
             float u = uL, bh = u * 1.6f, gap = 6f * k, nh = uS * 1.3f;
-            float labW = Mathf.Min(area.width * 0.3f, u * 12f);
+            // v052 두 단: 왼쪽 멀미 방지·화면 / 오른쪽 소리 (줄이 늘어 한 단에 안 들어감)
+            float cw = (area.width - 40f * k) * 0.62f;
+            float labW = Mathf.Min(cw * 0.3f, u * 12f);
             float x = area.x, y = area.y;
             bool changed = false;
             float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
@@ -23,12 +25,12 @@ namespace ProjectN
             int Row(string name, string[] opts, int cur, string note)
             {
                 Text(new Rect(x, y, labW, bh), name, label, MenuText, TextAnchor.MiddleLeft);
-                float bw = Mathf.Min(u * 6.5f, (area.width - labW) / opts.Length - gap);
+                float bw = Mathf.Min(u * 6.5f, (cw - labW) / opts.Length - gap);
                 int pick = cur;
                 for (int i = 0; i < opts.Length; i++)
                     if (Btn(new Rect(x + labW + i * (bw + gap), y, bw, bh), opts[i], true, out _, TextAnchor.MiddleCenter, i == cur)) pick = i;
                 y += bh + 4f * k;
-                if (!string.IsNullOrEmpty(note)) { Text(new Rect(x + labW, y, area.width - labW, nh), note, small, Dim, TextAnchor.MiddleLeft); y += nh; }
+                if (!string.IsNullOrEmpty(note)) { Text(new Rect(x + labW, y, cw - labW, nh), note, small, Dim, TextAnchor.MiddleLeft); y += nh; }
                 y += 8f * k;
                 if (pick != cur) changed = true;
                 return pick;
@@ -66,6 +68,18 @@ namespace ProjectN
             GameSettings.Msaa = mi == 2 ? 4 : mi == 1 ? 2 : 1;
             GameSettings.Backdrop = Row("배경 해상도 (N)", new[] { "도트", "고운 도트", "원본" }, GameSettings.Backdrop, "원본: 별·해왕성이 돌 때 지글거리지 않음 (기본)");
             GameSettings.Frame = Row("프레임", new[] { "수직 동기화", "60", "120", "제한 없음" }, GameSettings.Frame, null);
+
+            // v052 소리 (오른쪽 단)
+            x = area.x + cw + 40f * k;
+            cw = area.width - cw - 40f * k;
+            labW = Mathf.Min(cw * 0.3f, u * 6f);
+            y = area.y;
+            Text(new Rect(x, y, cw, uS * 1.5f), "소리 (Project_D 효과음·음악)", small, Accent, TextAnchor.MiddleLeft);
+            y += uS * 1.5f + 6f * k;
+            string[] vols = { "끔", "25", "50", "75", "100" };
+            GameSettings.Master = Row("전체", vols, GameSettings.Master, null);
+            GameSettings.Effects = Row("효과음", vols, GameSettings.Effects, null);
+            GameSettings.Bgm = Row("음악", vols, GameSettings.Bgm, "처음엔 잔잔한 곡 → 적이 오기 시작하면 전투 곡");
 
             if (!changed) return;
             GameSettings.Save();

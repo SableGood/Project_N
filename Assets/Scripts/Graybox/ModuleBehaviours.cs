@@ -306,12 +306,24 @@ namespace ProjectN
         private float dmg, radius, splash, life = 4f;
         private Station st;
 
-        public static void Launch(Vector3 from, Debris d, float damage, float blastRadius, float splashMul, Station station)
+        // v056 mesh가 있으면 그 모양 (유인 포탑 A의 미사일 모델, scale배) · dir이 있으면 발사관 방향으로 튀어나감
+        public static void Launch(Vector3 from, Debris d, float damage, float blastRadius, float splashMul, Station station, Mesh mesh = null, Material[] mats = null, float scale = 1f, Vector3 dir = default, float life = 0f)
         {
-            GameObject go = GB.Prim(PrimitiveType.Cube, "Missile", null, from, new Vector3(0.25f, 0.25f, 0.8f), GB.Unlit(new Color(1f, 0.85f, 0.6f)), default, false);
+            GameObject go;
+            if (mesh != null)
+            {
+                go = new GameObject("Missile");
+                go.transform.position = from;
+                go.transform.localScale = Vector3.one * scale;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterials = mats;
+            }
+            else go = GB.Prim(PrimitiveType.Cube, "Missile", null, from, new Vector3(0.25f, 0.25f, 0.8f), GB.Unlit(new Color(1f, 0.85f, 0.6f)), default, false);
             var m = go.AddComponent<Missile>();
             m.target = d; m.lastPos = d.transform.position; m.dmg = damage; m.radius = blastRadius; m.splash = splashMul; m.st = station;
-            m.vel = (m.lastPos - from).normalized * 25f;
+            if (life > 0f) m.life = life;   // v058 먼 표적 (유인 포탑 미사일: 거리 / 60 + 2초)
+            m.vel = (dir.sqrMagnitude > 0.01f ? dir.normalized : (m.lastPos - from).normalized) * 25f;
+            if (m.vel.sqrMagnitude > 0.01f) go.transform.rotation = Quaternion.LookRotation(m.vel);
         }
 
         void Update()
@@ -364,7 +376,7 @@ namespace ProjectN
             beam.useWorldSpace = true;
             beam.positionCount = 2;
             beam.startWidth = beam.endWidth = 0.12f;
-            beam.sharedMaterial = GB.Unlit(new Color(0.4f, 1f, 0.55f));
+            BeamTex.Apply(beam, BeamTex.Style.Beam, new Color(0.4f, 1f, 0.55f), 1.2f, 3f);   // v047 단색 → 흐르는 빔
             beam.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             beam.receiveShadows = false;
             beam.enabled = false;
@@ -527,6 +539,7 @@ namespace ProjectN
     // 궤도 추진기: 작동 중이면 노즐이 빛나고(깜빡임) 아래로 화염 스프라이트(4칸 애니메이션)를 뿜음 (궤도 유지 계산은 Station)
     //  - 온도 3단계: Lv1~2 주황 · Lv3~4 노랑 · Lv5 하늘색 (노즐 발광도 같은 색). v016부터 레벨 5단계
     //  - 레벨이 오를수록 화염이 굵고 길어짐. 판은 추진 축(아래)을 중심으로 카메라 쪽으로 돎
+    //  - v047 화염은 불투명(반투명 80% → 알파 잘라내기) + 노즐 아래 하늘색 점광원 (켜지면 주변 선체·모듈을 비춤, 화염과 같이 깜빡임)
     public class ThrusterModule : MonoBehaviour
     {
         // v030 화염 = 민트·하늘색 6칸(64×64) 고정, 노즐 발광도 하늘색 고정. 레벨은 크기만 (예전 증가폭의 1.5배)
@@ -543,6 +556,8 @@ namespace ProjectN
         private Material flameMat;        // 이 추진기 전용 화염 재질 (애니메이션 칸)
         private int shownLevel = -1, frame = -1;
         private float phase, flickW = 1f, flickL = 1f;
+        private Light glow;
+        private static readonly Color GlowCol = new Color(0.55f, 0.95f, 1f);
 
         public void Init(StationSection s, Material nozzleMat, Transform flameT, MeshRenderer flameRenderer)
         {
@@ -550,10 +565,18 @@ namespace ProjectN
             nozzle = nozzleMat;
             flame = flameT;
             flameR = flameRenderer;
-            flameMat = GB.AlphaUnlit(Hull.Tex(Hull.Skin.FlameMint), new Color(1f, 1f, 1f, 0.8f));   // 불투명도 80%
+            flameMat = GB.CutoutUnlit(Hull.Tex(Hull.Skin.FlameMint), Color.white);   // v047 불투명 (예전 80%)
             flameMat.SetTextureScale("_BaseMap", new Vector2(1f / Frames, 1f));
             flameR.sharedMaterial = flameMat;
             phase = Random.value * Frames / Fps;   // 추진기마다 칸이 엇갈리게
+            glow = new GameObject("FlameLight").AddComponent<Light>();
+            glow.transform.SetParent(transform, false);
+            glow.transform.position = flame.position + Vector3.down * 1.2f;
+            glow.type = LightType.Point;
+            glow.color = GlowCol;
+            glow.range = 14f;
+            glow.intensity = 0f;
+            glow.shadows = LightShadows.None;
         }
 
         void OnDestroy()
@@ -575,6 +598,7 @@ namespace ProjectN
             }
             nozzle.SetColor("_EmissionColor", Color.white * (on ? Random.Range(1.5f, 2.2f) : 0f));
             flameR.enabled = on;
+            if (glow != null) glow.enabled = on;
             if (!on) return;
 
             int f = Mathf.FloorToInt((Time.time + phase) * Fps) % Frames;
@@ -588,6 +612,11 @@ namespace ProjectN
             int i = Mathf.Clamp(shownLevel, 1, WidthMul.Length) - 1;
             float size = FramePx * PixelSize;
             flame.localScale = new Vector3(size * WidthMul[i] * flickW, size * LengthMul[i] * flickL, 1f);
+            if (glow != null)
+            {
+                glow.intensity = 4f * WidthMul[i] * flickL;
+                glow.range = 10f + 3f * LengthMul[i];
+            }
         }
 
         // 화염 판을 추진 축(세상 위아래) 둘레로 돌려 카메라를 보게

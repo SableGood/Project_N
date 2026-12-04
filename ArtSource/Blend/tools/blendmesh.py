@@ -78,6 +78,21 @@ class Reader:
                 return db
         return None
 
+    def uv_layer(self, cd_base):
+        # v047 첫 UV 맵 (CD_PROP_FLOAT2 = 49, 이름이 '.'로 시작하는 내부 층 제외)
+        b = self.b
+        lp = b.get('CustomData', cd_base, 'layers'); n = b.get('CustomData', cd_base, 'totlayer')
+        if not lp: return None
+        blk = b.blk(lp)
+        lsize = sum(f[5] for f in b.structs[b.sidx['CustomDataLayer']][1])
+        for i in range(n):
+            lb = blk[5] + i * lsize
+            nm = b.get('CustomDataLayer', lb, 'name')
+            if b.get('CustomDataLayer', lb, 'type') == 49 and not nm.startswith('.'):
+                dp = b.get('CustomDataLayer', lb, 'data')
+                return b.blk(dp) if dp else None
+        return None
+
     def raw(self, blk): return self.b.d[blk[5]:blk[5]+blk[1]]
 
     def socket_val(self, node, ident):
@@ -164,6 +179,10 @@ class Reader:
             faces = [(cv[offs[f]:offs[f+1]].copy(), mats[mi[f]] if 0 <= mi[f] < len(mats) else None, not sharp[f]) for f in range(nf)]
             self.last_faces = getattr(self, 'last_faces', {})
             self.last_faces[name] = (wp, faces)
+            ul = self.uv_layer(b.get('Mesh', m, 'ldata'))
+            uv = np.frombuffer(self.raw(ul), dtype='<f4')[:nl*2].reshape(nl, 2) if ul else None
+            self.uvs = getattr(self, 'uvs', {})
+            tuv = self.uvs[name] = []
             tris = []
             for f in range(nf):
                 a, e = offs[f], offs[f+1]
@@ -171,5 +190,6 @@ class Reader:
                 mat = mats[mi[f]] if 0 <= mi[f] < len(mats) else None
                 for k in range(1, len(idx) - 1):   # 볼록 면 부채꼴
                     tris.append((mat, [wp[idx[0]], wp[idx[k]], wp[idx[k+1]]]))
+                    tuv.append(None if uv is None else [uv[a], uv[a+k], uv[a+k+1]])
             out.append((name, tris))
         return out

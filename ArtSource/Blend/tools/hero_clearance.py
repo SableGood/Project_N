@@ -29,7 +29,7 @@ def dens(v, tl):
 BP={}
 for b in body:
     v=dens(V(b),tris(b))
-    if b.startswith('TailFin_Blade') or b.startswith('TailFin_Hinge'): v=finfold(v,'L' if '_L' in b else 'R',90)
+    if b.startswith('TailFin_Blade') or b.startswith('TailFin_Hinge'): v=finfold(v,"L" if "_L" in b else "R",float(os.environ.get("FOLD","90")))
     BP[b]=v
 RT=[(nm,t) for nm in ringL for t in tris(nm)]
 RTR=[(nm,t) for nm in ringR for t in tris(nm)]

@@ -12,6 +12,9 @@ namespace ProjectN
     //   적 체력·피해 배율: MHP = 1 + 0.10·max(0, T-1), MDMG = 1 + 0.06·max(0, T-1) (T: 분)
     //   v042 EN06 배틀크루저(보스): 390초에 처음, 그 뒤 나온 때부터 270~300초마다 (5초 전 경고, 다음 이벤트 자리를 대신함)
     //        보스가 있는 동안 일반 이벤트 시계가 멈추고 일반 데브리 간격은 1.8초
+    //   v052 난이도 곡선 (알파 검토): 이벤트 간격 50초 → 35초 (8분에 걸쳐, ±10%) · 이벤트 크기도 시간에 따라 단계적으로 (폭풍 4~5 → 9, 드론 3 → 5)
+    //        보스 앞 공백: 보스 30초 전 안쪽 이벤트는 보스가 대신 · 75초 안쪽은 작은 폭풍만 · 150초 안쪽은 포격함·수송선 대신 가벼운 것
+    //        첫 보스 450초, 체력 80% · 요격기 4기
     public class DebrisSpawner : MonoBehaviour
     {
         public Station station;
@@ -32,7 +35,7 @@ namespace ProjectN
         public float DmgMul => EnemyDefs.DmgMul(Elapsed);
 
         private float t0, next, bossAt;
-        private int rot, lateCount, testId;
+        private int rot, lateCount, testId, bossCount;
         private EnemyBattlecruiser boss;
         public bool BossUp => boss != null && boss.Alive;
 
@@ -62,14 +65,27 @@ namespace ProjectN
         {
             StormAt = Time.time + delay;
             StormDir = SkyDir(Random.onUnitSphere);
-            NextEvent = Pick(Elapsed + delay);
+            float toBoss = bossAt - StormAt;
+            // v052 보스 30초 전 안쪽이면 그 자리를 보스가 대신 (보스 바로 앞에 다른 적이 겹치지 않게)
+            if (toBoss < EnemyDefs.BossQuiet)
+            {
+                StormAt = Mathf.Max(bossAt, Time.time + StormWarn);
+                NextEvent = Ev.Battlecruiser;
+                return;
+            }
+            NextEvent = Pick(Elapsed + delay, toBoss);
         }
 
-        // 그 시각 구간의 로테이션에서 다음 것 (아직 안 풀린 적은 빼고)
-        private Ev Pick(float t)
+        // v052 다음 이벤트까지: 50초 → 35초 (480초에 걸쳐) ±10%
+        private static float EventGap(float t) => Mathf.Lerp(50f, 35f, Mathf.Clamp01(t / 480f)) * Random.Range(0.9f, 1.1f);
+
+        // 그 시각 구간의 로테이션에서 다음 것 (아직 안 풀린 적은 빼고). toBoss: 그 이벤트에서 다음 보스까지 (초)
+        private Ev Pick(float t, float toBoss)
         {
             var opts = new List<Ev>();
             if (t < 60f) return Ev.Storm;
+            if (toBoss < EnemyDefs.BossLull) return Ev.Storm;   // v052 보스 직전엔 작은 폭풍만
+            bool heavyOk = toBoss >= EnemyDefs.BossHeavyGap;   // v052 포격함·수송선이 보스와 겹치지 않게
             if (t < 140f)
             {
                 opts.Add(Ev.Storm);
@@ -78,12 +94,20 @@ namespace ProjectN
             }
             else
             {
-                if (t >= EnemyDefs.Gunship.UnlockAt && lateCount++ % 3 == 0) return Ev.Gunship;
+                if (heavyOk && t >= EnemyDefs.Gunship.UnlockAt && lateCount++ % 3 == 0) return Ev.Gunship;
                 opts.Add(Ev.CryoDrones);
-                opts.Add(t >= EnemyDefs.Carrier.UnlockAt ? Ev.CarrierStorm : Ev.Storm);
+                opts.Add(heavyOk && t >= EnemyDefs.Carrier.UnlockAt ? Ev.CarrierStorm : Ev.Storm);
             }
             return opts[rot++ % opts.Count];
         }
+
+        // v052 이벤트 크기: 시간에 따라 단계적으로 (보스 직전 폭풍은 작게)
+        private int StormSize(float t)
+        {
+            if (bossAt - Time.time < EnemyDefs.BossLull + StormWarn) return Random.Range(3, 5);
+            return t < 120f ? Random.Range(4, 6) : t < 300f ? Random.Range(5, 8) : Random.Range(6, 10);
+        }
+        private static int DroneCount(float t) => t < 180f ? 3 : t < 360f ? 4 : 5;
 
         void Update()
         {
@@ -96,6 +120,14 @@ namespace ProjectN
                 Spawn(SkyDir(Random.onUnitSphere), Random.value < Mathf.Lerp(0.02f, 0.08f, Mathf.Clamp01(t / 240f)), 0f);
             }
             if (bossUp) { StormAt += Time.deltaTime; return; }   // v042 보스가 있는 동안 이벤트 시계 멈춤
+            // v052 보스 앞 공백을 다시 확인 (보스가 있는 동안 시계가 멈춰 다음 이벤트가 밀릴 수 있음). 경고가 뜬 뒤엔 그대로
+            if (NextEvent != Ev.Battlecruiser && Time.time < StormAt - StormWarn)
+            {
+                float toBoss = bossAt - StormAt;
+                if (toBoss < EnemyDefs.BossQuiet) { StormAt = Mathf.Max(bossAt, Time.time + StormWarn); NextEvent = Ev.Battlecruiser; }
+                else if (toBoss < EnemyDefs.BossLull) NextEvent = Ev.Storm;
+                else if (toBoss < EnemyDefs.BossHeavyGap && (NextEvent == Ev.Gunship || NextEvent == Ev.CarrierStorm)) NextEvent = Ev.CryoDrones;
+            }
             // v042 보스 차례: 다음 이벤트보다 먼저면 그 자리를 대신 (경고 5초는 지킴)
             if (NextEvent != Ev.Battlecruiser && Time.time >= bossAt - StormWarn && bossAt <= StormAt)
             {
@@ -106,7 +138,7 @@ namespace ProjectN
             if (Time.time >= StormAt)
             {
                 Run(NextEvent, StormDir);
-                Schedule(Random.Range(35f, 50f));
+                Schedule(EventGap(t));
             }
         }
 
@@ -121,12 +153,13 @@ namespace ProjectN
 
         private void Run(Ev e, Vector3 dir)
         {
+            float t = Elapsed;
             switch (e)
             {
-                case Ev.Storm: Storm(dir, Random.Range(6, 9)); break;
-                case Ev.Drones: Drones(dir, 4); break;
-                case Ev.Boarders: Group<EnemyBoarder>(EnemyDefs.Boarder, dir, 2, 5f); break;
-                case Ev.CryoDrones: Group<EnemyCryo>(EnemyDefs.Cryo, dir, 1, 0f); Drones(SkyDir(dir + Random.insideUnitSphere * 0.8f), 3); break;
+                case Ev.Storm: Storm(dir, StormSize(t)); break;
+                case Ev.Drones: Drones(dir, DroneCount(t)); break;
+                case Ev.Boarders: Group<EnemyBoarder>(EnemyDefs.Boarder, dir, t < 480f ? 2 : 3, 5f); break;
+                case Ev.CryoDrones: Group<EnemyCryo>(EnemyDefs.Cryo, dir, 1, 0f); Drones(SkyDir(dir + Random.insideUnitSphere * 0.8f), DroneCount(t) - 1); break;
                 case Ev.CarrierStorm: Group<EnemyCarrier>(EnemyDefs.Carrier, dir, 1, 0f); Storm(SkyDir(dir + Random.insideUnitSphere * 0.6f), Random.Range(3, 5)); break;
                 case Ev.Gunship: Group<EnemyGunship>(EnemyDefs.Gunship, dir, 1, 0f); Drones(SkyDir(dir + Random.insideUnitSphere * 0.8f), 3); break;
                 case Ev.Battlecruiser: SpawnBoss(dir); bossAt = Time.time + Random.Range(EnemyDefs.BossEveryMin, EnemyDefs.BossEveryMax); break;
@@ -141,8 +174,13 @@ namespace ProjectN
             flat.y = 0f;
             flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward;
             Vector3 c = station.transform.position, pos = c + flat * EnemyDefs.BossSpawnDist + Vector3.up * EnemyDefs.BossAlt;
-            boss = Enemy.Spawn<EnemyBattlecruiser>(EnemyDefs.Battlecruiser, station, pos, Quaternion.LookRotation(-flat, Vector3.up), HpMul, DmgMul);
+            bool first = bossCount++ == 0;   // v052 첫 등장: 체력 80% · 요격기 4기
+            boss = Enemy.Spawn<EnemyBattlecruiser>(EnemyDefs.Battlecruiser, station, pos, Quaternion.LookRotation(-flat, Vector3.up), HpMul * (first ? EnemyDefs.FirstBossHp : 1f), DmgMul);
+            if (first) boss.MaxFighters = EnemyDefs.FirstBossFighters;
         }
+
+        // v052 다음 보스까지 남은 초 (보스가 있으면 -1) — HUD·보조 AI
+        public float BossIn => BossUp ? -1f : bossAt - Time.time;
 
         private void Storm(Vector3 dir, int n)
         {
@@ -250,7 +288,8 @@ namespace ProjectN
             bool isIce = !chunk && Random.value < 0.35f;
             Material m = chunk ? DebrisArt.Chunk() : isIce ? DebrisArt.Ice() : DebrisArt.Rock();   // 얼음 텍스처 한 장의 채도·명도 변형
             Color burst = chunk ? new Color(0.85f, 0.75f, 0.75f) : isIce ? new Color(0.85f, 0.92f, 1f) : new Color(0.6f, 0.6f, 0.62f);
-            Debris.Spawn(station, pos, (target - pos).normalized * speed, size, chunk, m, burst);
+            Debris d = Debris.Spawn(station, pos, (target - pos).normalized * speed, size, chunk, m, burst);
+            if (d != null) d.gameObject.AddComponent<GrowIn>();   // v050 갑자기 생기지 않게 0.6초에 걸쳐 커짐
         }
     }
 }

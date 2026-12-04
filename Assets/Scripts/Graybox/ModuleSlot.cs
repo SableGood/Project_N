@@ -13,6 +13,7 @@ namespace ProjectN
         public bool HasJoint;        // 앞 모듈과 이어 주는 사각 연결관
         public Vector3 JointCenter;
         public Quaternion JointRot;
+        public float JointLen;       // v054 연결관 길이 (0 = 1.6m) — 추진기 버팀대는 길게
     }
 
     // 정거장 모듈 자리
@@ -21,8 +22,22 @@ namespace ProjectN
     //  - 연결관(사각, 1.6m)은 자리에 붙어 있음: 맞으면 그 자리 모듈(없으면 코어)이 깎임
     //  - v016 확장: 기능 모듈을 지으면 그 가장자리에 연결관 + 빈 자리가 생김 (가로 모듈: 바깥 끝 앞 · 연결부 양옆 / 세운 모듈: 연결부 사방)
     //    부모 자리에 모듈이 없거나 잃으면 자식 자리는 숨고(Attached), 지어진 자식 모듈은 같이 떨어져 나감
+    //  - v054 세로 줄: 위부터 사령부(가운데, 융합로의 1.5배) → 융합로 코어 → 궤도 테더 → 채집관. 추진기 4개는 코어 대각선(버팀대 3.6m)
+    //    사방 기능 모듈은 사령부 옆면에서, 사령부 윗면 = 유인 포탑 자리(Top), 사령부 바로 옆 자리(HubSide)엔 격납고도 지을 수 있음
     public class ModuleSlot : MonoBehaviour
     {
+        public const float CmdApothem = Hull.BigApothem * 1.5f, CmdLength = Hull.ModuleLength * 1.5f;   // 5.85 · 9.6m
+        public static readonly PrismSpec CmdShape = PrismSpec.Make(8, CmdApothem, CmdLength, 3f);
+        public static readonly PrismSpec TopShape = PrismSpec.Make(8, 2.6f, 1.6f);
+        public const float ThrusterGap = 3.6f;   // v054 코어 옆면 ~ 추진기 받침 (예전 1.6m)
+        public static float CoreY => -(CmdLength * 0.5f + Hull.JointSize + Hull.ModuleLength * 0.5f);   // -9.6
+        public static float TetherY => CoreY - (Hull.ModuleLength + Hull.JointSize);                     // -17.6
+
+        public bool Top { get; set; }   // v054 사령부 윗면 (유인 포탑)
+        public bool HubSide => Parent == null && !Fixed && !Top && !Vertical && Depth == 1 && !Pod;
+        private static readonly ModuleType[] HubOptions = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm, ModuleType.Hangar };
+        // 이 자리에 지을 수 있는 종류 (선택 창 버튼)
+        public ModuleType[] BuildOptions => Fixed ? new[] { FixedType } : Top ? ModuleDefs.Manned : HubSide ? HubOptions : ModuleDefs.Buildable;
         public Station Station { get; private set; }
         public SlotGeom Geom { get; private set; }
         public Vector3 Dir => Geom.Dir;
@@ -48,10 +63,10 @@ namespace ProjectN
         private GameObject ghost, joint;
         private BoxCollider volume;
 
-        // 코어에서 dir 쪽으로 붙는 기능 모듈 자리 (가로 4개 + 위 1개)
+        // 사령부에서 dir 쪽으로 붙는 기능 모듈 자리 (가로 4개) — v054 코어 → 사령부 옆면
         public static SlotGeom ArmGeom(Vector3 dir)
         {
-            float surface = Mathf.Abs(dir.y) > 0.5f ? Hull.ModuleLength * 0.5f : Hull.BigApothem;
+            float surface = Mathf.Abs(dir.y) > 0.5f ? CmdLength * 0.5f : CmdApothem;
             Quaternion rot = Hull.AxisRot(dir);
             return new SlotGeom
             {
@@ -61,30 +76,40 @@ namespace ProjectN
             };
         }
 
-        public static SlotGeom CoreGeom() => new SlotGeom { Dir = Vector3.zero, Center = Vector3.zero, Rot = Quaternion.identity, Shape = Hull.Big };
+        // v054 사령부 (정거장 가운데 = 원점, 세로 축)
+        public static SlotGeom CommandGeom() => new SlotGeom { Dir = Vector3.zero, Center = Vector3.zero, Rot = Quaternion.identity, Shape = CmdShape };
 
-        // 코어 아래 궤도 테더 (코어와 같은 크기)
-        public static SlotGeom TetherGeom()
+        // v054 사령부 윗면 유인 포탑 자리 (연결관 없음, 갑판 위 받침)
+        public static SlotGeom TopGeom() => new SlotGeom
         {
-            float surface = Hull.ModuleLength * 0.5f;
+            Dir = Vector3.up, Rot = Quaternion.identity, Shape = TopShape,
+            Center = Vector3.up * (CmdLength * 0.5f + TopShape.Length * 0.5f),
+        };
+
+        // 아래로 이어지는 큰 팔각 (v054 사령부 아래 코어 · 코어 아래 테더). top = 위 모듈 아래 끝 y
+        public static SlotGeom BelowGeom(float top)
+        {
             Quaternion rot = Hull.AxisRot(Vector3.down);
             return new SlotGeom
             {
                 Dir = Vector3.down, Rot = rot, Shape = Hull.Big,
-                Center = Vector3.down * (surface + Hull.JointSize + Hull.ModuleLength * 0.5f),
-                HasJoint = true, JointCenter = Vector3.down * (surface + Hull.JointSize * 0.5f), JointRot = Hull.AxisRot(Vector3.down),
+                Center = Vector3.up * (top - Hull.JointSize - Hull.ModuleLength * 0.5f),
+                HasJoint = true, JointCenter = Vector3.up * (top - Hull.JointSize * 0.5f), JointRot = rot,
             };
         }
 
-        // 테더 대각선 면에 붙는 육각 궤도 추진기 (세워 둠: 위 = 받침, 아래 = 노즐)
-        public static SlotGeom ThrusterGeom(Vector3 tetherCenter, Vector3 diag)
+        public static SlotGeom CoreGeom() => BelowGeom(-CmdLength * 0.5f);
+        public static SlotGeom TetherGeom() => BelowGeom(CoreY - Hull.ModuleLength * 0.5f);
+
+        // 코어 대각선 면에 붙는 육각 궤도 추진기 (세워 둠: 위 = 받침, 아래 = 노즐). v054 테더 → 코어, 버팀대 3.6m로 간격을 넓힘
+        public static SlotGeom ThrusterGeom(Vector3 coreCenter, Vector3 diag)
         {
-            float yaw = Mathf.Atan2(-diag.z, diag.x) * Mathf.Rad2Deg;   // 로컬 +X(평평한 면)가 바깥, -X 면이 테더를 봄
+            float yaw = Mathf.Atan2(-diag.z, diag.x) * Mathf.Rad2Deg;   // 로컬 +X(평평한 면)가 바깥, -X 면이 코어를 봄
             return new SlotGeom
             {
                 Dir = diag, Rot = Quaternion.Euler(0f, yaw, 0f), Shape = Hull.Hex,
-                Center = tetherCenter + diag * (Hull.BigApothem + Hull.JointSize + Hull.Hex.Apothem),
-                HasJoint = true, JointCenter = tetherCenter + diag * (Hull.BigApothem + Hull.JointSize * 0.5f), JointRot = Hull.AxisRot(diag),
+                Center = coreCenter + diag * (Hull.BigApothem + ThrusterGap + Hull.Hex.Apothem),
+                HasJoint = true, JointCenter = coreCenter + diag * (Hull.BigApothem + ThrusterGap * 0.5f), JointRot = Hull.AxisRot(diag), JointLen = ThrusterGap,
             };
         }
 
@@ -178,7 +203,7 @@ namespace ProjectN
             GrayboxFx.Burst(c, 0.8f, new Color(0.75f, 0.75f, 0.8f));
         }
 
-        public bool CanBuild(ModuleType t) => Module == null && Attached && (Fixed ? t == FixedType : !ModuleDefs.Get(t).Fixed);
+        public bool CanBuild(ModuleType t) => Module == null && Attached && System.Array.IndexOf(BuildOptions, t) >= 0 && (t != ModuleType.Hangar || !Station.Has(ModuleType.Hangar));
         public bool HasBuiltChildren { get { foreach (ModuleSlot c in Children) if (c != null && c.Module != null) return true; return false; } }
 
         // 화면에 선택 표시를 그릴 범위
@@ -199,7 +224,9 @@ namespace ProjectN
             var m = new Material[6];
             for (int i = 0; i < 4; i++) m[i] = Hull.RandomPanel();
             m[4] = m[5] = cap;
-            joint = Hull.Body("Joint", transform, Geom.JointCenter, Geom.JointRot, Hull.Joint, m, true);
+            float len = Geom.JointLen > 0f ? Geom.JointLen : Hull.JointSize;
+            PrismSpec spec = len > Hull.JointSize + 0.01f ? PrismSpec.Make(4, Hull.JointSize * 0.5f, len, len / Hull.JointSize) : Hull.Joint;   // v054 긴 버팀대는 패널 반복
+            joint = Hull.Body("Joint", transform, Geom.JointCenter, Geom.JointRot, spec, m, true);
         }
 
         private void BuildFrame(Material ghostMat)
@@ -208,9 +235,16 @@ namespace ProjectN
             ghost.transform.SetParent(transform, false);
             Transform g = ghost.transform;
             // 긴 사각 트러스 (32×128 트러스 텍스처 2종을 면마다 무작위, 구멍은 뚫려 보임)
-            var tm = new Material[6];
-            for (int i = 0; i < 6; i++) tm[i] = Hull.CutoutMat(Random.value < 0.5f ? Hull.Skin.TrussXbrace : Hull.Skin.TrussWarren);
-            Hull.Body("Truss", g, Center, Rot, Hull.Truss(), tm, false);
+            if (Shape.Length < 3f)
+            {
+                // v054 짧은 자리(사령부 윗면) — v056 트러스 고리(울타리처럼 보임)는 뺌: 윗면은 비워 두고 누를 수 있는 부피만 (탑승 콘솔·마우스 올림 괄호로 보임)
+            }
+            else
+            {
+                var tm = new Material[6];
+                for (int i = 0; i < 6; i++) tm[i] = Hull.CutoutMat(Random.value < 0.5f ? Hull.Skin.TrussXbrace : Hull.Skin.TrussWarren);
+                Hull.Body("Truss", g, Center, Rot, Hull.Truss(), tm, false);
+            }
 
             // 빈 자리를 누를 수 있게 (트리거: 데브리·수리 레이에는 안 걸림, 선택 레이에만 걸림)
             var vol = new GameObject("SlotVolume");

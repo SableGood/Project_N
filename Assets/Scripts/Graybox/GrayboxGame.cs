@@ -9,6 +9,7 @@ namespace ProjectN
     {
         void Awake()
         {
+            Upgrades.ResetAll();   // v057 슈트·OR-10N 강화는 한 판 동안만
             Physics.gravity = Vector3.zero;
 
             RenderSettings.skybox = null;
@@ -45,7 +46,7 @@ namespace ProjectN
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
-            camGo.AddComponent<AudioListener>();
+            // v052 듣는 자리(AudioListener)는 Sfx가 따로 둠 (전술 뷰에선 카메라 대신 플레이어 자리)
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.008f, 0.012f, 0.035f);
             cam.nearClipPlane = 0.05f;
@@ -62,6 +63,7 @@ namespace ProjectN
 
             var companion = player.GetComponent<Companion>();
             companion.Init(tp, orbit, station, spawner);
+            Sfx.Create(orbit, tp, station, spawner);   // v052 소리·음악
 
             gameObject.AddComponent<GrayboxHUD>().Init(cam, pixel, orbit, tp, station, spawner, companion);
         }

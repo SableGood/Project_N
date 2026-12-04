@@ -209,7 +209,8 @@ namespace ProjectN
             }
         }
 
-        // 공중 지원: C-2 마커 플레어(표식) 찍힌 대상 → 1인칭으로 조준한 곳 → 가장 큰(덩어리 먼저) 다가오는 것에 포탄 V1발
+        // 공중 지원: C-2 마커 플레어(표식) 찍힌 대상 → (v057) 위협이 가장 많이 몰린 곳 → 가장 큰(덩어리 먼저) 다가오는 것에 포탄 V1발
+        //  v057 예전엔 1인칭 조준점(플레이어 커서)에 몇 초마다 떨어져 거슬림 → 커서 대신 밀집 지역 포격
         private bool AirStrike(TechNode n, Station st)
         {
             Vector3 c = st.transform.position, target;
@@ -222,7 +223,7 @@ namespace ProjectN
                 if (s < ms) { ms = s; marked = d; }
             }
             if (marked != null) target = marked.transform.position + marked.Velocity * 1f;
-            else if (TetherPlayer.FpAimValid) target = TetherPlayer.FpAim;
+            else if (Densest(c, n.Range, n.SplashR * 1.6f, out Vector3 dense)) target = dense;
             else
             {
                 Debris best = null;
@@ -243,6 +244,29 @@ namespace ProjectN
                 Shell.Launch(from, target + Random.insideUnitSphere * n.SplashR, mountUp, false, Random.Range(45f, 60f), n, n.Damage, st);
             }
             return true;
+        }
+
+        // v057 사거리 안 위협 중 반경 r 안에 다른 위협이 가장 많은 것 (2개 이상일 때만) → 그 무리 가운데
+        private static bool Densest(Vector3 c, float range, float r, out Vector3 at)
+        {
+            at = Vector3.zero;
+            int best = 1;
+            float r2 = r * r, rg2 = range * range;
+            foreach (Debris a in Debris.All)
+            {
+                if (a == null || !a.Threat || a.Kind == TargetKind.Projectile || (a.transform.position - c).sqrMagnitude > rg2) continue;
+                int cnt = 0;
+                Vector3 sum = Vector3.zero;
+                foreach (Debris b in Debris.All)
+                {
+                    if (b == null || !b.Threat || b.Kind == TargetKind.Projectile) continue;
+                    if ((b.transform.position - a.transform.position).sqrMagnitude > r2) continue;
+                    cnt++;
+                    sum += b.transform.position + b.Velocity;
+                }
+                if (cnt > best) { best = cnt; at = sum / cnt; }
+            }
+            return best > 1;
         }
 
         private Debris FirstOnRay(Vector3 from, Vector3 dir, float range)

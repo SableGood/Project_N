@@ -4,6 +4,8 @@ using UnityEngine;
 
 namespace ProjectN
 {
+    // v053 사용자 모델(ArtSource/Blend/Player_2.blend)을 tools/export_player.py가 부위별로 나눠 내보냄 → 이미 나뉜 부위(SuitHelmet·SuitArmL/R·SuitLegL/R)가 있으면 SplitBody 안 함
+    //      OR-10N 스캐너 팔(왼쪽 어깨 뒤) = OrionBase(소켓) → Arm1 → Arm2(팔꿈치) → Head(손목·화면) → Lens. 배낭 생명선 받침 = Port, 등 LED = Led(i)
     // v036 플레이어(우주복) 로우폴리 모델: 블렌더에서 만든 Resources/Player/player.json을 실행 중에 메시로 만듦
     //  - 원본: ArtSource/Player (player.blend · blender_build2.py로 다시 만들고 blender_export.py로 JSON 내보냄)
     //  - 오브젝트: PlayerBody(몸) · 오리온 관절 사슬 OrionBase → OrionArm1 → OrionArm2 → OrionHead → OrionLens (피벗이 관절)
@@ -73,6 +75,15 @@ namespace ProjectN
                 m.EnableKeyword("_EMISSION");
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
                 m.SetColor("_EmissionColor", new Color(0.32f, 0.22f, 0.06f));
+            }
+            else if (key == "screen")
+            {
+                // v053 OR-10N 스캐너 화면: 옅은 청록 발광
+                m.SetColor("_BaseColor", new Color(0.15f, 0.45f, 0.5f));
+                m.SetFloat("_Smoothness", 0.7f);
+                m.EnableKeyword("_EMISSION");
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                m.SetColor("_EmissionColor", new Color(0.3f, 0.95f, 1f) * 1.1f);
             }
             else if (key == "lens")
             {
@@ -225,7 +236,7 @@ namespace ProjectN
 
         // parent 아래에 모델을 붙임 (offset = 모델 원점(발밑)이 놓일 자리). 콜라이더 없음
         //  v041: parent → PlayerPose(몸 가운데 = parent 원점) → PlayerModel(offset) → PlayerBody(몸통) → 헬멧·팔·다리
-        public static Rig Build(Transform parent, Vector3 offset)
+        public static Rig Build(Transform parent, Vector3 offset, bool setLast = true)   // v058 setLast = false: 아이콘용 복제 (Last를 안 바꿈)
         {
             ModelJ mj = Load();
             if (mj == null || mj.objects == null) return null;
@@ -238,6 +249,7 @@ namespace ProjectN
             root.localPosition = offset;
             rig.Root = root;
             var made = new Dictionary<string, Transform>();
+            bool presplit = Array.Exists(mj.objects, x => x.name == SegNames[1]);   // v053 내보낼 때 이미 부위별
             foreach (ObjJ o in mj.objects)
             {
                 var go = new GameObject(o.name);
@@ -245,7 +257,7 @@ namespace ProjectN
                 go.transform.SetParent(par, false);
                 go.transform.localPosition = new Vector3(o.pos[0], o.pos[1], o.pos[2]);
                 made[o.name] = go.transform;
-                if (o.name != "PlayerBody") { AddMesh(go, MeshOf(o), o); continue; }
+                if (o.name != "PlayerBody" || presplit) { AddMesh(go, MeshOf(o), o); continue; }
                 Mesh[] parts = SplitBody(o);
                 AddMesh(go, parts[0] ?? MeshOf(o), o);
                 if (parts[0] == null) continue;
@@ -261,6 +273,14 @@ namespace ProjectN
                 }
                 rig.Helmet = segT[1]; rig.ArmL = segT[2]; rig.ArmR = segT[3]; rig.LegL = segT[4]; rig.LegR = segT[5];
             }
+            if (presplit)
+            {
+                made.TryGetValue(SegNames[1], out rig.Helmet);
+                made.TryGetValue(SegNames[2], out rig.ArmL);
+                made.TryGetValue(SegNames[3], out rig.ArmR);
+                made.TryGetValue(SegNames[4], out rig.LegL);
+                made.TryGetValue(SegNames[5], out rig.LegR);
+            }
             made.TryGetValue("PlayerBody", out rig.Body);
             made.TryGetValue("OrionBase", out rig.OrionBase);
             made.TryGetValue("OrionArm1", out rig.Arm1);
@@ -268,10 +288,14 @@ namespace ProjectN
             made.TryGetValue("OrionHead", out rig.Head);
             made.TryGetValue("OrionLens", out rig.Lens);
             if (rig.Lens != null) rig.LensRenderer = rig.Lens.GetComponent<Renderer>();
-            Last = rig;
+            if (setLast) Last = rig;
             return rig;
         }
 
         public static Rig Last { get; private set; }
+
+        // v053 모델 기준 자리 (발밑 원점): 생명선 받침(배낭 아래 통풍 틀 뒤) · 등 LED(배낭 가운데 세로 띠)
+        public static readonly Vector3 Port = new Vector3(0f, 0.85f, -0.37f);
+        public static Vector3 Led(int i) => new Vector3(0f, 0.95f + i * 0.055f, -0.364f);
     }
 }

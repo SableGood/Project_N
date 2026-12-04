@@ -7,7 +7,7 @@ namespace ProjectN
     //    · 안쪽으로 옅어지는 그늘(곡면 유리) · 왼쪽 위 비친 빛 두 줄. 640×360 절차 텍스처 한 장을 화면에 늘려 그림 (HUD 글씨는 그 위)
     //  - 바이저에 비친 정보:
     //    위 가운데 나침반 띠 (보는 방향의 수평 방위 0~359°, ±60° 창) · 마름모 = 코어(정거장 중심) · 아래 삼각 = 보스 · 창 밖이면 가장자리 꺾쇠 / 그 아래 버틴 시간
-    //    조준점 둘레 왼쪽 호 = 슈트 내구도 · 오른쪽 호 = 생명선(정거장 중심에서 거리 ÷ 70m, 70%부터 주황 · 90%부터 빨강)
+    //    조준점 둘레 왼쪽 호 = 슈트 내구도 · 오른쪽 호 = 탄창 (v055: 생명선 → 탄수·재장전·레일건 차지·절단기 게이지, 생명선은 왼쪽 아래 정거장 칸)
     //    조준점 오른쪽 아래 = 속도 · 겨눈 표적 이름·거리·체력
     //  - 슈트에 맞으면 바이저 글씨가 0.25초 흔들림 · 슈트 35% 밑이면 바이저 유리에 금 (낮을수록 진하게)
     //  - 1인칭에선 모서리 HUD(레이더·정거장 실루엣·상태창)를 바이저 안쪽으로 조금 들여 놓음 (VisorInset)
@@ -21,7 +21,7 @@ namespace ProjectN
         private static void ResetVisorStatics() { visorTex = null; crackTex = null; }
 
         // 1인칭이면 모서리 HUD를 안쪽으로 (px, k 곱하기 전)
-        private float VisorInset => orbit != null && orbit.FirstPerson ? 1f : 0f;
+        private float VisorInset => orbit != null && orbit.Eva ? 1f : 0f;   // v056 3인칭도 1인칭과 같은 자리 (시점을 바꿔도 칸이 움직이지 않게)
 
         private static Color Over(Color d, float r, float g, float b, float a)
         {
@@ -193,12 +193,38 @@ namespace ProjectN
             Arc(cx, cy, R, true, s01, sc, k);
             float ax = R * 0.891f, ay = cy - R * 0.454f - uS * 1.7f;   // 호 위끝(27°) 바로 위
             Text(new Rect(cx - ax - uL * 4f, ay, uL * 8f, uS * 1.5f), $"슈트 {player.SuitHp:0}", small, sc, TextAnchor.MiddleCenter);
-            // 오른쪽 호: 생명선
-            float d = (player.transform.position - station.transform.position).magnitude;
-            float l01 = Mathf.Clamp01(d / Mathf.Max(1f, player.maxRange));
-            Color lc = l01 >= 0.9f ? (Mathf.Repeat(Time.time, 0.5f) < 0.3f ? Threat : Color.white) : l01 >= 0.7f ? ChunkCol : Accent;
-            Arc(cx, cy, R, false, l01, lc, k);
-            Text(new Rect(cx + ax - uL * 4f, ay, uL * 8f, uS * 1.5f), $"생명선 {d:0}/{player.maxRange:0}m", small, lc, TextAnchor.MiddleCenter);
+            // 오른쪽 호: 탄창 (v055) — 재장전이면 주황으로 차오름 · 레일건 차지 · 절단기 게이지 · 4분의 1 밑이면 주황
+            WeaponDef w = player.Weapon;
+            float a01;
+            Color acol = Accent;
+            string atx;
+            if (w.Kind == WeaponKind.Cutter)
+            {
+                a01 = player.Gauge / Mathf.Max(1f, w.Gauge);
+                acol = player.Overheated ? Threat : w.Tracer;
+                atx = player.Overheated ? "과열" : $"게이지 {player.Gauge:0}";
+            }
+            else if (player.Reloading)
+            {
+                a01 = player.Reload01;
+                acol = UpCol;
+                atx = $"재장전 {player.Reload01 * 100f:0}%";
+            }
+            else if (w.Kind == WeaponKind.Rail && player.Charge01 > 0f)
+            {
+                a01 = player.Charge01;
+                acol = w.Tracer;
+                atx = $"차지 {player.Charge01 * 100f:0}%";
+            }
+            else
+            {
+                int am = player.Ammo(player.WeaponIndex);
+                a01 = w.Mag > 0 ? am / (float)w.Mag : 1f;
+                if (w.Mag > 0 && am <= Mathf.Max(1, w.Mag / 4)) acol = UpCol;
+                atx = $"{am} / {w.Mag}";
+            }
+            Arc(cx, cy, R, false, a01, acol, k);
+            Text(new Rect(cx + ax - uL * 4f, ay, uL * 8f, uS * 1.5f), atx, small, acol, TextAnchor.MiddleCenter);
             // 조준점 오른쪽 아래: 속도 · 표적
             float tx = cx + R * 0.42f, ty = cy + R * 0.38f, lh = uS * 1.5f;
             Text(new Rect(tx, ty, uL * 12f, lh), $"속도 {player.Speed:0.0} m/s", small, Dim, TextAnchor.MiddleLeft);
@@ -207,7 +233,7 @@ namespace ProjectN
             {
                 bool inRange = player.AimDist <= player.Weapon.Range;
                 Color ac = a.Kind == TargetKind.Enemy ? EnemyCol : inRange ? AimOrange : Dim;
-                Text(new Rect(tx, ty + lh, uL * 14f, lh), $"{a.Label} {player.AimDist:0}m" + (inRange ? "" : " · 사거리 밖"), small, ac, TextAnchor.MiddleLeft);
+                Text(new Rect(tx, ty + lh, uL * 14f, lh), $"{a.Label} {player.AimDist:0}m" + (inRange ? "" : $" · 피해 {player.Weapon.RangeMul(player.AimDist) * 100f:0}%"), small, ac, TextAnchor.MiddleLeft);
                 float bw = uL * 5f, bh = Mathf.Max(2f, 3f * k);
                 Fill(new Rect(tx, ty + lh * 2f + 2f * k, bw, bh), new Color(1f, 1f, 1f, 0.15f));
                 Fill(new Rect(tx, ty + lh * 2f + 2f * k, bw * a.Hp01, bh), ac);

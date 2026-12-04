@@ -58,7 +58,7 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 적·적 투사체는 Debris를 이어받음 (Kind: Debris·Enemy·Projectile, Threat: 다가오는 중). 요격 = 데브리+적, 방어 = 데브리+투사체. "정거장 쪽으로 오나"는 Vector3.Dot 대신 d.Threat.
 - 피해 입구 셋: Hit(그냥) · HitFrom(포탑: 쏜 곳·노드 → 정면 장갑·상성) · HitFp(1인칭: 콜라이더·무기 → 약점·부위). 약점·부위는 Weakpoint 콜라이더, 포탑은 레이를 안 써서 본체만 맞음.
 - 적 수치는 EnemyDefs, 1인칭 무장 수치는 WeaponDefs 한 곳. 이벤트 로테이션·시간 배율은 DebrisSpawner. ModuleDefs 노드 수치는 v015부터 손으로 고침 (gen/nodes.py는 v014 기준).
-- 정거장 확장은 ModuleSlot 부모·자식(ChildGeom, Attached). 자리 겹침은 축 선분 + 외접 반지름으로 계산(Station.Blocked) — 꺼진 자리도 예약으로 셈. 모듈을 잃으면 BreakChildren으로 자식 모듈도 떨어짐.
+- 정거장 확장은 ModuleSlot 부모·자식(ChildGeom, Attached). (v054부터 뿌리는 사령부) 자리 겹침은 축 선분 + 외접 반지름으로 계산(Station.Blocked) — 꺼진 자리도 예약으로 셈. 모듈을 잃으면 BreakChildren으로 자식 모듈도 떨어짐.
 - 정거장 크기에 따라 달라지는 거리(플레이어 궤도·생명선·수리)는 Station.Extent에서. 고정값 26m·70m를 직접 쓰지 말 것.
 - 실루엣 같은 보조 화면은 전용 레이어(GB.WireLayer 31) + 전용 카메라 RT. 메인 카메라 cullingMask에서 그 레이어를 꼭 뺄 것 (PixelRender.Apply).
 - HUD 글씨는 uF 한 크기, 칸 배치는 uL·uS·uB 등 예전 단위 (글씨 크기를 바꿔도 배치가 안 무너지게). 스타일 fontSize를 배치 계산에 쓰지 말 것.
@@ -88,7 +88,7 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 확장 규칙은 Station.Expand 한 곳 (ModuleSlot.Depth = 척추 몇 번째 칸, Pod = 곁가지). 곁가지는 척추 2번째 칸부터, 곁가지는 더 안 뻗음.
 - 큰 잔해는 물리 몸체(데브리 레이어, Rigidbody)라 transform을 직접 옮기지 말 것. 떨어져 나간 모듈(State Lost)은 SectionOf·피해 대상에서 빼기.
 - 발광은 덧붙인 판보다 텍스처 발광(단계 텍스처 _glow)이 어울림. 주황 발광을 세게(×2) 주면 화면에서 노랗게 날아감.
-- 잔해 불은 정거장에서 멀어진 뒤에만 (WreckBurn HeatFrom·HeatFull). 가까이서 불 이펙트는 엉성해 보임.
+- 잔해 불은 정거장보다 아래(해왕성 대기 쪽)로 내려간 깊이로만 (WreckBurn HeatFrom·HeatFull = 정거장보다 몇 m 아래, v047). 거리로 재면 위·옆으로 멀어진 잔해도 타오름. 가까이서 불 이펙트는 엉성해 보임.
 - 궤도 저하 연출은 Station.Reentry(30% 밑 0→1) 하나를 HUD(민트·경고·화이트아웃)·모듈(흔들림·내구도)이 같이 씀. 모듈 흔들림은 모듈 뿌리 localPosition (자리 아래일 때만).
 - 추진기 화염·분사구는 하늘색 고정 (레벨은 크기만). 잔해 연소 불꽃은 파랑 계열 (붉은 불 금지).
 - 정거장을 움직이는 연출(흔들림 등)은 자리(ModuleSlot) transform을 움직임. 1인칭 몸은 TetherPlayer.Depenetrate가 겹침을 밀어내므로 Slide만 믿지 말 것.
@@ -109,7 +109,7 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 화면을 보는 도트 판(PixelFx)의 방향은 원근으로 구함: 효과 자리와 dir로 조금 간 점을 둘 다 화면에 찍어 이음. 1인칭 총구처럼 화면 안쪽을 보는 방향은 직교로 구하면 옆으로 뻗어 보임.
 - 1인칭 반동은 총열 축(BarrelAxis = HoldRot·앞) 반대로 미는 몫이 주, 위로 드는 몫은 작게. 몸 밀림(shove)은 카메라 위치 스프링.
 - EN06·EN06A 모델은 ArtSource/Blend/tools/build_ships.py로 사용자 스크립트를 블렌더 없이 돌려 만듦(fakebpy). 열려 있는 블렌더 작업을 건드리지 않으려고 — 스크립트를 바꾸면 이걸 다시 돌림.
-- EnemyBattlecruiser(v043)는 모델 부품 이름으로 부위를 묶음: 선체 = Bow_·FwdMid_·AftMid_·Hull_·Bulkhead_·Hangar_ + _R/_L · 엔진 = Stern_*·Center_Rear_VentBay/Bulkhead · 포탑 8 = MainTurret_/SecTurret_Fwd_/SecTurret_Aft_/CIWS_Turret_ + R_/L_ (Barbette는 선체에 남김) · MissilePod_R_/_L_ · Reactor_* · LaunchTrench_Floor(캐터펄트 길)·RearDoorFrame/Inner. 스크립트에서 이름을 바꾸면 같이 고칠 것.
+- EnemyBattlecruiser는 모델 부품 이름으로 부위를 묶음 (v043 옛 스크립트 모델 이름은 v047에 새 EN06.blend 이름으로 바뀜 → 아래 v047 항목).
 - 보스 부위·약점: 1인칭은 맞은 부위(Weakpoint), 정거장 포탑은 본체 + 가장 가까운 부위에 30%(BossSpill). 본체 장갑은 남은 무장 부위 비율 × 35%. 부위 HP는 시간 배율 70%만(EnemyDefs.PartMul).
 - 이름 끝 _R/_L 판정은 '_R_'/'_L_'를 먼저 봄 (Hangar_LightSide_L_Aft_R처럼 둘 다 있는 이름이 있음).
 - PixelFx.Play(..., drawnAngle): 위로 그린 그림(불꽃)은 90을 주면 dir 쪽으로 돌림(좌우 반전 없이).
@@ -126,9 +126,50 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - MSAA는 URP 에셋(PC_RPAsset m_MSAA 4)이 켜져 있어야 카메라별로 쓸 수 있음. 실제 샘플 수는 RT의 antiAliasing. 화면에 직접 그리는 보조 카메라(화면 지우기·배경·실루엣·아이콘)는 allowMSAA를 끌 것.
 - 월드 텍스처(Hull·Turret·Player·Debris)는 이미 밉맵 + 점 필터 — 멀리선 밉으로 덜 반짝이고 가까이선 도트 그대로. 새 텍스처도 같은 설정(불꽃·1인칭 총처럼 늘 가까운 것만 밉 없이).
 - 그림자 거리(URP 에셋 m_ShadowDistance)는 전술 뷰 최대 거리(200m) + 정거장 크기보다 길어야 함. 짧으면 1인칭(가까이)만 그림자가 생겨 두 시점 밝기가 달라짐 (v044까지 50m). SSAO도 거리·해상도에 따라 시점마다 달라 꺼 둠 (PC_Renderer).
-- EN06 자세(v046): 갑판 = 세상 위, 정거장보다 32m 위 · 수평 85m 원 궤도. 주포·부포는 Hang()으로 선체 위아래 가운데 면에 거울로 옮겨 매닮 → Rig.down이면 Aim의 '위'가 -transform.up. 포탑 이름·선체 이름(Bow_/FwdMid_/AftMid_Hull_)이 바뀌면 같이 고칠 것.
+- EN06 자세(v046): 갑판 = 세상 위, 정거장보다 34m 위 · 수평 85m 원 궤도. v047 새 모델은 포탑이 처음부터 배 밑(Ventral_) → Rig.down, Aim의 '위'가 -transform.up.
 - 함선 JSON 크기를 바꿀 땐 ArtSource/Blend/tools/scale_ship_json.py (자리·꼭짓점·UV를 같이 곱해 도트 밀도 유지) + blend_export.py SHIPS 배율 + EnemyDefs.Size를 같이.
 - 툰 셰이딩(v045)은 재질의 셰이더만 ProjectN/ToonLit로 바꿈 → ToonLit 속성 이름을 URP Lit과 같게 유지(_BaseMap·_BaseColor·_EmissionColor·_Cutoff·_Cull…). 재질에 새 속성을 쓰면 ToonLit에도 추가. 정거장은 ToonSweep이 0.5초마다, 1인칭 무기는 ShowWeapon에서.
+
+- EN06(v047~)은 사용자 EN06.blend를 build_ships.py가 직접 읽음 (아틀라스 = ArtSource/Blend/EN06_tex → Resources/Ships/Tex/en06_atlas). 블렌더 이미지가 Temp 경로·packed면 블렌더에서 꺼내 저장해 옴. 열린 블렌더 장면은 파일로 복사만 (저장·수정 금지).
+- EnemyBattlecruiser는 새 모델 이름으로 묶음: 포탑 = Ventral_MainRailgun_R/L_ · Ventral_SecTurret_1~3_R/L_ (PitchKeys = 블렌더 TrunnionPivot 자식, BaseKeys = 받침) · 선체 = 좌우 있는 나머지(Bridge_·Catapult·Center_ 제외) · 엔진 = Stern_·Center_Rear_ · 해치 = *_RampDoor(v048부터 늘 열린 모델 자세 그대로) · 유도등 = Catapult_GuideLight_ · 방폭문 = CatapultBay_RearBlastWall. 모델 이름이 바뀌면 같이 고칠 것.
+- 아틀라스(발광 맵이 밝은) 재질의 불빛을 켜고 끌 땐 속성 블록 대신 재질을 통째로 바꿀 것 (HDR이 꺼져 있어 원래 밝기와 '더 밝게'가 구분이 안 됨, v047 유도등).
+- 멀리서 보는 선(예고·조준선)은 점선·가는 선(1픽셀 아래)을 쓰지 말 것 — 도트 화면에서 끊긴 계단처럼 보임. 흐린 가장자리 실선(BeamTex Soft) + 충분한 굵기 (v049).
+- 위(전술 뷰)에서 보여야 하는 표시물은 위에 덮인 부품이 없는지 모델 범위로 확인 (v048 캐터펄트 유도등이 캣워크 밑에 가려짐).
+- 적 등장은 Enemy.Spawn의 WarpIn(도약 진입), 데브리는 GrowIn. 모함에서 나오는 것(사출·투하)은 Spawn(..., warp: false).
+- 큰 함선·전투기 비행은 '기수 방향 + 회전 속도 한계 + 가속도 한계'(요격기 Fly, 배틀크루저 heading). 원하는 속도를 바로 쓰고 기수만 따로 돌리면 게걸음·각진 궤적이 됨.
+- 파이썬으로 C# 메서드 끝을 찾을 때 '    }\n'(4칸)은 '        }\n'(8칸) 안에도 들어 있음 → 줄 머리까지 포함해 찾을 것 (v050 괄호 하나가 남아 컴파일 오류). 고친 뒤 괄호 개수를 세어 확인.
+- 적 처치 잔해는 7m 넘는 가는 조각도 판재로 잘라 냄 (ShardFx.LongCut). 모델 부품이 길면 그대로 떨어져 큰 불꽃이 붙음.
+- 모델 포신이 기울어진 채로 만들어져 있으면 pitch의 처음 각도를 그 각도로 두고 붙임 (RigTurret elev0) — 0으로 두면 Aim 각도가 그만큼 어긋남.
+- 긴 C# 파일을 파이썬으로 잘라 바꿀 땐 index()가 다른 클래스의 같은 이름(BuildBoxes 등)을 먼저 찾지 않게 클래스 범위 안에서만 찾을 것 (v047에 파일이 두 배로 불어남).
+- 플레이 중 배포하면 Unity가 그 자리에서 다시 컴파일해 참조가 null이 됨 → Editor/PlayModeRecompile이 '플레이 끝난 뒤 컴파일'로 둠. 배포 뒤 NRE가 쏟아지면 먼저 이걸 의심.
+- 선(LineRenderer)은 BeamTex(Soft·Beam·Rope·Dash) + 꼭짓점 색. 새 선도 GB.Unlit 단색 대신 BeamTex.Apply/Auto로. 색을 바꿀 땐 startColor·endColor (재질은 공유).
+- ToonLit은 v047부터 추가 광원(점광원)을 받음 (_CLUSTER_LIGHT_LOOP = URP 17.1+ Forward+ 키워드). URP를 올리면 키워드 이름을 확인할 것.
+- 3인칭 생명선 모양(BuildGuide)은 곧은 선 + 정거장에 걸린 마디만 밀어냄. 정거장 크기(Extent) 기준 호로 돌리면 길쭉한 정거장에서 C자로 크게 휨.
+- 소리는 Sfx 한 곳 (키 → Resources/Sound 파일·크기·간격·동시 수). 새 소리는 Sfx 표에 키 한 줄 + 부르는 곳에서 Sfx.Play(2D)/At(3D). 듣는 자리는 Sfx가 옮김(전술 뷰 = 플레이어) → 카메라에 AudioListener를 붙이지 말 것.
+- 알림 글씨는 Alerts.Push 한 곳 (화면 고정 높이에 따로 그리지 말 것). 급한 경고는 Companion.Warn(자막 + 알림).
+- 큰 함선이 화면을 가리는 문제는 ShipFade(가릴 때만 투명 복사본 재질). 함선 조각을 떼어 낼 땐 ShardFx가 ShipFade.Solid로 원래 재질을 돌려받음 — 새 조각 코드도 그 뒤에.
+- 보스 앞 공백 규칙(30·75·150초)은 DebrisSpawner.Schedule + Update 재확인 두 곳. 보스가 있는 동안 이벤트 시계가 멈추므로 예약 때 한 번만 보면 밀림.
+- 플레이어 모델(v053~)은 사용자 ArtSource/Blend/Player_2.blend → tools/export_player.py → Resources/Player/player.json. 부위는 오브젝트 이름(Helmet_·Arm_/Hand_·Leg_/Boot_·Scanner*)으로 나눠 관절 자리 기준으로 내보냄 — 새 부품 이름이면 part_of·mat_key 표에 추가. 배낭·LED·손끝 자리는 PlayerModel.Port/Led·PlayerAnim 상수.
+- 정거장 세로 줄(v054~): 사령부(원점, ModuleSlot.CmdApothem 5.85·CmdLength 9.6) → 코어(CoreY -9.6) → 테더(TetherY -17.6). 사방 확장 뿌리 = 사령부 옆면(ArmGeom), 추진기 = 코어 대각선 + ThrusterGap 3.6m. '코어 = 원점'을 가정한 새 코드 금지 (정거장 가운데는 station.transform.position = 사령부).
+- 자리에 지을 수 있는 종류는 ModuleSlot.BuildOptions 한 곳 (Top = 유인 포탑 3종, HubSide = 사령부 바로 옆 + 격납고). 격납고·유인 포탑은 Expand 안 함. 격납고처럼 자리보다 큰 모듈은 Station.Extent·StationWire에 따로 크기를 넣을 것.
+- 모듈 몸체에 붙인 불빛을 재질 교체로 켜고 끌 땐 NoTint를 붙일 것 (모듈 색 덧칠 MPB _BaseColor가 바꾼 재질 색을 덮음 — 격납고 유도등).
+- 시점(v055~)은 OrbitCamera.Mode (Board 탑승 · Fp · Tp · Gun) 하나. '1인칭이면 전투'를 FirstPerson으로 묻지 말고 Eva(선외 1·3인칭)·Boarded·Gunner로. 전환은 RequestMode → 가림막 가운데 SetMode → TetherPlayer.OnViewChanged(몸 옮기기).
+- 탑승 중 플레이어 몸은 사령부 안(충돌 끔·렌더러 끔). 적이 플레이어를 노리는 코드는 pl.Eva를 확인하고, TakeHit도 선외일 때만 맞음.
+- 탑승 콘솔 명령은 GrayboxHUD.Console BuildCommands 한 곳 (그리기·단축키가 같은 목록). 새 모듈 기능 버튼은 여기에 Cmd로 추가.
+- 3인칭 사격 레이는 OrbitCamera.AimOrigin (카메라 앞 플레이어 깊이)에서 — cam.transform.position을 직접 쓰지 말 것.
+- 사용자 포탑 모델은 TurretModel(Resources/Turrets/*.json, export_turret.py가 .blend를 직접 읽음). 움직이는 부품은 그룹(Yaw·Pitch·Canopy·PodL/R·SpinL/R)으로 나눠 내보내고, 축 피벗은 그룹 원점.
+- 유인 포탑은 사람이 안 타면 수납(MannedTurret.Manned=false → 쏘지 않음). 자동 사격을 다시 넣으려면 Update의 수납 분기부터 볼 것.
+- 연사 효과음은 Sfx 정의에 Steal(같은 소리 최대 수면 가장 오래된 걸 끊음)과 높은 priority를 줄 것 — 안 그러면 빠른 연사에서 소리가 빠짐.
+- 탑승 콘솔 칸은 ConsoleLayout 한 곳(cStatus·cInfo·cPortrait·cCard)에서 정함. 화면 가장자리 표시·팝업도 이 Rect를 피해서 그림.
+- 경고·알림은 OR-10N 교신(Comms.Say, 종류 Info/Warn/Alert)으로. 위 가운데 Alerts.Push는 격추·부위·시험 같은 짧은 전투 기록만.
+- 슈트·OR-10N 강화는 Upgrades.cs (단계마다 사령부 레벨 필요). 효과는 Upgrades.* 속성으로 읽고, 사령부 레벨에 직접 묶지 말 것. 한 판마다 GrayboxGame.Awake에서 초기화.
+- 유인 포탑 탑승은 선외 활동 중 F(TetherPlayer.AimTurret) → 사수석, 내리면 MannedTurret.ExitPoint에서 선외 활동. 사령부에서 바로 가는 길은 없음.
+- 단계 색 포인트는 Hull.Skin.Accent(발광, Retier로 주황→노랑→파랑). 새 모듈 장식도 이걸 쓰면 단계 색이 저절로 따라감.
+- 모듈·적 초상화(ModulePreview)는 몸에서 멀리 떨어진 부품을 빼야 함 (테더 흡입구처럼 멀면 초상화가 점이 됨).
+- Station에는 int 속성 Upgrades(업그레이드 횟수)가 있어서, Station 안에서 정적 클래스 Upgrades를 부르려면 global::ProjectN.Upgrades로 써야 함.
+- 유인 포탑 텍스처는 retex_turret.py가 정거장 밀도(1px = 5cm)로 그림 (export_turret.py 끝에서 자동). 블렌더 512px 원본을 그대로 쓰지 말 것. 단색 재질 색도 정거장 팔레트로.
+- 사용자 .blend의 피치 축이 실제 회전 자리(약실·트러니언)와 다를 수 있음 — 내보낼 때 축을 옮김 (레일건 Railgun_BreechCore 가운데).
+- 기기 반영(device_commit_files)은 outputs에 복사한 뒤 몇 초 기다리고 따로 불러야 함 — 같은 차례에 복사·반영하면 옛 내용이 써짐. 반영 뒤 다시 가져와 비교.
 
 ## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)
 - 큰 파일 나누기: GrayboxHUD(1.4천 줄) → 1인칭·전술·메뉴·시험 창 partial class, Enemies(1.2천 줄) → 적 종류별 파일

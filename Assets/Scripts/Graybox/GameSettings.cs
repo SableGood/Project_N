@@ -9,6 +9,7 @@ namespace ProjectN
     //  - 1인칭 바이저 테두리: 끄기 / 옅게 / 진하게(기본) — 움직이지 않는 틀(시각 기준점) 역할 · 인공 수평선 켜기(기본)/끄기
     //  - 전환 비네팅: 부드러운 이동 동안 화면 가장자리를 어둡게 (기본 켜기)
     //  - v045 툰 셰이딩 (정거장 모듈 · 1인칭 무기·팔, 기본 켜기, ToonShading)
+    //  - v052 소리: 전체 · 효과음 · 음악 (끔 · 25 · 50 · 75 · 100%)
     //  - 픽셀화(레트로 도트 / 선명: 원본 해상도) · 외곽선 부드럽게(MSAA 끄기·2x·4x 기본) · 배경 해상도(도트·고운 도트·원본 기본) · 프레임(수직 동기화 기본·60·120·제한 없음)
     public static class GameSettings
     {
@@ -23,12 +24,16 @@ namespace ProjectN
         public static int Backdrop = 2;       // PixelRender.BackdropMode (0 도트 · 1 고운 도트 · 2 원본)
         public static int Frame;              // 0 수직 동기화 · 1 60 · 2 120 · 3 제한 없음
         public static bool Toon = true;       // v045
+        public static int Master = 3, Effects = 4, Bgm = 2;   // v052 소리 크기 단계 0 끔 · 1 25% · 2 50% · 3 75% · 4 100%
 
         public const float TacticalFov = 55f;
         public static readonly int[] FovSteps = { 55, 60, 65, 70, 75, 80 };
 
         public static float RecoilMul => CamRecoil <= 0 ? 0f : CamRecoil == 1 ? 0.3f : 1f;
         public static float VisorAlpha => Visor <= 0 ? 0f : Visor == 1 ? 0.5f : 1f;
+        public static float MasterVol => Master * 0.25f;
+        public static float SfxVol => Effects * 0.25f;
+        public static float MusicVol => Bgm * 0.25f;
 
         // 세로 시야각 → 화면비 가로 시야각
         public static float HorizontalFov(float vfov, float aspect) => 2f * Mathf.Atan(Mathf.Tan(vfov * 0.5f * Mathf.Deg2Rad) * aspect) * Mathf.Rad2Deg;
@@ -54,6 +59,9 @@ namespace ProjectN
             Backdrop = Mathf.Clamp(PlayerPrefs.GetInt("pn.backdrop", 2), 0, 2);
             Frame = Mathf.Clamp(PlayerPrefs.GetInt("pn.frame", 0), 0, 3);
             Toon = PlayerPrefs.GetInt("pn.toon", 1) == 1;
+            Master = Mathf.Clamp(PlayerPrefs.GetInt("pn.master", 3), 0, 4);
+            Effects = Mathf.Clamp(PlayerPrefs.GetInt("pn.sfx", 4), 0, 4);
+            Bgm = Mathf.Clamp(PlayerPrefs.GetInt("pn.bgm", 2), 0, 4);
         }
 
         public static void Save()
@@ -69,6 +77,9 @@ namespace ProjectN
             PlayerPrefs.SetInt("pn.backdrop", Backdrop);
             PlayerPrefs.SetInt("pn.frame", Frame);
             PlayerPrefs.SetInt("pn.toon", Toon ? 1 : 0);
+            PlayerPrefs.SetInt("pn.master", Master);
+            PlayerPrefs.SetInt("pn.sfx", Effects);
+            PlayerPrefs.SetInt("pn.bgm", Bgm);
             PlayerPrefs.Save();
         }
 

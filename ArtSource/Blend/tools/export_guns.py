@@ -158,7 +158,8 @@ GUNS = {
                 mag=["AK_Magazine*", "AK_Mag_Rib*"], parts={"bolt": ["AK_Bolt_Carrier", "AK_Charging_Knob", "AK_Charging_Stem"]}),
     "RevolvingShot": dict(out="WP02_rs8", scale=0.8, grip="Pistol_Grip_White", bore=["Barrel_Inner_BorePlug"], style="drum",
                           mag=["Drum_*"], mag_excl=("Release",), mag_pivot=["Drum_Center_Hub"], mag_dir=[-0.8, -0.6, 0.0],
-                          hl=["Foregrip_RubberPad"], hl_off=[-0.004, 0.0, 0.0]),
+                          hl=["Foregrip_RubberPad"], hl_off=[-0.004, 0.0, 0.0],
+                          parts={"bolt": ["Orange_SlideBlock_*"]}),   # v057 총열 주황 블록 = 펌프 노리쇠 (쏠 때 왕복 · 재장전 땐 뒤로 고정 → 앞으로)
     "Railgun": dict(out="WP03_rail", scale=0.8, grip="Main_PistolGrip_White", bore=["Projectile_Launch_Bore"], style="cell",
                     mag=["EnergyCell_*"], mag_top=["TopMount"], mag_dir=[0.0, -0.45, -0.89], hl=["Foregrip_White_Body"], hl_off=[-0.004, 0.006, 0.0],
                     parts={"glow": ["Accelerator_GlowCore_Inner", "Projectile_Launch_GlowRing", "Optic_Glass_Cyan", "Optic_SideLED_L", "Optic_SideLED_R"]}),

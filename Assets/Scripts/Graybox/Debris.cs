@@ -182,6 +182,7 @@ namespace ProjectN
         protected virtual void Die()
         {
             GrayboxFx.Burst(transform.position, Size, burstColor);
+            Sfx.At("debris.break", transform.position, Mathf.Clamp(Size * 0.6f, 0.5f, 1.5f), IsChunk ? 0.75f : 1f);   // v052
             Destroy(gameObject);
         }
     }

@@ -23,6 +23,7 @@ namespace ProjectN
         public float MaxHp { get; private set; }
         public float Hp { get; private set; }
         public bool IsCore => Type == ModuleType.Core;
+        public bool IsHub => Type == ModuleType.Command;   // v054 사령부: 동력 안 씀 · 부서지면 잔해로만 (떨어져 나가지 않음)
         public SectionState State { get; private set; } = SectionState.Intact;
         public float LastHitTime { get; private set; } = -99f;
         public float ThrustMul => Time.time < chillUntil ? 1f - chillCut : 1f;   // 냉각 제압정 빔: 추력 감소
@@ -42,7 +43,7 @@ namespace ProjectN
         public bool Powered { get; set; }      // Station이 매 프레임 정함
         public bool ManualOff { get; set; }    // 플레이어가 꺼 둠
         public int Invested { get; set; }      // 쓴 He-3 (해체 환급 계산)
-        public bool Operational => State == SectionState.Intact && (IsCore || Powered);
+        public bool Operational => State == SectionState.Intact && (IsCore || IsHub || Powered);
 
         private Renderer[] renderers;
         private Color[] baseColors;
@@ -102,7 +103,7 @@ namespace ProjectN
             Physics.SyncTransforms();   // 방금 만든 콜라이더의 bounds가 옛 위치(원점)로 남지 않게
             // 데브리가 노리는 곳: 정거장 가까운 부분만 (아래로 긴 채집관 제외)
             Vector3 c0 = Station.transform.position;
-            targets = System.Array.FindAll(colliders, c => (c.bounds.center - c0).sqrMagnitude < 25f * 25f);
+            targets = System.Array.FindAll(colliders, c => (c.bounds.center - c0).sqrMagnitude < 45f * 45f);   // v054 세로로 길어지고 격납고가 멀리 뻗어 25 → 45m
             tintDirty = true;
         }
 
@@ -136,6 +137,7 @@ namespace ProjectN
                 lastHitFx = Time.time;
                 if (dir.sqrMagnitude < 1e-6f) dir = at - Center;
                 PixelFx.Play(PixelFx.PlayerHit, at, dir, fxScale / 48f);
+                Sfx.At("st.hit", at, Mathf.Clamp(fxScale, 0.6f, 1.4f));   // v052
             }
             Damage(d);
         }
@@ -155,10 +157,12 @@ namespace ProjectN
                 Station.Notify(this);
                 return;
             }
+            if (IsHub && State == SectionState.Wrecked) { Hp = 0f; return; }   // v054 사령부는 잔해에서 더 안 부서짐 (사방 모듈이 다 떨어져 나가지 않게)
             if (State == SectionState.Intact)
             {
                 State = SectionState.Wrecked;
                 Hp = MaxHp * 0.5f;
+                Sfx.At("st.wreck", Center);   // v052
                 Wreck();
             }
             else
@@ -207,6 +211,8 @@ namespace ProjectN
             int t = TexTier;
             RobotArmModule arm = GetComponent<RobotArmModule>();
             if (arm != null) arm.Restyle(t);   // v042 로봇팔: 2단계 레일 산업용 · 3단계 유압 중장비 (모양을 통째로 바꿈)
+            MannedTurret mt = GetComponent<MannedTurret>();
+            if (mt != null) mt.Restyle();   // v057 유인 포탑: Lv3부터 강화판 모델 (A·B)
             Hull.Retier(transform, t);
             if (Slot != null)
             {
@@ -248,6 +254,8 @@ namespace ProjectN
                 parts[i].localPosition = origPos[i] + Random.insideUnitSphere * 0.4f;
                 parts[i].localRotation = origRot[i] * Quaternion.Euler(Random.Range(-12f, 12f), Random.Range(-12f, 12f), Random.Range(-12f, 12f));
             }
+            MannedTurret mt = GetComponent<MannedTurret>();
+            if (mt != null) mt.OnWreck();   // v058 유인 포탑: 포드·포신·캐노피가 뒤틀림
         }
 
         private void Restore()
@@ -258,6 +266,8 @@ namespace ProjectN
                 parts[i].localPosition = origPos[i];
                 parts[i].localRotation = origRot[i];
             }
+            MannedTurret mt = GetComponent<MannedTurret>();
+            if (mt != null) mt.OnRestore();
             ClearCracks();
             tintDirty = true;
         }
@@ -275,6 +285,8 @@ namespace ProjectN
             Vector3 outward = c - Station.transform.position;
             drift.velocity = (outward.sqrMagnitude > 0.01f ? outward.normalized : Random.onUnitSphere) * Random.Range(2f, 4f) + Random.insideUnitSphere;
             drift.spin = Random.insideUnitSphere * 25f;
+            MannedTurret mt = GetComponent<MannedTurret>();
+            if (mt != null) mt.OnDetach(drift.velocity);   // v058 유인 포탑: 포드·포신·캐노피가 따로 날아감
             Station.BreakChildren(slot);   // 가장자리에 지은 모듈도 같이 떨어져 나감 (v016 확장)
         }
 
@@ -462,14 +474,14 @@ namespace ProjectN
     //  - 부스러기(작은 조각): 생기고 4~9초 떠돌다 작아져 사라짐 (10초 안)
     //  - 큰 잔해 (가운데 치수 0.6m 이상 · 가장 긴 치수 1m 이상, 또는 모듈 통째): 물리 몸체 (Rigidbody + 상자 충돌체, 데브리 레이어)
     //      · 생긴 직후부터 운동에너지를 천천히 잃고(감속), 해왕성 중력이 시간에 따라 점점 세게 아래로 끌어내림
-    //      · 정거장에서 일정 거리(HeatFrom 120m) 넘게 멀어지면 붉게 달아오르기 시작 → HeatFull(220m)에서 완전히 붉어지면 불이 붙음
-    //        (몸이 흰빛·주황으로, 뒤로 열 꼬리) → 작아져 사라짐. 그래서 불은 늘 정거장에서 멀리 아래쪽에서만 붙음 (가까이서 엉성해 보이지 않게)
+    //      · v047 정거장보다 HeatFrom(70m) 넘게 아래로(해왕성 대기 쪽) 내려가면 달아오르기 시작 → HeatFull(170m 아래)에서 불이 붙음
+    //        (몸이 청백·파랑으로, 뒤로 열 꼬리) → 작아져 사라짐. 예전엔 정거장에서 '거리'로 재서 정거장 위·옆으로 멀어진 잔해도 파랗게 타올랐음
+    //  - v043 maxAge: 이 나이가 되면 사라짐 — v047 대기 쪽(아래)에 있으면 불붙어 타고, 아니면(정거장 위·옆) 불 없이 작아져 사라짐
     //      · 정거장·플레이어·적·데브리·다른 잔해와 부딪혀 튕김. 빠르게(2m/s 이상) 박으면 피해 (정거장 모듈은 떨어져 나온 지 3초 뒤부터). 불이 붙으면 더 안 부딪힘
     //  - v043 판재 잔해(plateHp > 0, 큰 함선 조각 대신 ShardFx.Plates): 1인칭으로 쏘면 깎여 부서짐 · 정거장 모듈에 박으면 피해를 주고 부서짐
-    //  - v043 maxAge: 이 나이가 되면 거리와 상관없이 불붙어 사라짐 (날아간 포탑·함체 조각은 짧게)
     public class WreckBurn : MonoBehaviour
     {
-        public const float BurnTime = 6f, CollideDelay = 1.2f, MinImpact = 2f, HeatFrom = 120f, HeatFull = 220f, MaxAge = 240f;
+        public const float BurnTime = 6f, CollideDelay = 1.2f, MinImpact = 2f, HeatFrom = 70f, HeatFull = 170f, MaxAge = 240f, FadeTime = 1.5f;   // v047 Heat = 정거장보다 몇 m 아래
         public const float PlateBaseHp = 40f, PlateHpPerM2 = 3f;   // v043 판재: 40 + 넓이(m²) × 3
         public float plateHp;            // v043 > 0 이면 판재 (쏘면 부서짐)
         public float maxAge = MaxAge;    // v043
@@ -484,8 +496,8 @@ namespace ProjectN
 
         private bool big, counted, solid = true, trailMade;
         private float age, burn, life, size = 1f, mass = 1f, nextHit, pullBoost = 1f;
-        private bool burning;
-        private float heatFrom = HeatFrom;   // 멀리서 생긴 잔해(적 함선)는 생긴 자리보다 60m 더 멀어져야 달아오름 (터지자마자 불붙지 않게)
+        private bool burning, fading;
+        private float heatFrom = HeatFrom, fade;   // v047 이미 아래에서 생긴 잔해는 생긴 깊이보다 40m 더 내려가야 달아오름 (터지자마자 불붙지 않게)
         private Vector3 s0;
         private Renderer[] rs;
         private Color[] baseCols;
@@ -507,7 +519,7 @@ namespace ProjectN
             Count++;
             counted = true;
             pullBoost = (Count > Max ? 4f : 1f) * Random.Range(0.85f, 1.15f);   // 너무 많으면 빨리 떨어짐
-            heatFrom = Mathf.Max(HeatFrom, transform.position.magnitude + 60f);
+            heatFrom = Mathf.Max(HeatFrom, -transform.position.y + 40f);
             baseCols = new Color[rs.Length];
             for (int i = 0; i < rs.Length; i++)
             {
@@ -634,10 +646,22 @@ namespace ProjectN
             }
             if (solid && box != null && !box.enabled && age >= CollideDelay) box.enabled = true;
 
-            // 정거장에서 멀어진 만큼 붉게 (red 0→1), 완전히 붉어지면 불이 붙음 (burn 0→BurnTime)
-            float dist = rb != null ? rb.worldCenterOfMass.magnitude : transform.position.magnitude;   // 정거장 = 원점
-            float red = Mathf.InverseLerp(heatFrom, heatFrom + (HeatFull - HeatFrom), dist);
-            if (!burning && (red >= 1f || age >= maxAge)) { burning = true; solid = false; if (box != null) box.enabled = false; }
+            // v047 정거장보다 아래(해왕성 대기 쪽)로 내려간 만큼 붉게 (red 0→1), 완전히 붉어지면 불이 붙음 (burn 0→BurnTime). 정거장 = 원점, 아래 = -y
+            float depth = -(rb != null ? rb.worldCenterOfMass.y : transform.position.y);
+            float red = Mathf.InverseLerp(heatFrom, heatFrom + (HeatFull - HeatFrom), depth);
+            if (!burning && !fading && age >= maxAge)
+            {
+                if (depth > heatFrom * 0.6f) red = 1f;                                   // 대기 쪽: 그 자리에서 불붙음
+                else { fading = true; solid = false; if (box != null) box.enabled = false; }   // 정거장 위·옆: 불 없이 작아져 사라짐
+            }
+            if (fading)
+            {
+                fade += dt;
+                transform.localScale = s0 * Mathf.Max(0f, 1f - fade / FadeTime);
+                if (fade >= FadeTime) Destroy(gameObject);
+                return;
+            }
+            if (!burning && red >= 1f) { burning = true; solid = false; if (box != null) box.enabled = false; }
             float ign = 0f, shrink = 0f;
             if (burning)
             {
@@ -697,7 +721,7 @@ namespace ProjectN
                     new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0.7f, 0.3f), new GradientAlphaKey(0f, 1f) });
                 trail.colorGradient = g;
             }
-            if (trail != null) trail.widthMultiplier = size * 1.1f * heat * (1f - shrink * 0.7f);
+            if (trail != null) trail.widthMultiplier = Mathf.Min(size, 2.5f) * 1.1f * heat * (1f - shrink * 0.7f);   // v048 큰 잔해도 꼬리 굵기는 2.75m까지 (긴 판재에 거대한 불꽃이 붙지 않게)
         }
 
         // 다 타면 꼬리만 떼어 남겨 자연스럽게 사라지게

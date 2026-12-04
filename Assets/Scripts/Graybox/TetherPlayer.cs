@@ -5,6 +5,11 @@ using UnityEngine.InputSystem;
 namespace ProjectN
 {
     // 플레이어 (생명선에 묶인 채 정거장 주위에서 움직임)
+    //  v055 탑승(운용)이 기본: 몸은 사령부 안(숨김·충돌 끔), 탑승 카메라 방향(Frame)만 WASD·허공 끌기로 정거장 둘레를 돎.
+    //       좌클릭 선택·끌기 회전·누르고 있으면 원격 수리 (사령부에서 빔). B = 선외 활동(에어록 밖으로), G = 유인 포탑 사수
+    //       선외 활동(1인칭·3인칭): 자유 이동·사격. B = 탑승 (에어록 25m 안이면 바로, 밖이면 생명선 회수로 끌려 들어감)
+    //       슈트 0 = 강제 회수 → 탑승, 6초 동안 선외 활동 불가 · 사령부 업그레이드: Lv3 슈트 장갑 +40%·생명선 +15m, Lv5 추진 +25%·재장전 -20%
+    //  아래는 v054까지의 설명 (전술 뷰 = 지금의 탑승)
     //  - 전술 뷰: 정거장을 둘러싼 구면 위를 돎. 플레이어는 화면 가운데 고정, WASD로 돌면 정거장이 돌아가 보임
     //            좌클릭: 모듈(또는 빈 자리) 선택 → 선택 창에서 건설·업그레이드·해체. 누르고 있으면 수리. Esc: 선택 해제
     //  - 1인칭: 자유 이동. WASD 앞뒤좌우(보는 방향 기준 수평), Space 위·Ctrl 아래. 정거장은 뚫지 않고 미끄러짐. 좌클릭: 사격
@@ -32,7 +37,15 @@ namespace ProjectN
         public bool Repairing { get; private set; }
         public bool RepairTooFar { get; private set; }
         public int Kills { get; private set; }
-        public ModuleSlot Selected { get; set; }
+        // v052 고르면 소리 (같은 자리를 다시 고르면 조용히)
+        public ModuleSlot Selected
+        {
+            get => selected;
+            set { if (value != null && value != selected) Sfx.Play("ui.select"); selected = value; if (value != null) SelectedTarget = null; }
+        }
+        // v057 전술 뷰에서 누른 적·데브리 (정보·초상화) — 모듈을 고르면 풀림
+        public Debris SelectedTarget { get; set; }
+        private ModuleSlot selected;
         public float LastHitTime { get; private set; } = -99f;    // 1인칭 명중 표시
         public float LastKillTime { get; private set; } = -99f;
         public float LastFriendlyHitTime { get; private set; } = -99f;   // 아군 모듈을 맞힘 (파괴 시험)
@@ -48,7 +61,7 @@ namespace ProjectN
         public int WeaponIndex => weaponIndex;
         public int Ammo(int i) => ammo[i];
         public bool Reloading => reloading;
-        public float Reload01 => reloading ? 1f - Mathf.Clamp01((reloadEnd - Time.time) / Mathf.Max(0.01f, Weapon.Reload)) : 0f;
+        public float Reload01 => reloading ? 1f - Mathf.Clamp01((reloadEnd - Time.time) / Mathf.Max(0.01f, reloadDur)) : 0f;
         public float Charge01 => charging ? Mathf.Clamp01((Time.time - chargeStart) / Mathf.Max(0.01f, Weapon.Charge)) : 0f;
         public float Gauge => gauge;
         public bool Overheated => overheat;
@@ -58,6 +71,12 @@ namespace ProjectN
         public float SpreadNow => Mathf.Max(Weapon.SpreadBase, bloom);
         public Debris AimDebris { get; private set; }
         public StationSection AimSection { get; private set; }
+        // v057 선외 활동: 조준한 유인 포탑 (TurretBoardRange 안) → F 탑승 · 내리면 그 옆에서 다시 선외 활동
+        public MannedTurret AimTurret { get; private set; }
+        public const float TurretBoardRange = 18f;
+        // v058 사령부도 같은 방식: 겨누면 테두리 + "F 탑승" (HubBoardRange 안) → 바로 탑승. B = 생명선 회수 (에어록으로)
+        public StationSection AimHub { get; private set; }
+        public const float HubBoardRange = 22f;
         public float AimDist { get; private set; } = 999f;
         public Vector3 Velocity => tanVel;
         // ── 슈트 ──
@@ -72,19 +91,43 @@ namespace ProjectN
         private int burst, shotCount;          // 연사 수(손을 떼면 처음부터) · 예광탄 세기
         private float lastShotTime = -99f, bloom;
         private bool reloading, charging, overheat;
-        private float reloadEnd, chargeStart, gauge = 100f, gaugeIdleAt;
+        private int reloadPhase;   // v052 재장전 소리 단계
+        private float reloadEnd, reloadDur = 1f, chargeStart, gauge = 100f, gaugeIdleAt;
+        private bool forcedReel;
+        private float reelStart;
+        private Vector3 boardVel;   // v055 탑승 카메라 공전 (단위 구 위 속도)
         public float Speed => tanVel.magnitude;
         // v016 확장: 정거장이 커지면 궤도 반지름·생명선·수리 거리가 따라 늘어남
         private float OrbitR => station != null ? Mathf.Max(orbitRadius, station.Extent + 9f) : orbitRadius;
-        private float RangeR => station != null ? Mathf.Max(maxRange, station.Extent + 45f) : maxRange;
+        private float RangeR => (station != null ? Mathf.Max(maxRange, station.Extent + 45f) : maxRange) + Upgrades.LifelineBonus;   // v057 슈트 강화: 생명선
         public Vector3 BackPoint => Anim != null ? Anim.BackPoint : transform.TransformPoint(new Vector3(0f, 0.05f, -0.3f));   // v036 배낭 아래 회색 받침 (생명선 연결) · v041 몸 움직임을 따라감
         public PlayerAnim Anim { get; set; }   // v041 3인칭 움직임 (PlayerAnim이 스스로 등록)
         public bool FirstPerson => cam != null && cam.FirstPerson;
-        public float MoveSpeedMax => FirstPerson ? fpSpeed : OrbitSpeedNow * Mathf.Deg2Rad * OrbitR;   // 지금 시점의 최고 이동 속도 (m/s)
-        // v044 전술 뷰 공전 속도: 카메라를 가까이 당길수록 느리게 (25m 40°/초 → 100m 이상 70°/초) — 가까이서 건설·수리할 때 화면 쏠림을 줄임
-        public float OrbitSpeedNow => cam != null ? orbitSpeed * Mathf.Lerp(40f / 70f, 1f, Mathf.InverseLerp(25f, 100f, cam.Distance)) : orbitSpeed;
+        public bool Eva => cam != null && cam.Eva;   // v055 선외 활동 중 (1인칭·3인칭) — 적이 노리고 슈트가 맞는 건 이때만
+        public bool Reeling { get; private set; }    // v055 생명선 회수로 에어록에 끌려 들어가는 중
+        public const float BoardRange = 25f, ReelSpeed = 28f;
+        public float AirlockDist => station != null ? Vector3.Distance(transform.position, station.TetherAnchor.position) : 0f;
+        public float LifelineMax => RangeR;
+        public float LifelineNow => station != null ? (transform.position - station.transform.position).magnitude : 0f;
+        // 에어록을 나설 때 보는 쪽 (정거장 중심에서 에어록 쪽 수평 바깥)
+        public Vector3 EvaStartDir
+        {
+            get
+            {
+                if (station == null) return Vector3.forward;
+                Vector3 o = Vector3.ProjectOnPlane(station.TetherAnchor.position - station.transform.position, station.transform.up);
+                return o.sqrMagnitude > 1e-4f ? o.normalized : Vector3.forward;
+            }
+        }
+        // v057 슈트 강화 (사령부 명령판 → 슈트 창). 예전엔 사령부 레벨에 묶여 있었음
+        private float ArmorMul => Upgrades.SuitArmorMul;
+        private float FpSpeedNow => fpSpeed * Upgrades.ThrustMul;
+        private float ReloadMul => Upgrades.ReloadMul;
+        public float MoveSpeedMax => Eva ? FpSpeedNow : OrbitSpeedNow * Mathf.Deg2Rad * OrbitR;   // 지금 시점의 최고 이동 속도 (m/s)
+        // v044 공전 속도: 카메라를 가까이 당길수록 느리게 — v055 탑승 카메라 거리(정거장 중심 기준) 50m 40°/초 → 200m 이상 70°/초
+        public float OrbitSpeedNow => cam != null ? orbitSpeed * Mathf.Lerp(40f / 70f, 1f, Mathf.InverseLerp(50f, 200f, cam.Distance)) : orbitSpeed;
         public Vector3 RepairPoint { get; private set; }   // 수리 빔이 닿은 곳 (3인칭 오른팔이 가리킴)
-        public Vector3 HandTip => Anim != null && Anim.HasArms ? Anim.HandR : transform.TransformPoint(new Vector3(0.38f, 0.1f, 0.65f));   // 3인칭 수리 빔 시작점
+        public Vector3 HandTip => Anim != null && Anim.HasArms ? Anim.GunTip : transform.TransformPoint(new Vector3(0.38f, 0.1f, 0.65f));   // 3인칭 수리 빔·탄도 시작점 (v056 손에 든 무기 총구)
 
         private Rigidbody rb;
         private OrbitCamera cam;
@@ -100,7 +143,6 @@ namespace ProjectN
         private Quaternion frame = Quaternion.identity;
         private Vector3 tanVel;
         private float radius;
-        private bool wasFirstPerson;
         private const int RopePoints = 32;
 
         public void Init(OrbitCamera c, Station s)
@@ -116,6 +158,113 @@ namespace ProjectN
             frame = Quaternion.LookRotation(-n, up.normalized);
             radius = orbitRadius;
             transform.SetPositionAndRotation(s.transform.position + n * orbitRadius, frame);
+            // v055 탑승으로 시작: 몸은 사령부 안 (충돌 끔)
+            bodyCol = GetComponent<Collider>();
+            if (bodyCol != null) bodyCol.enabled = false;
+            transform.position = ParkPos;
+        }
+
+        private Vector3 ParkPos => station == null ? transform.position : station.Command != null ? station.Command.transform.position : station.transform.position;
+
+        // ── v055 탑승 ↔ 선외 활동 · 사수 ──
+        public void RequestEva()
+        {
+            if (cam == null || !cam.Boarded || cam.Switching || station == null || station.Dead) return;
+            if (cam.EvaLocked)
+            {
+                Alerts.Push($"슈트 정비 중 · {cam.EvaLockUntil - Time.time:0}초 뒤 선외 활동 가능", new Color(1f, 0.7f, 0.35f), 1.6f);
+                Sfx.Play("ui.deny");
+                return;
+            }
+            cam.RequestMode(cam.LastEva);
+        }
+
+        public void RequestBoard()
+        {
+            if (cam == null || !cam.Eva || cam.Switching || Reeling) return;
+            if (AirlockDist <= BoardRange) cam.RequestMode(OrbitCamera.View.Board);
+            else StartReel(false);
+        }
+
+        // v057 유인 포탑은 선외 활동 중 가까이 가서 F로 탐 (사령부에서 바로 넘어가는 길은 없앰)
+        public bool TryGunner(MannedTurret t)
+        {
+            if (cam == null || !cam.Eva || cam.Switching || Reeling) return false;
+            string why = t == null ? "유인 포탑이 없음 · 사령부 윗면에 지을 수 있음" : !t.Live ? "유인 포탑 작동 불가 (손상·동력)" : null;
+            if (why != null) { Alerts.Push(why, new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
+            return cam.RequestMode(OrbitCamera.View.Gun);
+        }
+
+        public void ExitTurret()
+        {
+            if (cam == null || !cam.Gunner || cam.Switching) return;
+            cam.RequestMode(cam.LastEva);
+        }
+
+        private void StartReel(bool forced)
+        {
+            Reeling = true;
+            forcedReel |= forced;
+            reelStart = Time.time;
+            charging = false;
+            Sfx.Play("ui.select");
+            if (forced) Comms.Say("경고: 슈트 한계. 생명선을 강제 회수합니다.", CommsKind.Alert, 4f);   // v057 OR-10N 교신
+            else Alerts.Push("생명선 회수 · 에어록으로", new Color(0.45f, 0.9f, 1f), 2f);
+        }
+
+        // 생명선 회수: 에어록 쪽으로 끌려감 (정거장 겉면은 미끄러짐). 25m의 60% 안이거나 4초가 지나면 탑승
+        private void Reel(float dt)
+        {
+            Vector3 a = station.TetherAnchor.position;
+            Vector3 to = a - rb.position;
+            float d = to.magnitude;
+            if (d <= BoardRange * 0.6f || Time.time - reelStart > 4f)
+            {
+                tanVel = Vector3.zero;
+                cam.RequestMode(OrbitCamera.View.Board);   // 바뀌는 중이면 다음 프레임에 다시 (OnViewChanged가 Reeling을 끔)
+                return;
+            }
+            tanVel = Vector3.MoveTowards(tanVel, to / d * ReelSpeed, ReelSpeed * 6f * dt);
+            Vector3 next = rb.position + Slide(rb.position, tanVel * dt);
+            Vector3 fwd = Vector3.ProjectOnPlane(-to, Vector3.up);
+            Quaternion rot = fwd.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(fwd.normalized, Vector3.up) : rb.rotation;
+            rb.MovePosition(Depenetrate(next, rot));
+            rb.MoveRotation(rot);
+        }
+
+        // OrbitCamera가 시점을 바꿀 때 (가림막 가운데)
+        public void OnViewChanged(OrbitCamera.View old, OrbitCamera.View v)
+        {
+            bool outNow = v == OrbitCamera.View.Fp || v == OrbitCamera.View.Tp;
+            bool outBefore = old == OrbitCamera.View.Fp || old == OrbitCamera.View.Tp;
+            if (bodyCol == null) bodyCol = GetComponent<Collider>();
+            if (outNow && !outBefore)
+            {
+                // 에어록에서 나감: 에어록 앞 2.5m, 바깥을 봄 · v057 포탑에서 내림: 캐노피 옆, 보던 쪽
+                bool fromGun = old == OrbitCamera.View.Gun && MannedTurret.Active != null;
+                Vector3 o = fromGun ? cam.transform.forward : EvaStartDir;
+                Quaternion rot = Quaternion.LookRotation(o, Vector3.up);
+                Vector3 p = fromGun ? MannedTurret.Active.ExitPoint : station.TetherAnchor.position + o * 2.5f;
+                if (bodyCol != null) bodyCol.enabled = true;
+                p = Depenetrate(p, rot);
+                rb.position = p;
+                rb.rotation = rot;
+                transform.SetPositionAndRotation(p, rot);
+                tanVel = Vector3.zero;
+                rp = null;   // 생명선 다시 펼침
+                Reeling = false;
+            }
+            else if (!outNow && outBefore)
+            {
+                if (v == OrbitCamera.View.Board) ResetFrame();   // 탑승 카메라는 플레이어가 있던 쪽에서 시작
+                Reeling = false;
+                if (forcedReel) { forcedReel = false; cam.LockEva(Mathf.Max(1f, recallLock - Upgrades.RecallLockCut)); }
+                charging = false;
+                tanVel = Vector3.zero;
+                if (bodyCol != null) bodyCol.enabled = false;
+                rb.position = ParkPos;
+                transform.position = ParkPos;
+            }
         }
 
         // 지금 자리 기준으로 전술 뷰 방향을 다시 잡음 (화면 위 = 세상 위에 가깝게)
@@ -132,10 +281,13 @@ namespace ProjectN
         void Awake()
         {
             rb = GetComponent<Rigidbody>();
-            rope = NewLine("Lifeline", 0.1f, GB.Unlit(new Color(1f, 0.62f, 0.2f)));
+            // v047 단색 선 → 꼬인 케이블 무늬(생명줄) · 앞으로 흐르는 빔(수리)
+            rope = NewLine("Lifeline", 0.1f, null);
+            BeamTex.Apply(rope, BeamTex.Style.Rope, new Color(1f, 0.62f, 0.2f), 0.35f);
             rope.positionCount = RopePoints;
             rope.enabled = true;
-            beam = NewLine("RepairBeam", 0.1f, GB.Unlit(new Color(0.4f, 1f, 0.55f)));
+            beam = NewLine("RepairBeam", 0.1f, null);
+            BeamTex.Apply(beam, BeamTex.Style.Beam, new Color(0.4f, 1f, 0.55f), 1.2f, 3f);
         }
 
         private static LineRenderer NewLine(string name, float width, Material m)
@@ -160,30 +312,56 @@ namespace ProjectN
             FpAimValid = false;
             AimDebris = null;
             AimSection = null;
+            AimTurret = null;
+            AimHub = null;
             AimDist = 999f;
             if (station.Dead || GrayboxHUD.Paused) return;
-            if (Time.time - LastSuitHitTime > 4f) SuitHp = Mathf.Min(SuitMax, SuitHp + suitRegen * Time.deltaTime);
-            UpdateWeapon(cam.FirstPerson);
-            if (cam.FirstPerson)
+            if (Time.time - LastSuitHitTime > 4f) SuitHp = Mathf.Min(SuitMax, SuitHp + suitRegen * Upgrades.SuitRegenMul * Time.deltaTime);
+            UpdateWeapon(cam.Eva && !Reeling && !cam.Switching);
+            if (cam.Eva)
             {
                 Transform ct = cam.transform;
-                if (Physics.Raycast(ct.position, ct.forward, out RaycastHit ah, 200f, GB.ShootMask, QueryTriggerInteraction.Ignore))
+                Vector3 ao = cam.AimOrigin;
+                if (Physics.Raycast(ao, ct.forward, out RaycastHit ah, 200f, GB.ShootMask, QueryTriggerInteraction.Ignore))
                 {
                     FpAim = ah.point;
                     AimDist = ah.distance;
                     AimDebris = ah.collider.GetComponentInParent<Debris>();
                     if (AimDebris == null) AimSection = SectionOf(ah.collider);
+                    MannedTurret mt = AimSection != null ? AimSection.GetComponent<MannedTurret>() : null;   // v057 F 탑승
+                    if (mt != null && mt.Live && ah.distance <= TurretBoardRange) AimTurret = mt;
+                    else if (AimSection != null && AimSection.IsHub && AimSection.State != SectionState.Lost && ah.distance <= HubBoardRange) AimHub = AimSection;
                 }
-                else FpAim = ct.position + ct.forward * 100f;
+                else FpAim = ao + ct.forward * 100f;
                 FpAimValid = true;
+                // v058 F = 탑승·상호작용: 겨눈 유인 포탑 → 사수석 · 겨눈 사령부 → 탑승 (아무것도 안 겨누면 안내만) · B = 생명선 회수
+                if (!Reeling && !cam.Switching && GB.Pressed(Key.F))
+                {
+                    if (AimTurret != null) TryGunner(AimTurret);
+                    else if (AimHub != null) cam.RequestMode(OrbitCamera.View.Board);
+                    else { Alerts.Push("F 탑승: 사령부나 유인 포탑을 가까이에서 겨눔 · B = 생명선 회수", new Color(0.45f, 0.9f, 1f), 1.8f); Sfx.Play("ui.deny"); }
+                }
+                else if (!Reeling && !cam.Switching && GB.Pressed(Key.B)) RequestBoard();
+            }
+            else if (cam.Gunner)
+            {
+                if (!cam.Switching && (GB.Pressed(Key.F) || GB.Pressed(Key.B))) ExitTurret();   // v057 내리면 포탑 옆에서 선외 활동
             }
             else
             {
+                if (!cam.Switching && GB.Pressed(Key.B)) RequestEva();    // v055 선외 활동
                 if (GB.LMBDown)
                 {
                     pressOnUi = GrayboxHUD.PointerOverUi;   // 선택 창 위에서 누른 건 창 버튼 몫
                     dragView = false;
-                    if (!pressOnUi && !Select()) { dragView = true; dragPx = 0f; }   // v027 허공을 누름 → 끌면 시점 회전, 그냥 떼면 선택 해제
+                    if (!pressOnUi && GrayboxHUD.HoverThreat != null)
+                    {
+                        // v057 적·데브리 네모를 누름 → 그 정보·초상화
+                        Selected = null;
+                        SelectedTarget = GrayboxHUD.HoverThreat;
+                        Sfx.Play("ui.select");
+                    }
+                    else if (!pressOnUi && !Select()) { dragView = true; dragPx = 0f; }   // v027 허공을 누름 → 끌면 시점 회전, 그냥 떼면 선택 해제
                 }
                 if (GB.LMB && !pressOnUi)
                 {
@@ -195,14 +373,14 @@ namespace ProjectN
                         if (dragPx > 4f)
                         {
                             // 세상을 잡아 끄는 느낌: 마우스를 오른쪽으로 끌면 정거장이 오른쪽으로 돎 (= 내가 왼쪽으로 돎)
-                            float k = DragDegPerPx * Mathf.Deg2Rad * radius;
+                            float k = DragDegPerPx * Mathf.Deg2Rad;   // v055 단위 구 (탑승 카메라 방향)
                             dragMove += (frame * Vector3.right) * (-d.x * k) + (frame * Vector3.up) * (-d.y * k);
                         }
                     }
                 }
                 else if (dragView)
                 {
-                    if (dragPx <= 4f) Selected = null;
+                    if (dragPx <= 4f) { Selected = null; SelectedTarget = null; }
                     dragView = false;
                 }
             }
@@ -216,25 +394,28 @@ namespace ProjectN
 
             float ix = (GB.Held(Key.D) ? 1f : 0f) - (GB.Held(Key.A) ? 1f : 0f);
             float iz = (GB.Held(Key.W) ? 1f : 0f) - (GB.Held(Key.S) ? 1f : 0f);
-            if (cam.FirstPerson) { FreeMove(dt, c, ix, iz); wasFirstPerson = true; dragMove = Vector3.zero; return; }
-            if (wasFirstPerson) { wasFirstPerson = false; ResetFrame(); }
-
-            Vector3 n = (rb.position - c).normalized;
+            if (cam.Eva)
+            {
+                if (Reeling) Reel(dt);
+                else if (!GrayboxHUD.Paused) FreeMove(dt, c, ix, iz);
+                dragMove = Vector3.zero;
+                return;
+            }
+            // v055 탑승·사수: 몸은 사령부 안 (보이지 않음, 충돌 끔) · 탑승 카메라 방향만 정거장 둘레를 돎
+            tanVel = Vector3.zero;
+            rb.MovePosition(ParkPos);
+            if (!cam.Boarded || GrayboxHUD.Paused) { dragMove = Vector3.zero; boardVel = Vector3.zero; return; }
+            Vector3 n = -(frame * Vector3.forward);
             Vector3 f = frame * Vector3.up, r = frame * Vector3.right;
             Vector3 want = f.normalized * iz + r.normalized * ix;
             if (want.sqrMagnitude > 1f) want.Normalize();
-            float linSpeed = OrbitSpeedNow * Mathf.Deg2Rad * OrbitR;
-            tanVel = Vector3.MoveTowards(tanVel, want * linSpeed, linSpeed * 12f * dt);
-            tanVel = Vector3.ProjectOnPlane(tanVel, n);
-
-            Vector3 n2 = (rb.position + tanVel * dt + dragMove - c).normalized;   // v027 허공 끌기 회전도 같이
+            float ang = OrbitSpeedNow * Mathf.Deg2Rad;   // 단위 구 위 속도 (rad/s)
+            boardVel = Vector3.MoveTowards(boardVel, want * ang, ang * 12f * dt);
+            Vector3 n2 = (n + boardVel * dt + dragMove).normalized;   // v027 허공 끌기 회전도 같이
             dragMove = Vector3.zero;
             Vector3 up = Vector3.ProjectOnPlane(frame * Vector3.up, n2);   // 화면 위 방향을 이어 받음 (극점을 지나도 뒤집히지 않게)
             if (up.sqrMagnitude < 1e-4f) up = Vector3.ProjectOnPlane(frame * Vector3.forward, n2);
             frame = Quaternion.LookRotation(-n2, up.normalized);
-            radius = Mathf.MoveTowards(radius, OrbitR, 40f * dt);   // 1인칭에서 돌아오면 구면으로 부드럽게
-            rb.MovePosition(c + n2 * radius);
-            rb.MoveRotation(frame);   // 전술 뷰: 정거장을 보고 등(OR-10N)이 카메라 쪽
         }
 
         // 1인칭 자유 이동: 보는 방향 기준 수평 WASD + Space/Ctrl 위·아래, 관성 없음
@@ -247,7 +428,8 @@ namespace ProjectN
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
             Vector3 want = fwd * iz + right * ix + Vector3.up * iy;
             if (want.sqrMagnitude > 1f) want.Normalize();
-            tanVel = Vector3.MoveTowards(tanVel, want * fpSpeed, fpSpeed * 12f * dt);
+            float spd = FpSpeedNow;   // v057 슈트 강화: 추진기
+            tanVel = Vector3.MoveTowards(tanVel, want * spd, spd * 12f * dt);
 
             Vector3 next = rb.position + Slide(rb.position, tanVel * dt);
             Vector3 off = next - c;
@@ -307,9 +489,24 @@ namespace ProjectN
         void LateUpdate()
         {
             if (station == null) return;
-            DrawLifeline();
+            if (cam.Eva) { rope.enabled = true; DrawLifeline(); }   // v055 생명선은 선외 활동 중에만
+            else { rope.enabled = false; rp = null; }
             beam.enabled = Repairing;
-            if (!cam.FirstPerson && Selected != null) SelectOutline.Draw(Selected, cam.Cam);   // v027 고른 모듈 연두 테두리
+            if (cam.Boarded && Selected != null)
+            {
+                SelectOutline.WidthPx = cam.FarZoom ? 1.4f : 2.1f;   // v057 더 굵게 (멀리 600 단계에선 조금 얇게)
+                SelectOutline.Draw(Selected, cam.Cam);   // v027 고른 모듈 연두 테두리
+            }
+            else if (cam.Eva && AimTurret != null && AimTurret.Section != null && AimTurret.Section.Slot != null)
+            {
+                SelectOutline.WidthPx = 2.1f;
+                SelectOutline.Draw(AimTurret.Section.Slot, cam.Cam);   // v057 F로 탈 수 있는 유인 포탑
+            }
+            else if (cam.Eva && AimHub != null && AimHub.Slot != null)
+            {
+                SelectOutline.WidthPx = 2.1f;
+                SelectOutline.Draw(AimHub.Slot, cam.Cam);   // v058 F로 탈 수 있는 사령부
+            }
         }
 
         // 천천히 흔들리며 휜 생명선 (2차 베지어)
@@ -322,34 +519,49 @@ namespace ProjectN
         private const float RopeR = 0.12f;
 
         // v041 전술 뷰: 플레이어가 정거장 둘레를 빠르게(초당 30m 넘게) 돌아 줄이 채찍처럼 휘둘려 금방 엉킴 →
-        //  줄이 갈 '모양'(에어록에서 바깥으로 나와 정거장 둘레를 따라 플레이어까지 도는 호)을 만들어 마디를 그쪽으로 천천히 당기고 더 빨리 멈추게.
+        //  줄이 갈 '모양'(v047: 에어록에서 조금 나와 플레이어까지 곧게, 정거장에 걸리는 곳만 바깥으로 돌아감)을 만들어 마디를 그쪽으로 천천히 당기고 더 빨리 멈추게.
         //  모양 위로 느린 출렁임을 얹어 살아 있게. 1인칭은 예전 그대로 (시점을 바꾸면 0.5초에 걸쳐 섞임)
         private float BuildGuide(Vector3 a, Vector3 b, int n)
         {
+            // v047 갈 모양 = 에어록에서 바깥으로 조금 나온 뒤 플레이어까지 곧게 → 정거장 모듈과 겹치는 마디만 바깥으로 밀어내고 다듬음
+            //  (v041~046: 정거장 중심 둘레 호(반지름 = 가장 먼 모듈 끝 + 2m)를 따라 돌아, 정거장이 길쭉하면 줄이 늘 C자로 크게 휘었음)
             if (guide == null || guide.Length != n) guide = new Vector3[n];
             Vector3 c = station.transform.position;
-            Vector3 da = a - c, db = b - c;
-            float ra = Mathf.Max(0.5f, da.magnitude), rb = Mathf.Max(0.5f, db.magnitude);
-            da /= ra; db /= rb;
-            float clear = station.Extent + 2f;   // 모듈 끝보다 2m 바깥으로 돎
-            Vector3 chord = b - a;
-            Vector3 side = Vector3.Cross(chord, (a + b) * 0.5f - c);
+            Vector3 outA = Vector3.ProjectOnPlane(a - c, station.transform.up);
+            outA = outA.sqrMagnitude > 1e-4f ? outA.normalized : (a - c).normalized;
+            Vector3 a1 = a + outA * 2.5f;
+            Vector3 chord = b - a1;
+            Vector3 side = Vector3.Cross(chord, (a1 + b) * 0.5f - c);
             side = side.sqrMagnitude > 1e-4f ? side.normalized : Vector3.up;
-            float tt = Time.time, len = 0f;
+            float tt = Time.time;
             for (int i = 0; i < n; i++)
             {
                 float t = i / (n - 1f);
-                Vector3 dir = Vector3.Slerp(da, db, t);
-                float r = Mathf.Lerp(ra, rb, t);
-                r += Mathf.Max(0f, clear - r) * Mathf.SmoothStep(0f, 1f, t / 0.3f);
-                float hump = Mathf.Sin(t * Mathf.PI);
-                Vector3 g = c + dir * r
-                    + side * (hump * 0.8f * Mathf.Sin(tt * 0.6f + t * 2.2f))
-                    + dir * (hump * 0.5f * Mathf.Sin(tt * 0.43f + t * 1.7f));
-                if (i == 0) g = a;
-                else if (i == n - 1) g = b;
-                guide[i] = g;
-                if (i > 0) len += Vector3.Distance(guide[i - 1], g);
+                guide[i] = i == 0 ? a : Vector3.Lerp(a1, b, (t - 1f / (n - 1f)) / (1f - 1f / (n - 1f)));
+            }
+            // 겹치는 마디 밀어내기 (정거장 중심 반대쪽으로 1.5m씩) → 이웃과 섞어 다듬기 → 다시 밀어내기
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 2; i < n - 1; i++)
+                {
+                    Vector3 g = guide[i];
+                    Vector3 o = g - c;
+                    o = o.sqrMagnitude > 1e-4f ? o.normalized : Vector3.up;
+                    for (int k = 0; k < 14 && Physics.CheckSphere(g, 1.2f, GB.StationMask, QueryTriggerInteraction.Ignore); k++) g += o * 1.5f;
+                    guide[i] = g;
+                }
+                if (pass == 1) break;
+                for (int it = 0; it < 3; it++)
+                    for (int i = 2; i < n - 1; i++) guide[i] = (guide[i - 1] + guide[i] * 2f + guide[i + 1]) * 0.25f;
+            }
+            // 느린 출렁임 (가운데가 가장 큼) · 길이
+            float len = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (n - 1f);
+                float hump = i == 0 || i == n - 1 ? 0f : Mathf.Sin(t * Mathf.PI);
+                guide[i] += side * (hump * 0.6f * Mathf.Sin(tt * 0.6f + t * 2.2f));
+                if (i > 0) len += Vector3.Distance(guide[i - 1], guide[i]);
             }
             return len;
         }
@@ -361,7 +573,7 @@ namespace ProjectN
             float dist = Vector3.Distance(a, b);
             float want = Mathf.Max(3f, dist * 1.15f + 1.5f);
             float rawDt = Mathf.Min(Time.deltaTime, 1f / 30f);
-            guideW = Mathf.MoveTowards(guideW, cam.FirstPerson ? 0f : 1f, rawDt * 2f);
+            guideW = Mathf.MoveTowards(guideW, 0f, rawDt * 2f);   // v055 전술 뷰 공전이 없어져 늘 자유 줄
             if (guideW > 0f)
             {
                 float gl = BuildGuide(a, b, n);
@@ -377,7 +589,7 @@ namespace ProjectN
             float dt = rawDt;
             if (dt > 0f)
             {
-                ropeLen = want > ropeLen ? want : Mathf.MoveTowards(ropeLen, want, 4f * dt);
+                ropeLen = want > ropeLen ? want : Mathf.MoveTowards(ropeLen, want, Mathf.Lerp(4f, 30f, guideW) * dt);   // v047 전술 뷰는 빨리 감음 (남는 줄이 C자로 부풀지 않게)
                 float seg = ropeLen / (n - 1);
                 float keep = Mathf.Lerp(0.985f, 0.86f, guideW);   // 조금씩 멈춤 (전술 뷰는 더 빨리)
                 float pull = guideW * (1f - Mathf.Exp(-4f * dt));
@@ -410,8 +622,18 @@ namespace ProjectN
                     if ((it & 3) == 3) for (int i = 1; i < n - 1; i++) RopeCollide(i);
                 }
             }
-            for (int i = 0; i < n; i++) rope.SetPosition(i, rp[i]);
+            // v052 1인칭: 카메라 3m 안 마디는 그리지 않음 (몸 뒤에서 나간 줄이 무장 칸·탄수를 덮던 문제, Q05) — 물리는 그대로
+            int shown = n;
+            if (cam.FirstPerson)
+            {
+                Vector3 eye = cam.transform.position;
+                while (shown > 1 && (rp[shown - 1] - eye).sqrMagnitude < NearHide * NearHide) shown--;
+            }
+            if (rope.positionCount != shown) rope.positionCount = shown;
+            for (int i = 0; i < shown; i++) rope.SetPosition(i, rp[i]);
         }
+
+        private const float NearHide = 3f;
 
         private void RopeCollide(int i)
         {
@@ -457,27 +679,26 @@ namespace ProjectN
             StationSection sec = hit.collider.GetComponentInParent<StationSection>();
             if (sec == null || sec.State == SectionState.Lost || !sec.Damaged) return;   // 멀쩡한 모듈은 선택만
             RepairTarget = sec;
-            float rr = Mathf.Max(repairRange, OrbitR * 1.23f);
-            if ((hit.point - rb.position).sqrMagnitude > rr * rr) { RepairTooFar = true; return; }
-            if (!sec.Repair(repairRate * Time.deltaTime)) return;
+            if (!sec.Repair(repairRate * Time.deltaTime)) return;   // v055 사령부에서 원격 수리 (거리 제한 없음)
             Repairing = true;
             RepairPoint = hit.point;
-            beam.SetPosition(0, cam.GunTip);
+            Vector3 up = station.transform.up;
+            beam.SetPosition(0, station.Command != null ? station.Command.Center + up * 4.5f : station.TetherAnchor.position);
             beam.SetPosition(1, hit.point);
         }
 
         // ── 슈트 피격 (침투병 소총탄 PR01, 미사일 PR02 폭발) ──
         public void TakeHit(float dmg, Vector3 from)
         {
-            if (station == null || station.Dead || GrayboxHUD.Paused) return;
-            SuitHp -= dmg;
+            if (station == null || station.Dead || GrayboxHUD.Paused || !Eva || Reeling) return;   // v055 사령부 안·회수 중엔 안 맞음
+            SuitHp -= dmg * ArmorMul;
             LastSuitHitTime = Time.time;
             LastSuitHitFrom = from;
             if (SuitHp > 0f) return;
-            // 생명선 회수: 전술 뷰로 끌려가고 잠깐 1인칭 불가, 슈트는 다시 가득
+            // 생명선 강제 회수: 에어록으로 끌려가 탑승, 잠깐 선외 활동 불가, 슈트는 다시 가득
             SuitHp = SuitMax;
             Recalls++;
-            if (cam != null) cam.ForceTactical(recallLock);
+            StartReel(true);
         }
 
         // ── 무장: 교체·재장전·발사 (게이지는 늘 회복) ──
@@ -489,7 +710,8 @@ namespace ProjectN
             if (overheat && gauge >= cutter.Gauge) overheat = false;
             WeaponDef w = Weapon;
             bloom = w.SpreadRecover > 0f ? Mathf.Max(w.SpreadBase, bloom - w.SpreadRecover * Time.deltaTime) : w.SpreadBase;
-            if (reloading && now >= reloadEnd) { reloading = false; ammo[weaponIndex] = w.Mag; }
+            if (reloading && reloadPhase == 0 && Reload01 >= 0.6f) { reloadPhase = 1; Sfx.Reload(w, 1); }   // v052 재장전 소리 (빼기 → 넣기 → 노리쇠)
+            if (reloading && now >= reloadEnd) { reloading = false; ammo[weaponIndex] = w.Mag; Sfx.Reload(w, 2); }
             if (!fp) { charging = false; return; }
 
             for (int i = 0; i < WeaponDefs.All.Length && i < 9; i++)
@@ -503,6 +725,7 @@ namespace ProjectN
                 if (ammo[weaponIndex] < w.AltCost) { StartReload(); return; }
                 nextFire = now + 1f / w.AltRate;
                 FireAirburst(w);
+                Sfx.Fire(w, true);   // v052
                 cam.Recoil(w);
                 cam.Recoil(w);   // 묵직하게 (반동 두 번 몫)
                 cam.FireFx(w);
@@ -520,6 +743,7 @@ namespace ProjectN
                     if (now - chargeStart < w.Charge) break;
                     charging = false;
                     FireRail(w);
+                    Sfx.Fire(w);   // v052
                     cam.Recoil(w);
                     cam.FireFx(w);
                     Consume(w);
@@ -531,6 +755,7 @@ namespace ProjectN
                     nextFire = now + w.Interval;
                     float cost = w.Gauge / (w.GaugeTime * w.Rate);
                     FireCutter(w);
+                    Sfx.Fire(w);   // v052
                     if (LastRepairShotTime >= now) cost *= 1f - w.RepairGaugeSave;   // v042 아군 수리 땐 게이지를 덜 씀 (10초 연속)
                     gauge -= cost;
                     gaugeIdleAt = now + 0.6f;
@@ -544,6 +769,7 @@ namespace ProjectN
                     nextFire = now + w.Interval;
                     if (w.Kind == WeaponKind.Pellets) FirePellets(w);
                     else FireHitscan(w);
+                    Sfx.Fire(w);   // v052
                     cam.Recoil(w);
                     cam.FireFx(w);
                     Consume(w);
@@ -558,6 +784,7 @@ namespace ProjectN
             SwitchDelay = Mathf.Min(Weapon.SwitchTime, WeaponDefs.All[i].SwitchTime);
             weaponIndex = i;
             reloading = false;
+            Sfx.Play("fp.draw");   // v052
             charging = false;
             bloom = WeaponDefs.All[i].SpreadBase;
             burst = 0;
@@ -571,7 +798,10 @@ namespace ProjectN
             if (w.Mag <= 0 || reloading || ammo[weaponIndex] >= w.Mag) return;
             reloading = true;
             charging = false;
-            reloadEnd = Time.time + w.Reload;
+            reloadDur = w.Reload * ReloadMul;   // v057 슈트 강화: 장비 숙련
+            reloadEnd = Time.time + reloadDur;
+            reloadPhase = 0;
+            Sfx.Reload(w, 0);   // v052
         }
 
         private void Consume(WeaponDef w)
@@ -632,17 +862,17 @@ namespace ProjectN
         private void FireRail(WeaponDef w)
         {
             Transform c = cam.transform;
-            Vector3 from = c.position, dir = c.forward, end = from + dir * w.Range;
-            RaycastHit[] hits = Physics.RaycastAll(from, dir, w.Range, GB.ShootMask, QueryTriggerInteraction.Ignore);
+            Vector3 from = cam.AimOrigin, dir = c.forward, end = from + dir * w.MaxRange;   // v057 사거리 넘어도 (피해 감소)
+            RaycastHit[] hits = Physics.RaycastAll(from, dir, w.MaxRange, GB.ShootMask, QueryTriggerInteraction.Ignore);
             System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             float dmg = w.Damage;
             var done = new System.Collections.Generic.HashSet<Debris>();
             foreach (RaycastHit h in hits)
             {
                 Debris d = h.collider.GetComponentInParent<Debris>();
-                if (d == null) { Apply(w, h, dmg, dir, 0f); end = h.point; break; }
+                if (d == null) { Apply(w, h, dmg * w.RangeMul(h.distance), dir, 0f); end = h.point; break; }
                 if (!done.Add(d)) continue;
-                Apply(w, h, dmg, dir, 0f);
+                Apply(w, h, dmg * w.RangeMul(h.distance), dir, 0f);
                 dmg *= 1f - w.PierceFalloff;
             }
             // v041 더 굵고 오래 남는 빔 + 맞은 곳 충격파
@@ -670,10 +900,10 @@ namespace ProjectN
         private void FireAirburst(WeaponDef w)
         {
             Transform c = cam.transform;
-            Vector3 from = c.position, dir = c.forward;
-            float burstT = w.Range;
+            Vector3 from = cam.AimOrigin, dir = c.forward;
+            float burstT = w.MaxRange;   // v057
             Debris direct = null;
-            if (Physics.Raycast(from, dir, out RaycastHit hit, w.Range, GB.ShootMask, QueryTriggerInteraction.Ignore))
+            if (Physics.Raycast(from, dir, out RaycastHit hit, w.MaxRange, GB.ShootMask, QueryTriggerInteraction.Ignore))
             {
                 direct = hit.collider.GetComponentInParent<Debris>();
                 burstT = direct != null ? hit.distance : Mathf.Max(0.5f, hit.distance - 1f);
@@ -712,9 +942,9 @@ namespace ProjectN
         // 레이 하나. 맞은 곳 반환
         private Vector3 Shot(WeaponDef w, Vector3 dir, float dmg, float knock)
         {
-            Vector3 from = cam.transform.position;
-            if (!Physics.Raycast(from, dir, out RaycastHit hit, w.Range, GB.ShootMask, QueryTriggerInteraction.Ignore)) return from + dir * w.Range;
-            Apply(w, hit, dmg * w.Falloff(hit.distance), dir, knock);   // v042 회전 산탄총 14~28m 감쇄
+            Vector3 from = cam.AimOrigin;   // v055 3인칭은 플레이어 깊이에서
+            if (!Physics.Raycast(from, dir, out RaycastHit hit, w.MaxRange, GB.ShootMask, QueryTriggerInteraction.Ignore)) return from + dir * w.MaxRange;
+            Apply(w, hit, dmg * w.Falloff(hit.distance) * w.RangeMul(hit.distance), dir, knock);   // v042 회전 산탄총 14~28m 감쇄 · v057 사거리 넘으면 감쇄
             return hit.point;
         }
 
@@ -725,10 +955,14 @@ namespace ProjectN
             if (d != null)
             {
                 LastHitTime = Time.time;
-                if (hit.collider.GetComponent<Weakpoint>() != null) LastWeakHitTime = Time.time;
+                bool weakHit = hit.collider.GetComponent<Weakpoint>() != null;
+                if (weakHit) LastWeakHitTime = Time.time;
+                Sfx.Play(weakHit ? "hit.weak" : d.Kind == TargetKind.Enemy ? "hit.armor" : "hit.rock");   // v052 명중 확인
                 WeaponFx.HitSpark(hit.point, dir, 0.6f);   // v027 Project_D 몹 피격 도트 (1인칭은 가까워 작게)
                 Debris.FpHitting = true;   // v042 표식 보너스 1인칭 몫(+20%)
-                bool killed = d.HitFp(dmg, hit.collider, cam.transform.position, w);
+                if (weakHit) dmg *= Upgrades.WeakBonus;                       // v057 OR-10N 표적 분석 2단계
+                if (d == GrayboxHUD.Locked) dmg *= Upgrades.LockDamageMul;   // v057 OR-10N 락온 보조 2단계
+                bool killed = d.HitFp(dmg, hit.collider, cam.AimOrigin, w);
                 Debris.FpHitting = false;
                 if (killed) { Kills++; LastKillTime = Time.time; return; }
                 if (knock > 0f) d.Knock(dir * knock);

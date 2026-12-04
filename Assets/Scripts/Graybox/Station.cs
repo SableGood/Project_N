@@ -14,7 +14,20 @@ namespace ProjectN
         public readonly List<ModuleSlot> Slots = new List<ModuleSlot>();
         public readonly List<StationSection> Sections = new List<StationSection>();   // 붙어 있는 모듈 (코어 포함)
         public StationSection Core { get; private set; }
+        public StationSection Command { get; private set; }   // v054 사령부 (맨 위, 정거장 원점)
+        public bool Has(ModuleType t) { foreach (StationSection s in Sections) if (s != null && s.Type == t && s.State != SectionState.Lost) return true; return false; }
         public Transform TetherAnchor { get; private set; }
+        // v055 사령부 레벨 = 해금 (OR-10N·우주복). 사령부가 잔해면 그대로 (부서져도 떨어져 나가지 않음)
+        public int CommandLevel => Command != null ? Command.Level : 1;
+        // v057 사령부 레벨 = 슈트·OR-10N 강화 단계 해금 (Upgrades.NeedCmd)
+        public static string CommandPerk(int lv) => global::ProjectN.Upgrades.UnlockText(lv);
+
+        public bool SpendHe3(float cost)
+        {
+            if (Dead || He3 < cost) return false;
+            He3 -= cost;
+            return true;
+        }
 
         public float He3 { get; private set; } = ModuleDefs.StartHe3;
         public float He3Rate { get; private set; }
@@ -47,6 +60,11 @@ namespace ProjectN
         private readonly List<StationSection> order = new List<StationSection>();
 
         public void AddModuleKill() { ModuleKills++; }
+        // v052 결과 창 집계
+        public int EnemyKills { get; private set; }
+        public int Builds { get; private set; }
+        public int Upgrades { get; private set; }
+        public void AddEnemyKill() { EnemyKills++; }
         public void AddHe3(float amount) { He3 += amount; }   // 시험용 (F2)
         public void Register(StationSection m) { if (!Sections.Contains(m)) Sections.Add(m); }
         public void Unregister(StationSection m)
@@ -79,7 +97,9 @@ namespace ProjectN
             // 교란 드론: 붙은 기당 수요 +15 → 남는 동력이 줄어 우선순위 낮은 모듈(로봇팔 → 요격 …)부터 꺼짐
             float ext = 14f;
             foreach (ModuleSlot s in Slots)
-                if (s != null && !s.Fixed && s.Module != null) ext = Mathf.Max(ext, s.Center.magnitude + s.Shape.Length * 0.5f + s.Shape.Radius);
+                if (s != null && !s.Fixed && s.Module != null)
+                    ext = Mathf.Max(ext, s.Module.Type == ModuleType.Hangar ? s.InnerEnd.magnitude + ModuleFactory.HangarReach + ModuleFactory.HangarW * 0.3f   // v054 격납고는 자리보다 훨씬 김
+                                                                         : s.Center.magnitude + s.Shape.Length * 0.5f + s.Shape.Radius);
             Extent = ext;
             Latched = 0;
             foreach (Debris d in Debris.All) if (d is EnemyDrone dr && dr.Latched) Latched++;
@@ -91,7 +111,7 @@ namespace ProjectN
             order.Sort((a, b) => a.Def.Priority != b.Def.Priority ? a.Def.Priority.CompareTo(b.Def.Priority) : a.Slot.Order.CompareTo(b.Slot.Order));
             foreach (StationSection m in order)
             {
-                if (m.IsCore) continue;
+                if (m.IsCore || m.IsHub) continue;   // v054 사령부는 동력을 쓰지 않음
                 if (m.State != SectionState.Intact || m.ManualOff) { m.Powered = false; continue; }
                 float need = m.PowerNeed;
                 PowerDemand += need;
@@ -107,6 +127,8 @@ namespace ProjectN
                 if (m.State == SectionState.Lost) continue;
                 // v042 궤도 감소: 테더 대기 항력(Lv별, 잔해여도 관은 대기에 걸림) + 정거장 질량(척추 모듈·곁가지 포드 수, 잔해 포함)
                 if (m.Type == ModuleType.Tether) decay += ModuleDefs.TetherDrag[m.Level - 1];
+                else if (m.Type == ModuleType.Hangar) decay += ModuleDefs.HangarMass;   // v054
+                else if (ModuleDefs.IsManned(m.Type)) decay += ModuleDefs.MannedMass;
                 else if (!m.Def.Fixed && m.Slot != null) decay += m.Slot.Pod ? ModuleDefs.PodMass : ModuleDefs.SpineMass;
                 if (!m.Operational) continue;
                 if (m.Type == ModuleType.Tether) He3Rate += m.Def.Stat[m.Level - 1];
@@ -245,6 +267,8 @@ namespace ProjectN
             StationSection m = ModuleFactory.Create(slot, type);
             m.Invested = cost;
             GrayboxFx.Burst(m.Center, 2f, new Color(0.45f, 0.9f, 1f));
+            Sfx.At("st.build", m.Center);   // v052
+            Builds++;
             Expand(slot);
             return true;
         }
@@ -256,7 +280,8 @@ namespace ProjectN
         //  다른 자리와 겹치거나 MaxReach 밖이면 안 만듦 (예전처럼 먼저 생긴 자리가 차지하지만, 이 규칙에선 겹치는 일이 거의 없음)
         private void Expand(ModuleSlot p)
         {
-            if (p == null || p.Fixed || p.Expanded) return;
+            if (p == null || p.Fixed || p.Expanded || p.Top) return;
+            if (p.Module != null && (p.Module.Type == ModuleType.Hangar || ModuleDefs.IsManned(p.Module.Type))) return;   // v054 격납고·유인 포탑은 더 안 뻗음 (해체 뒤 다른 모듈이면 그때)
             p.Expanded = true;
             if (p.Pod) return;
             var dirs = new List<Vector3> { p.Axis };
@@ -352,6 +377,9 @@ namespace ProjectN
             m.Invested += cost;
             m.SetLevel(m.Level + 1);
             GrayboxFx.Burst(m.Center, 2f, new Color(1f, 0.62f, 0.2f));
+            Sfx.At("st.upgrade", m.Center);   // v052
+            Upgrades++;
+            if (m.IsHub) Comms.Say("사령부 강화 완료. 해금: " + CommandPerk(m.Level), CommsKind.Info, 5f);   // v055 · v057 OR-10N 교신
             return true;
         }
 
@@ -366,6 +394,8 @@ namespace ProjectN
             m.Invested += n.Cost;
             m.SetNode(n);
             GrayboxFx.Burst(m.Center, 2f, new Color(1f, 0.62f, 0.2f));
+            Sfx.At("st.upgrade", m.Center);   // v052
+            Upgrades++;
             return true;
         }
 
@@ -406,6 +436,7 @@ namespace ProjectN
             if (!CanDismantle(m)) return false;   // 가장자리에 지은 모듈이 있으면 그것부터
             He3 += RefundOf(m);
             GrayboxFx.Burst(m.Center, 3f, new Color(0.7f, 0.7f, 0.75f));
+            Sfx.At("st.dismantle", m.Center);   // v052
             Unregister(m);
             m.Remove();
             return true;
@@ -418,22 +449,26 @@ namespace ProjectN
             Material ghost = GB.Lit(new Color(0.30f, 0.36f, 0.45f));
             st.ghostMat = ghost;
 
-            // 코어 (가운데) + 에어록 옆 생명선 고리
-            ModuleSlot coreSlot = st.AddSlot("Core", ModuleSlot.CoreGeom(), true, ModuleType.Core, ghost);
-            st.Core = ModuleFactory.Create(coreSlot, ModuleType.Core);
+            // v054 세로 줄: 사령부(원점, 사방 확장·윗면 유인 포탑·남동 에어록 + 생명선 고리) → 융합로 코어 → 궤도 테더 (아래, 해왕성 쪽)
+            ModuleSlot cmdSlot = st.AddSlot("Command", ModuleSlot.CommandGeom(), true, ModuleType.Command, ghost);
+            st.Command = ModuleFactory.Create(cmdSlot, ModuleType.Command);
             st.TetherAnchor = new GameObject("TetherAnchor").transform;
             st.TetherAnchor.SetParent(root.transform, false);
-            st.TetherAnchor.localPosition = new Vector3(3.8f, 0f, -3.8f);
+            st.TetherAnchor.localPosition = new Vector3(1f, 0f, -1f).normalized * (ModuleSlot.CmdApothem + 1.5f) + Vector3.down * 0.6f;   // 에어록 앞
 
-            // 궤도 테더 (아래, 해왕성 쪽)
-            SlotGeom tg = ModuleSlot.TetherGeom();
-            st.Place(st.AddSlot("Tether", tg, true, ModuleType.Tether, ghost), ModuleType.Tether);
+            SlotGeom cg = ModuleSlot.CoreGeom();
+            ModuleSlot coreSlot = st.AddSlot("Core", cg, true, ModuleType.Core, ghost);
+            st.Core = ModuleFactory.Create(coreSlot, ModuleType.Core);
+            st.Place(st.AddSlot("Tether", ModuleSlot.TetherGeom(), true, ModuleType.Tether, ghost), ModuleType.Tether);
 
-            // 테더 대각선(코어에 모듈이 붙는 방향 사이) 궤도 추진기 4개
+            // 코어 대각선 궤도 추진기 4개 (v054 테더 → 코어, 버팀대를 길게)
             string[] names = { "NE", "NW", "SW", "SE" };
             Vector3[] diags = { new Vector3(1f, 0f, 1f), new Vector3(-1f, 0f, 1f), new Vector3(-1f, 0f, -1f), new Vector3(1f, 0f, -1f) };
             for (int i = 0; i < 4; i++)
-                st.Place(st.AddSlot("Thruster" + names[i], ModuleSlot.ThrusterGeom(tg.Center, diags[i].normalized), true, ModuleType.Thruster, ghost), ModuleType.Thruster);
+                st.Place(st.AddSlot("Thruster" + names[i], ModuleSlot.ThrusterGeom(cg.Center, diags[i].normalized), true, ModuleType.Thruster, ghost), ModuleType.Thruster);
+
+            // v054 사령부 윗면: 유인 포탑 자리 (빈 자리, 3종 중 1기)
+            st.AddSlot("Top", ModuleSlot.TopGeom(), false, ModuleType.Core, ghost).Top = true;
 
             // 기능 모듈 자리 4개 (사방): 서쪽은 비워 둠 (건설해 볼 자리)
             // v029 위로 쌓기는 일단 막음 (위·아래 확장의 동기는 새 모듈·정거장 종류와 같이 다시 정함)

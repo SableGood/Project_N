@@ -98,7 +98,7 @@ namespace ProjectN
             lr.positionCount = pts.Length;
             lr.SetPositions(pts);
             lr.startWidth = lr.endWidth = width;
-            lr.sharedMaterial = GB.Unlit(c);
+            BeamTex.Auto(lr, c, width);   // v047 단색 → 도트 무늬 (굵으면 흐르는 빔, 가늘면 가운데 심 + 흐린 가장자리)
             f.maxLife = f.life = duration;
             f.isLine = true;
             f.isPuff = false;

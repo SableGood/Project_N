@@ -43,10 +43,11 @@ namespace ProjectN
         }
 
         // 총구 화염 (v041 연기 없음)
-        public static void Flash(FireStyle style, Transform muzzle, Vector3 dir)
+        public static void Flash(FireStyle style, Transform muzzle, Vector3 dir, float mul = 1f)   // v058 mul = 화염 크기 배율 (유인 개틀링 1.5)
         {
             if (muzzle == null) return;
             Vector3 p = muzzle.position;
+            Sfx.Turret(style, p);   // v052 포탑 사격 소리 (같은 묶음은 최소 간격·동시 수 제한)
             switch (style)
             {
                 case FireStyle.Shotgun:
@@ -65,7 +66,7 @@ namespace ProjectN
                     PixelFx.Play(PixelFx.MuzzleFlash, p, dir, 1.0f / 22f * Scale, muzzle);
                     return;
             }
-            float size = style == FireStyle.Smg || style == FireStyle.Minigun ? 0.55f : style == FireStyle.Precision ? 0.85f : 0.7f;
+            float size = (style == FireStyle.Smg || style == FireStyle.Minigun ? 0.55f : style == FireStyle.Precision ? 0.85f : 0.7f) * mul;
             PixelFx.Play(PixelFx.MuzzleFlash, p, dir, size / 22f * Scale, muzzle);
         }
 
@@ -109,6 +110,7 @@ namespace ProjectN
         public static void Explosion(Vector3 pos, float radius)
         {
             // v027 Project_D 'envy' 폭발 (128칸, 가장 넓을 때 ~105px → 예전 폭발과 같은 크기가 되게 radius/32)
+            Sfx.At("exp.small", pos, Mathf.Clamp(radius / 4f, 0.5f, 1.2f));   // v052
             PixelFx.Play(PixelFx.Blast, pos, Vector3.zero, radius / 32f, null, Random.Range(0.9f, 1.1f));
         }
 
@@ -297,7 +299,8 @@ namespace ProjectN
             var lr = go.AddComponent<LineRenderer>();
             lr.useWorldSpace = true;
             lr.positionCount = 2;
-            lr.sharedMaterial = PixelFx.SpriteMat();
+            lr.sharedMaterial = BeamTex.Mat(BeamTex.Style.Soft);   // v047 가운데 심 + 흐린 가장자리 (단색이면 눈이 아픔)
+            lr.textureMode = LineTextureMode.Stretch;
             lr.numCapVertices = 2;
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lr.receiveShadows = false;
@@ -366,7 +369,9 @@ namespace ProjectN
             lr.positionCount = 2;
             lr.SetPosition(0, a);
             lr.SetPosition(1, b);
-            lr.sharedMaterial = PixelFx.SpriteMat();
+            // v047 심 = 앞으로 흐르는 마디 빔 · 바깥 빛 = 흐린 가장자리
+            lr.sharedMaterial = order == 1 ? BeamTex.Mat(BeamTex.Style.Beam, 2.5f, 3f) : BeamTex.Mat(BeamTex.Style.Soft);
+            lr.textureMode = order == 1 ? LineTextureMode.Tile : LineTextureMode.Stretch;
             lr.sortingOrder = order;
             lr.numCapVertices = 2;
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

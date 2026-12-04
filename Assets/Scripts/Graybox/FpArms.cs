@@ -6,11 +6,17 @@ namespace ProjectN
     // v038 1인칭 팔: 플레이어 우주복과 같은 재질(PlayerModel)로 로우폴리 팔 두 개
     //  - 오른손 = 손잡이, 왼손 = 총열 덮개 밑 (재장전 땐 탄창을 따라감). 손은 우주복처럼 동그란 장갑
     //  - 팔꿈치는 카메라 기준 화면 밖 자리에 두고, 손(총에 붙음)까지 팔뚝을 이어 늘임 → 반동·흔들림에 팔이 같이 따라감
+    //  - v057 3인칭 우주복 모델(Player_2)의 팔 메시(SuitArmR/L: 소매·팔꿈치 띠·장갑)를 그대로 복사해 씀 → 1·3인칭 손이 같은 모양
+    //         팔은 한 덩어리(어깨 관절 축)라 장갑이 손잡이에 오고 팔이 화면 밖 팔꿈치 쪽으로 뻗게 돌림. 모델이 없으면 예전 로우폴리 팔
     public class FpArms
     {
         private readonly GameObject root;
         private readonly Transform[] hand = new Transform[2], arm = new Transform[2], cuff = new Transform[2];
         private static Mesh sleeve, band, glove;
+        private readonly Transform[] model = new Transform[2];   // v057 우주복 팔 복사본 (어깨 관절 축)
+        private bool modelTried, useModel;
+        // 팔 관절 기준 장갑 가운데 (PlayerAnim.HandLocal과 같음) · 왼팔은 거울
+        private static readonly Vector3[] HandAt = { new Vector3(0.31f, -0.53f, 0.09f), new Vector3(-0.31f, -0.53f, 0.09f) };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { sleeve = band = glove = null; }
@@ -33,9 +39,57 @@ namespace ProjectN
 
         public void SetActive(bool on) { if (root.activeSelf != on) root.SetActive(on); }
 
+        // v057 우주복 팔 복사 (처음 쓸 때 한 번, 플레이어 모델이 만들어진 뒤)
+        private void TryModel()
+        {
+            if (modelTried) return;
+            PlayerModel.Rig rig = PlayerModel.Last;
+            if (rig == null) return;
+            modelTried = true;
+            Transform[] src = { rig.ArmR, rig.ArmL };
+            if (src[0] == null || src[1] == null) return;
+            for (int i = 0; i < 2; i++)
+            {
+                var pivot = new GameObject(i == 0 ? "SuitArmR_FP" : "SuitArmL_FP").transform;
+                pivot.SetParent(root.transform, false);
+                Matrix4x4 inv = src[i].worldToLocalMatrix;
+                foreach (MeshRenderer r in src[i].GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    MeshFilter f = r.GetComponent<MeshFilter>();
+                    if (f == null || f.sharedMesh == null) continue;
+                    Matrix4x4 rel = inv * r.localToWorldMatrix;
+                    var go = new GameObject(r.name + "_FP");
+                    go.transform.SetParent(pivot, false);
+                    go.transform.localPosition = rel.GetColumn(3);
+                    go.transform.localRotation = rel.rotation;
+                    go.transform.localScale = rel.lossyScale;
+                    go.AddComponent<MeshFilter>().sharedMesh = f.sharedMesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterials = r.sharedMaterials;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                }
+                model[i] = pivot;
+            }
+            useModel = true;
+            for (int i = 0; i < 2; i++) { arm[i].gameObject.SetActive(false); cuff[i].gameObject.SetActive(false); hand[i].gameObject.SetActive(false); }
+        }
+
         // i = 0 오른팔 · 1 왼팔. 손 가운데 · 팔꿈치 (월드), up = 카메라 위
         public void Pose(int i, Vector3 handPos, Vector3 elbow, Vector3 up)
         {
+            TryModel();
+            if (useModel && model[i] != null)
+            {
+                // 장갑 가운데가 손 자리에, 팔은 팔꿈치(화면 밖) 쪽으로 곧게. 팔의 앞(+Z)이 카메라 위를 보게 (총을 앞으로 든 팔)
+                Vector3 hl = HandAt[i];
+                Vector3 dW = handPos - elbow;
+                if (dW.sqrMagnitude < 1e-6f) return;
+                dW.Normalize();
+                Quaternion qm = Quaternion.LookRotation(dW, up) * Quaternion.Inverse(Quaternion.LookRotation(hl.normalized, Vector3.forward));
+                model[i].SetPositionAndRotation(handPos - qm * hl, qm);
+                return;
+            }
             Vector3 d = elbow - handPos;
             float len = d.magnitude;
             if (len < 1e-3f) return;

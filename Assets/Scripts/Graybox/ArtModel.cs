@@ -10,9 +10,11 @@ namespace ProjectN
     //  - UV는 미터 단위 박스 투영 → 재질의 텍스처 한 장 크기로 나눔
     //  - v043 큰 함선·주인공 기체: Ships/Tex 판재 텍스처 (밉맵 + 3선형 → 멀리선 매끈, 가까이선 판 이음·해치)
     //    panelLight·panelDark 8m 한 장 · panelBand 4m (EN06) · toon 4m 일러스트풍(그늘을 밝힘) · glass 캐노피 유리 (HERO01)
+    //  - v047 atlas: 사용자가 그린 아틀라스 한 장(tex = Ships/Tex/<이름>, 발광 맵 <이름>_emi)을 블렌더 UV 그대로 (나누기·오프셋 없음)
+    //    작은 도트 아틀라스(HERO01)는 점 필터, 1024px 이상(EN06)은 3선형 + 밉
     public static class ArtModel
     {
-        [System.Serializable] public class MatJ { public string name, kind; public float[] col; public float emi; }
+        [System.Serializable] public class MatJ { public string name, kind, tex; public float[] col; public float emi; }   // tex: v047 atlas 텍스처 이름
         [System.Serializable] public class SubJ { public int m; public int[] t; }
         [System.Serializable] public class MeshJ { public string name, role; public float[] pos, v, n, uv; public SubJ[] subs; }   // role: v039 총 부품
 
@@ -46,7 +48,11 @@ namespace ProjectN
         {
             if (panelTex.TryGetValue(file, out Texture2D t) && t != null) return t;
             t = Resources.Load<Texture2D>("Ships/Tex/" + file);
-            if (t != null) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 4; t.mipMapBias = -0.6f; }   // v046 멀리서도 판 무늬가 덜 뭉개지게 (한 단계 고운 밉 쪽으로)
+            bool atlas = file.EndsWith("_atlas") || file.EndsWith("_atlas_emi");
+            if (t != null && atlas && t.width >= 1024) { t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 8; t.mipMapBias = -0.3f; }   // v047 큰 그림 아틀라스(EN06 2048px): 매끈하게 + 밉
+            else if (t != null && atlas) { t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Point; t.anisoLevel = 0; t.mipMapBias = -0.5f; }   // v047 작은 도트 아틀라스(HERO01 512px): 도트 그대로
+            else if (t != null && file.StartsWith("mt_")) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Point; t.anisoLevel = 0; }   // v058 유인 포탑: 정거장 밀도(1px = 5cm) 도트 그대로 (정거장 벽과 같은 점 필터)
+            else if (t != null) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 4; t.mipMapBias = -0.6f; }   // v046 멀리서도 판 무늬가 덜 뭉개지게 (한 단계 고운 밉 쪽으로)
             panelTex[file] = t;
             return t;
         }
@@ -83,10 +89,21 @@ namespace ProjectN
             if (st != null) tile = new Vector2(st.width * Hull.Px, st.height * Hull.Px);
             else if (panel) tile = Vector2.one * psize;
             else if (kind == "metal" || kind == "poly" || kind == "heat") tile = Vector2.one * GunTile;
+            else if (kind == "atlas") tile = Vector2.one * 24f;   // v047 UV는 그대로 씀 · 판재 잔해(ShardFx.Plates)만 이 크기로 아틀라스 한 귀퉁이를 붙임
 
-            string key = kind + "_" + ColorUtility.ToHtmlStringRGB(c) + "_" + (j != null ? j.emi : 0f).ToString("0.0");
+            string key = kind + "_" + ColorUtility.ToHtmlStringRGB(c) + "_" + (j != null ? j.emi : 0f).ToString("0.0") + (kind == "atlas" && j != null ? "_" + j.tex : "");
             if (mats.TryGetValue(key, out Material m) && m != null) return m;
-            if (panel)
+            if (kind == "atlas")
+            {
+                // v047 아틀라스: 색은 흰색(텍스처 그대로) · 발광 맵이 있으면 분사구 등만 빛남
+                m = GB.Lit(Color.white, 0.25f);
+                string tn = j != null && !string.IsNullOrEmpty(j.tex) ? j.tex : "hero_atlas";
+                Texture2D at = PanelTex(tn);
+                if (at != null) m.SetTexture("_BaseMap", at);
+                Texture2D et = PanelTex(tn + "_emi");
+                if (et != null) { Emit(m, Color.white * 2.2f); m.SetTexture("_EmissionMap", et); }
+            }
+            else if (panel)
             {
                 // 판재: 바탕색 × 흰 판재 텍스처. toon(주인공 기체)은 조금 매끈하게 + 바탕색 발광으로 그늘을 밝혀 일러스트처럼 평평하게
                 bool toon = kind == "toon";
@@ -175,6 +192,7 @@ namespace ProjectN
                 MatJ mat = mj != null && sj.m >= 0 && sj.m < mj.Length ? mj[sj.m] : null;
                 ms[s] = Mat(mat, out Vector2 tile, out bool fit);
                 if (sj.t == null || sj.t.Length == 0) continue;
+                if (mat != null && mat.kind == "atlas") continue;   // v047 UV 그대로
                 if (fit)
                 {
                     Vector2 lo = Vector2.positiveInfinity, hi = Vector2.negativeInfinity;

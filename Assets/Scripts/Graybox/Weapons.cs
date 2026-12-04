@@ -39,6 +39,9 @@ namespace ProjectN
         // v042 (v040 개편안 3장): 경장갑(EN01·EN06-A) 배율 · 함선 부위(EN05·06) 배율 · 거리 감쇄(From~To m에서 1 → Min) · 수리할 때 게이지 아낌 · 꺼내기 시간
         public float LightMul = 1f, PartMul = 1f, FalloffFrom, FalloffTo, FalloffMin = 1f, RepairGaugeSave, SwitchTime = 0.25f;
         public float Falloff(float dist) => FalloffTo > FalloffFrom ? Mathf.Lerp(1f, FalloffMin, Mathf.InverseLerp(FalloffFrom, FalloffTo, dist)) : 1f;
+        // v057 사거리(Range)를 넘어도 쏠 수 있음: MaxRange(사거리 ×2.5, 최소 150m)까지, 넘은 만큼 피해가 줄어듦 (끝에서 35%). 절단기는 빔이라 그대로
+        public float MaxRange => Kind == WeaponKind.Cutter ? Range : Mathf.Max(Range * 2.5f, 150f);
+        public float RangeMul(float dist) => Kind == WeaponKind.Cutter || dist <= Range ? 1f : Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(Range, MaxRange, dist));
 
         public float WeakMul(float enemyWeak) => Mathf.Max(1f, enemyWeak * Weak / 2f);
         public float Interval => 1f / Mathf.Max(0.05f, Rate);

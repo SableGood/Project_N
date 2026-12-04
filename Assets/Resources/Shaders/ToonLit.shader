@@ -64,6 +64,9 @@ Shader "ProjectN/ToonLit"
             #pragma shader_feature_local_fragment _ALPHATEST_ON
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            // v047 추가 광원(점광원: 추진기 불꽃·주인공 기체 분사구 등). Forward+ = _CLUSTER_LIGHT_LOOP (URP 17.1+), 아니면 _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -133,6 +136,20 @@ Shader "ProjectN/ToonLit"
                 // 테두리 빛: 밝은 쪽 가장자리만 옅게
                 float rim = Band(1.0 - saturate(dot(n, v)), 0.72) * tone;
                 col += L.color * albedo.rgb * rim * 0.25;
+
+                // v047 추가 광원: 부드럽게 (툰 단계 없이) 바탕색에 더함 — 점광원이 주변 모듈을 비춤
+                #if defined(_ADDITIONAL_LIGHTS)
+                    InputData inputData = (InputData)0;
+                    inputData.positionWS = i.positionWS;
+                    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
+                    float3 addCol = 0;
+                    uint pixelLightCount = GetAdditionalLightsCount();
+                    LIGHT_LOOP_BEGIN(pixelLightCount)
+                        Light al = GetAdditionalLight(lightIndex, i.positionWS);
+                        addCol += al.color * (saturate(dot(n, al.direction)) * al.distanceAttenuation);
+                    LIGHT_LOOP_END
+                    col += diff * addCol;
+                #endif
 
                 #if defined(_EMISSION)
                     col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;

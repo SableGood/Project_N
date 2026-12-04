@@ -2,7 +2,8 @@
 
 namespace ProjectN
 {
-    public enum ModuleType { Core, Tether, Thruster, Interceptor, Defense, RobotArm }
+    // v054 Command 사령부(맨 위, 사방 확장 · 탑승) · Hangar 격납고(사령부 바로 옆 자리, 1기) · Manned* 유인 포탑 3종(사령부 윗면, 1기)
+    public enum ModuleType { Core, Tether, Thruster, Interceptor, Defense, RobotArm, Command, Hangar, MannedMissile, MannedGatling, MannedRail }
 
     // 모듈 한 종류의 수치 (배열은 Lv1~Lv5)
     public class ModuleDef
@@ -37,6 +38,9 @@ namespace ProjectN
         public const float Refund = 0.5f;          // 해체 때 돌려받는 비율 (잔해면 절반)
 
         public static readonly ModuleType[] Buildable = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };
+        public static readonly ModuleType[] Manned = { ModuleType.MannedMissile, ModuleType.MannedGatling, ModuleType.MannedRail };   // v054 사령부 윗면 자리
+        public static bool IsManned(ModuleType t) => t == ModuleType.MannedMissile || t == ModuleType.MannedGatling || t == ModuleType.MannedRail;
+        public const float HangarMass = 0.2f, MannedMass = 0.08f;   // v054 궤도 감소 (척추 모듈 0.14 기준) — 시작 추진기 4기(1.40)로 둘 다 지어도 버팀
 
         private static readonly Dictionary<ModuleType, ModuleDef> defs = new Dictionary<ModuleType, ModuleDef>
         {
@@ -60,6 +64,30 @@ namespace ProjectN
                 Type = ModuleType.Interceptor, Name = "요격 모듈", Desc = "데브리를 쏘아 부수는 포탑. 소총 → 중화기 / 저격 갈래 (수치는 TechTree)",
                 Build = 120, Upgrade = new[] { 100, 160, 230, 320 }, Hp = new[] { 250f, 300f, 350f, 400f, 450f }, Power = new[] { 20f, 26f, 32f, 38f, 44f },
                 Stat = new[] { 16f, 22f, 28f, 34f, 40f }, Range = new[] { 75f, 85f, 95f, 105f, 115f }, Rate = new[] { 2.5f, 3f, 3.5f, 4f, 4.5f }, Priority = 3 } },
+            // v054 사령부: 탑승(정거장 운용) · 사방 확장의 뿌리 · 윗면 유인 포탑 자리. 부서지면 잔해로 남음(떨어져 나가지 않음). 강화 = OR-10N·슈트 강화 해금(v055)
+            { ModuleType.Command, new ModuleDef {
+                Type = ModuleType.Command, Name = "사령부", Desc = "탑승해 정거장을 운용. 사방 확장 · 윗면 유인 포탑. 강화하면 OR-10N·슈트 강화 해금",
+                Upgrade = new[] { 200, 320, 480, 650 }, Hp = new[] { 900f, 1050f, 1200f, 1350f, 1500f }, Power = new[] { 0f, 0f, 0f, 0f, 0f },
+                Priority = -1, Fixed = true } },
+            // v054 격납고: 주인공 기체 HERO01 (출격하면 정거장 둘레를 돌며 적을 쏨, 에너지가 바닥나면 돌아와 충전). Stat = 기체 초당 피해
+            { ModuleType.Hangar, new ModuleDef {
+                Type = ModuleType.Hangar, Name = "격납고", Desc = "주인공 기체 HERO01 격납. 출격하면 정거장 둘레를 돌며 적을 공격 (사령부 바로 옆 자리, 1기)",
+                Build = 380, Upgrade = new[] { 180, 260, 360, 480 }, Hp = new[] { 700f, 800f, 900f, 1000f, 1100f }, Power = new[] { 24f, 28f, 32f, 36f, 40f },
+                Stat = new[] { 40f, 52f, 66f, 82f, 100f }, Range = new[] { 110f, 120f, 130f, 140f, 150f }, Priority = 3 } },
+            // v054 유인 포탑 3종 (사령부 윗면 1기). v056 사람이 안 타면 수납(캐노피 열림·포드 접힘, 쏘지 않음) · 탑승해야 전개·사격
+            //  미사일: Stat × 0.4 = 한 발 피해 (v058 18발 일제 사격) · Rate = 재장전(초) · Range / 개틀링: Stat = 한 발 · Rate = 초당 / 레일건: Stat = 한 발(관통) · Rate = 간격(초)
+            { ModuleType.MannedMissile, new ModuleDef {
+                Type = ModuleType.MannedMissile, Name = "다중 추적 미사일 포탑", Desc = "3×3 포드 두 개. 조준점 둘레 원 안의 표적을 저절로 잠가 18발을 나눠 쏟아부음 (범위 피해)",
+                Build = 420, Upgrade = new[] { 220, 320, 440, 600 }, Hp = new[] { 650f, 750f, 850f, 950f, 1050f }, Power = new[] { 28f, 32f, 36f, 40f, 44f },
+                Stat = new[] { 55f, 65f, 75f, 88f, 100f }, Range = new[] { 150f, 160f, 170f, 180f, 190f }, Rate = new[] { 6f, 5.5f, 5f, 4.5f, 4f }, Priority = 3 } },
+            { ModuleType.MannedGatling, new ModuleDef {
+                Type = ModuleType.MannedGatling, Name = "실탄 탄막 포탑", Desc = "쌍열 개틀링. 가까운 데브리·적·미사일을 빠르게 쓸어 냄",
+                Build = 380, Upgrade = new[] { 200, 300, 420, 560 }, Hp = new[] { 700f, 800f, 900f, 1000f, 1100f }, Power = new[] { 26f, 30f, 34f, 38f, 42f },
+                Stat = new[] { 8f, 9f, 10f, 11f, 12.5f }, Range = new[] { 95f, 100f, 105f, 110f, 120f }, Rate = new[] { 14f, 16f, 18f, 20f, 22f }, Priority = 3 } },
+            { ModuleType.MannedRail, new ModuleDef {
+                Type = ModuleType.MannedRail, Name = "대구경 레일건 포탑", Desc = "긴 쌍레일 포신. 1.5초 충전 뒤 일직선 위를 모두 관통 (큰 적·보스 먼저)",
+                Build = 460, Upgrade = new[] { 240, 340, 470, 640 }, Hp = new[] { 600f, 700f, 800f, 900f, 1000f }, Power = new[] { 32f, 36f, 40f, 44f, 48f },
+                Stat = new[] { 380f, 460f, 540f, 620f, 720f }, Range = new[] { 260f, 275f, 290f, 305f, 320f }, Rate = new[] { 5f, 4.6f, 4.2f, 3.8f, 3.5f }, Priority = 3 } },
             { ModuleType.RobotArm, new ModuleDef {
                 Type = ModuleType.RobotArm, Name = "로봇팔 모듈", Desc = "가장 많이 다친 모듈을 자동 수리",
                 Build = 90, Upgrade = new[] { 70, 110, 160, 220 }, Hp = new[] { 200f, 240f, 280f, 320f, 360f }, Power = new[] { 8f, 10f, 12f, 14f, 16f },
@@ -133,7 +161,7 @@ namespace ProjectN
             new TechNode { Code = "TR030", Parent = "TR010", Type = ModuleType.Interceptor, Tier = 2, Name = "저격 포탑", From = "저격 포탑", Desc = "저격 포탑으로 바꿈. 멀리서 큰 덩어리부터 한 방", Model = "TR030", PdStage = 1, Branch = "저격", Fire = FireStyle.Sniper, Cost = 100, Hp = 280f, Power = 24f, Range = 110f, Rate = 0.8f, Damage = 55f, ChunksFirst = true, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR031", Parent = "TR030", Type = ModuleType.Interceptor, Tier = 3, Name = "박격포 포탑", From = "박격포 포탑", Desc = "초장거리 포탄 (반경 7m 70%) · 10m 안은 못 쏨", Model = "TR030", PdStage = 2, Branch = "저격", Fire = FireStyle.Mortar, Cost = 72, Hp = 280f, Power = 30f, Range = 150f, Rate = 0.72f, Damage = 49.5f, Gimmick = Gimmick.Splash, ChunksFirst = true, Shell = true, SplashR = 7f, SplashMul = 0.7f, MinRange = 10f, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR0311", Parent = "TR031", Type = ModuleType.Interceptor, Tier = 4, Name = "포격 지원", From = "포격 지원", Desc = "쏠 때마다 주변에 포탄 2발 더 (각 60%)", Model = "TR030", PdStage = 3, Branch = "저격", Fire = FireStyle.Mortar, Cost = 120, Hp = 336f, Power = 36f, Range = 150f, Rate = 0.72f, Damage = 56.92f, Gimmick = Gimmick.Barrage, V1 = 2f, V2 = 0.6f, ChunksFirst = true, Shell = true, SplashR = 7f, SplashMul = 0.7f, MinRange = 10f, Device = DeviceKind.Rifle },
-            new TechNode { Code = "TR0311X", Parent = "TR0311", Type = ModuleType.Interceptor, Tier = 5, Name = "공중 지원 요청", From = "공중 지원 요청", Desc = "포격 지원 + 8초마다 마커 표식·조준한 곳(1인칭)·큰 덩어리에 포탄 5발", Model = "TR030", PdStage = 4, Branch = "저격", Fire = FireStyle.Mortar, Cost = 180, Hp = 504f, Power = 44f, Range = 150f, Rate = 0.72f, Damage = 62.62f, Gimmick = Gimmick.AirStrike, V1 = 5f, V2 = 8f, ChunksFirst = true, Shell = true, SplashR = 7f, SplashMul = 0.7f, MinRange = 10f, Device = DeviceKind.Rifle },
+            new TechNode { Code = "TR0311X", Parent = "TR0311", Type = ModuleType.Interceptor, Tier = 5, Name = "공중 지원 요청", From = "공중 지원 요청", Desc = "포격 지원 + 8초마다 마커 표식·위협이 몰린 곳·큰 덩어리에 포탄 5발", Model = "TR030", PdStage = 4, Branch = "저격", Fire = FireStyle.Mortar, Cost = 180, Hp = 504f, Power = 44f, Range = 150f, Rate = 0.72f, Damage = 62.62f, Gimmick = Gimmick.AirStrike, V1 = 5f, V2 = 8f, ChunksFirst = true, Shell = true, SplashR = 7f, SplashMul = 0.7f, MinRange = 10f, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR0312", Parent = "TR031", Type = ModuleType.Interceptor, Tier = 4, Name = "연막 박격포", From = "연막 박격포", Desc = "터진 자리 4초 연막: 안의 데브리가 부딪혀 주는 피해 -40%", Model = "TR030", PdStage = 3, Branch = "저격", Fire = FireStyle.Mortar, Cost = 120, Hp = 336f, Power = 36f, Range = 150f, Rate = 0.72f, Damage = 44.55f, Gimmick = Gimmick.Smoke, V1 = 0.4f, V2 = 4f, ChunksFirst = true, Shell = true, SplashR = 7f, SplashMul = 0.7f, MinRange = 10f, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR032", Parent = "TR030", Type = ModuleType.Interceptor, Tier = 3, Name = "대물 저격", From = "대물 저격", Desc = "굵은 포신. 트리톤 덩어리에 피해 +40%", Model = "TR030", PdStage = 2, Branch = "저격", Fire = FireStyle.Sniper, Cost = 72, Hp = 280f, Power = 30f, Range = 110f, Rate = 0.8f, Damage = 88f, ChunksFirst = true, ChunkMul = 1.4f, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR0321", Parent = "TR032", Type = ModuleType.Interceptor, Tier = 4, Name = "처형자", From = "처형자", Desc = "내구도 25% 이하 데브리는 즉시 파괴", Model = "TR030", PdStage = 3, Branch = "저격", Fire = FireStyle.Sniper, Cost = 120, Hp = 336f, Power = 36f, Range = 110f, Rate = 0.8f, Damage = 105.6f, Gimmick = Gimmick.Execute, V1 = 0.25f, ChunksFirst = true, ChunkMul = 1.4f, Device = DeviceKind.Rifle },

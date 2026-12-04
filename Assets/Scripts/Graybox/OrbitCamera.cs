@@ -4,7 +4,11 @@ using UnityEngine.InputSystem;
 
 namespace ProjectN
 {
-    // v003 시점 두 가지 (V로 전환, 0.3초 부드럽게 넘어감)
+    // v055 시점 네 가지 (탑승 = 운용 / 선외 활동 1인칭·3인칭 = 전투 / 유인 포탑 사수)
+    //  - 탑승(Board): 플레이어는 사령부 안. 정거장 중심을 도는 RTS 카메라 (WASD·허공 끌기로 돌기, 휠 확대·축소), 커서 보임
+    //  - 선외 1인칭(Fp)·3인칭(Tp): V로 바꿈. 3인칭은 어깨 너머 (1인칭과 같은 조준·사격, 멀미 대안). B = 탑승(에어록 25m 밖이면 생명선 회수)
+    //  - 사수(Gun): 탑승 중 G. 유인 포탑 뒤 위에서 마우스로 겨누고 좌클릭 사격 (우클릭 확대)
+    // v003 시점 두 가지 (V로 전환, 0.3초 부드럽게 넘어감) — 아래 설명은 예전 (전술 뷰 → v055 탑승)
     //  - 전술 뷰: 플레이어 뒤 바깥쪽 멀리에서 플레이어 너머 정거장을 봄. 플레이어는 늘 화면 가운데
     //            (플레이어가 WASD로 정거장 주위를 돌면 정거장이 돌아가 보임). 마우스 커서 보임. 휠로 확대·축소
     //  - 1인칭: 플레이어 눈. 처음엔 바깥(데브리 오는 쪽)을 봄. 마우스 잠금, 마우스로 시점 (Esc는 일시정지 메뉴, 메뉴를 닫으면 다시 잠금)
@@ -12,13 +16,13 @@ namespace ProjectN
     public class OrbitCamera : MonoBehaviour
     {
         [Header("전술 뷰")]
-        public float viewDistance = 55f;    // 플레이어에서 카메라까지 (시작값)
-        public float minDistance = 25f, maxDistance = 200f;   // 정거장이 커질 걸 생각해 멀리까지
+        public float viewDistance = 120f;   // v055 탑승: 정거장 중심에서 카메라까지 (시작값)
+        public float minDistance = 45f, maxDistance = 280f;   // 정거장이 커질 걸 생각해 멀리까지
         public float zoomStep = 0.85f;      // 휠 한 칸에 거리 ×0.85 (확대) / ÷0.85 (축소)
         [Header("픽셀화 자동 (시점·거리가 바뀔 때만 맞춤, 그 사이엔 [ ]로 직접 바꿔도 됨)")]
         public int fpHeight = 360;   // v038 270 → 360
         public int[] zoomHeights = { 480, 540, 600 };   // 전술 뷰: 가까이 · 중간 · 멀리
-        public float[] bandFrom = { 70f, 120f };        // 이 거리보다 멀어지면 다음 단계
+        public float[] bandFrom = { 110f, 180f };       // 이 거리보다 멀어지면 다음 단계 (v055 정거장 중심 기준)
         public float bandGap = 8f;                      // 돌아올 땐 이만큼 더 가까워져야 (경계에서 왔다 갔다 안 하게)
         public float viewLift = 0.12f;      // 살짝 위에서 (거리 대비)
         [Header("1인칭")]
@@ -26,30 +30,63 @@ namespace ProjectN
         [Header("전환")]
         public float blendTime = 0.3f;
 
-        public bool FirstPerson { get; private set; }
-        public float FpLockUntil { get; private set; } = -99f;   // 생명선 회수 뒤 1인칭 불가 (슈트 내구도 0)
-        public bool FpLocked => Time.time < FpLockUntil;
-        public float Distance => dist;   // v044 전술 뷰 카메라 거리 (궤도 이동 속도가 따라감)
+        public static OrbitCamera Main { get; private set; }   // v052 (ShipFade 등)
+        public enum View { Board, Fp, Tp, Gun }   // v055 탑승(운용) · 선외 1인칭 · 선외 3인칭 · 유인 포탑 사수
+        public View Mode { get; private set; } = View.Board;
+        public bool FirstPerson => Mode == View.Fp;
+        public bool Eva => Mode == View.Fp || Mode == View.Tp;
+        public bool Boarded => Mode == View.Board;
+        public bool Gunner => Mode == View.Gun;
+        // v057 탑승 중 V: 다음 선외 활동 시점(1인칭/3인칭)을 바꿔 둠
+        public void ToggleEvaView()
+        {
+            LastEva = LastEva == View.Tp ? View.Fp : View.Tp;
+            PlayerPrefs.SetInt("pn.evaview", LastEva == View.Tp ? 1 : 0);
+            Sfx.Play("ui.click");
+        }
+        public bool Switching => cutPhase != 0;
+        public View LastEva { get; private set; } = View.Fp;      // 선외로 나갈 때 쓸 시점 (V로 바꾼 것 기억)
+        public float EvaLockUntil { get; private set; } = -99f;   // 슈트 한계로 생명선 회수 뒤 선외 활동 불가
+        public bool EvaLocked => Time.time < EvaLockUntil;
+        public float Distance => dist;   // v055 탑승 카메라 거리 (정거장 중심 기준, 공전 속도가 따라감)
+        public Vector3 BoardCenter => focus != null ? focus.position - focus.up * 6f : Vector3.zero;   // 사령부(원점) ~ 테더(-17.6) 가운데쯤
+        // v055 3인칭 사격: 레이를 플레이어 깊이에서 시작 (카메라와 플레이어 사이 물체에 막히지 않게)
+        public Vector3 AimOrigin
+        {
+            get
+            {
+                if (Mode != View.Tp || player == null) return transform.position;
+                Vector3 f = transform.forward;
+                return transform.position + f * Mathf.Max(0f, Vector3.Dot(player.transform.position + Vector3.up * 0.55f - transform.position, f));
+            }
+        }
 
         // v044 시점 전환 (멀미 방지, GameSettings.SmoothSwitch)
         //  즉시(기본): 0.08초 어두워짐(바이저 링크 전환 가림막) → 가장 어두울 때 자리·시야각을 한 번에 → 0.08초 걷힘. 공간을 날아가는 걸 안 보여 줌
         //  부드럽게: 0.3초 이동 + 가장자리 비네팅, 시야각은 이동 가운데에서 한 번에 (이동 내내 화각이 변하지 않게)
         //  1인칭 시작 방향 = 전술 뷰 카메라가 보던 방향 (예전: 바깥 → 180° 뒤집혀 어지러움)
         public const float CutTime = 0.08f;
+        public const float TacShadow = 0.35f, FpShadow = 0.85f;   // v047 햇빛 그림자 진하기: 전술 뷰는 옅게(밝은 느낌, v044 이전처럼) · 1인칭은 진하게
         public float SwitchCover { get; private set; }   // HUD 가림막 0~1
         public float SwitchVignette => GameSettings.Vignette && blendT < 1f ? Mathf.Sin(Mathf.Clamp01(blendT) * Mathf.PI) : 0f;
         private int cutPhase;    // 0 없음 · 1 어두워짐 · 2 걷힘
         private float cutT;
 
-        // 슈트가 버티지 못함: 전술 뷰로 끌려가고 time초 동안 1인칭 불가
-        public void ForceTactical(float time)
+        // v055 슈트 한계: 생명선으로 끌려 들어온 뒤 time초 동안 선외 활동 불가
+        public void LockEva(float time) { EvaLockUntil = Time.time + time; }
+
+        // v055 시점 바꾸기 요청 (즉시 전환 = 가림막 가운데에서 · 부드럽게 = 0.3초 이동). 바꾸는 중이면 무시
+        public bool RequestMode(View v)
         {
-            if (FirstPerson) SetFirstPerson(false, GameSettings.SmoothSwitch);
-            cutPhase = 0;
-            FpLockUntil = Time.time + time;
+            if (cutPhase != 0 || v == Mode) return false;
+            if (GameSettings.SmoothSwitch) { SetMode(v, true); return true; }
+            pendingMode = v;
+            cutPhase = 1;
+            cutT = 0f;
+            return true;
         }
         public Camera Cam => cam;
-        public Vector3 GunTip => FirstPerson && fpTip != null ? fpTip.position
+        public Vector3 GunTip => Mode == View.Fp && fpTip != null ? fpTip.position
             : (player != null ? player.HandTip : transform.position);   // v041 3인칭: 움직이는 오른손 끝
 
         private TetherPlayer player;
@@ -86,6 +123,7 @@ namespace ProjectN
         private static readonly Color RailCyan = new Color(0.55f, 0.95f, 1f);
         // v039 부품 움직임 (노리쇠·드럼·회전 척·발광) · 재장전 사건(지난 프레임 진행도) · 절단기 과열 자세
         private float boltKick, drumAngle, drumTarget, spinAngle, spinSpeed, glowFlash, ventT, nextSteam, nextArc;
+        private float pumpT = 9f;   // v057 회전 산탄총: 쏜 뒤 시간 (총열 주황 블록이 펌프처럼 뒤로 → 앞으로)
         private float lastFireTime = -99f, prevReload = -1f;
         private const float JoltMul = 2.5f;   // 재장전 충격 배율
         // v024 반동·흔들림·꺼내기
@@ -98,16 +136,23 @@ namespace ProjectN
         private float dist, distTarget;
         private PixelRender pixel;
         private int zoomBand = -1;   // zoomHeights 번호 · -1 아직 안 정함
+        public bool FarZoom => Mode == View.Board && zoomBand >= zoomHeights.Length - 1;   // v057 멀리(600) — 선택 테두리를 조금 얇게
+        private View pendingMode;
+        private bool bodyInit;
+        private float tpDist = 4.2f;   // v055 3인칭 카메라 거리 (정거장에 막히면 당겨짐)
+        private static readonly Vector3 TpOffset = new Vector3(0.85f, 0.45f, -4.2f);
 
         public void Init(TetherPlayer p, Transform stationRoot)
         {
             player = p;
             focus = stationRoot;
             body = p.GetComponentsInChildren<Renderer>();
+            LastEva = PlayerPrefs.GetInt("pn.evaview", 0) == 1 ? View.Tp : View.Fp;   // v055 마지막 선외 시점 기억
         }
 
         void Awake()
         {
+            Main = this;
             cam = GetComponent<Camera>();
             dist = distTarget = viewDistance;
             fpRoot = new GameObject("FPWeapon").transform;
@@ -130,6 +175,7 @@ namespace ProjectN
         }
 
         void Start() { SetLock(false); }
+        void OnDestroy() { if (Main == this) Main = null; }
 
         public static void SetLock(bool on)
         {
@@ -140,17 +186,13 @@ namespace ProjectN
         void LateUpdate()
         {
             bool paused = GrayboxHUD.Paused;
-            if (!paused && cutPhase == 0 && GB.Pressed(Key.V) && (FirstPerson || !FpLocked))
-            {
-                if (GameSettings.SmoothSwitch) SetFirstPerson(!FirstPerson, true);
-                else { cutPhase = 1; cutT = 0f; }
-            }
+            if (!paused && cutPhase == 0 && Eva && GB.Pressed(Key.V)) RequestMode(Mode == View.Fp ? View.Tp : View.Fp);   // v055 V = 1인칭 ↔ 3인칭 (선외 활동 중)
             if (cutPhase != 0)
             {
                 cutT += Time.unscaledDeltaTime / CutTime;
                 if (cutPhase == 1 && cutT >= 1f)
                 {
-                    if (FirstPerson || !FpLocked) SetFirstPerson(!FirstPerson, false);
+                    SetMode(pendingMode, false);
                     cutPhase = 2;
                     cutT = 0f;
                 }
@@ -158,14 +200,14 @@ namespace ProjectN
             }
             SwitchCover = cutPhase == 1 ? Mathf.Clamp01(cutT) : cutPhase == 2 ? 1f - Mathf.Clamp01(cutT) : 0f;
             if (player == null || focus == null) return;
+            if (!bodyInit) { bodyInit = true; ShowBody(Mode == View.Tp); }   // 첫 프레임: 탑승 중이면 몸 숨김 (등의 보조 AI 부품까지)
             if (FirstPerson && player.WeaponIndex != fpShown) ShowWeapon(player.WeaponIndex);
 
             Vector3 p = player.transform.position;
-            Vector3 n = (p - focus.position).normalized;
             Vector3 pos;
             Quaternion rot;
             float fov;
-            if (FirstPerson)
+            if (Mode != View.Board)
             {
                 if (!paused && !GrayboxHUD.TestOpen && !GB.Locked && GB.LMBDown) SetLock(true);   // Esc는 일시정지 메뉴, F1 시험 창이 열려 있으면 커서 그대로
                 mouseDelta = Vector2.zero;
@@ -173,29 +215,46 @@ namespace ProjectN
                 {
                     Vector2 d = GB.MouseDelta;
                     mouseDelta = d;
-                    fpYaw += d.x * sensitivity;
-                    fpPitch = Mathf.Clamp(fpPitch - d.y * sensitivity, -85f, 85f);
+                    float sens = sensitivity * (Mode == View.Gun && GB.RMB ? 0.45f : 1f);   // 사수 확대 중엔 느리게
+                    fpYaw += d.x * sens;
+                    fpPitch = Mathf.Clamp(fpPitch - d.y * sens, -85f, Mode == View.Gun ? (MannedTurret.Active != null ? MannedTurret.Active.DownLimit : MannedTurret.MaxDown) : 85f);   // v058 사수: 아래로 30°까지 (개틀링 22°)
                 }
                 float pk = 1f - Mathf.Exp(-9f * Time.deltaTime);
                 punch = Mathf.Lerp(punch, 0f, pk);   // 시점 튐은 곧 돌아옴
                 punchYaw = Mathf.Lerp(punchYaw, 0f, pk);
                 fovKick = Mathf.Lerp(fovKick, 0f, 1f - Mathf.Exp(-10f * Time.deltaTime));
                 rot = Quaternion.Euler(fpPitch - punch, fpYaw + punchYaw, 0f);
-                float sdt = Mathf.Min(Time.deltaTime, 1f / 30f) * 0.5f;
-                for (int s = 0; s < 2; s++)
+                if (Mode == View.Fp)
                 {
-                    shoveV += (-ShoveK * shove - ShoveC * shoveV) * sdt;
-                    shove += shoveV * sdt;
+                    float sdt = Mathf.Min(Time.deltaTime, 1f / 30f) * 0.5f;
+                    for (int s = 0; s < 2; s++)
+                    {
+                        shoveV += (-ShoveK * shove - ShoveC * shoveV) * sdt;
+                        shove += shoveV * sdt;
+                    }
+                    shove = Mathf.Clamp(shove, -0.02f, 0.08f);
+                    pos = p + Vector3.up * 0.55f - rot * Vector3.forward * shove;   // 머리 높이 (1인칭은 세상 위 기준 자유 이동) · 반동에 뒤로 밀림
+                    // v041 레일건 차지: 찰수록 시야가 좁아져(집중) 쏘는 순간 확 풀림
+                    float focus = player.Weapon.Kind == WeaponKind.Rail ? Ease(player.Charge01) : 0f;
+                    fov = GameSettings.FpFov + fovKick - focus * 5f;   // v044 설정 (기본 65°, 예전 75°)
                 }
-                shove = Mathf.Clamp(shove, -0.02f, 0.08f);
-                pos = p + Vector3.up * 0.55f - rot * Vector3.forward * shove;   // 머리 높이 (1인칭은 세상 위 기준 자유 이동) · 반동에 뒤로 밀림
-                // v041 레일건 차지: 찰수록 시야가 좁아져(집중) 쏘는 순간 확 풀림
-                float focus = player.Weapon.Kind == WeaponKind.Rail ? Ease(player.Charge01) : 0f;
-                fov = GameSettings.FpFov + fovKick - focus * 5f;   // v044 설정 (기본 65°, 예전 75°)
+                else if (Mode == View.Tp)
+                {
+                    // v055 3인칭: 오른쪽 어깨 너머. 정거장에 막히면 카메라를 당김 (벽 속을 보지 않게)
+                    Vector3 head = p + Vector3.up * 0.55f;
+                    Vector3 off = rot * TpOffset;
+                    float want = off.magnitude;
+                    if (Physics.SphereCast(head, 0.35f, off / want, out RaycastHit ch, want, GB.StationMask, QueryTriggerInteraction.Ignore))
+                        want = Mathf.Max(0.6f, ch.distance - 0.1f);
+                    tpDist = want < tpDist ? want : Mathf.MoveTowards(tpDist, want, Time.deltaTime * 6f);
+                    pos = head + off.normalized * tpDist;
+                    fov = GameSettings.FpFov + 5f + fovKick;
+                }
+                else pos = GunCam(rot, paused, out fov);
             }
             else
             {
-                float s = paused ? 0f : GB.Scroll;
+                float s = paused || GrayboxHUD.PointerOverUi ? 0f : GB.Scroll;
                 if (s != 0f) distTarget = Mathf.Clamp(distTarget * (s > 0f ? zoomStep : 1f / zoomStep), minDistance, maxDistance);
                 dist = Mathf.Lerp(dist, distTarget, 1f - Mathf.Exp(-14f * Time.deltaTime));   // 짧게 따라감 (관성 없음)
                 int band = Mathf.Max(0, zoomBand);
@@ -207,10 +266,12 @@ namespace ProjectN
                     Pixel()?.SetHeight(zoomHeights[Mathf.Min(band, zoomHeights.Length - 1)]);
                 }
 
+                // v055 탑승: 정거장 중심을 도는 카메라 (플레이어는 사령부 안). 아래 콘솔에 가리지 않게 정거장을 화면 위쪽으로
                 Quaternion fr = player.Frame;
-                Vector3 up = fr * Vector3.up;
-                pos = p + n * dist + up * (dist * viewLift);
-                rot = Quaternion.LookRotation(p - pos, up);
+                Vector3 up = fr * Vector3.up, c = BoardCenter;
+                Vector3 n = -(fr * Vector3.forward);
+                pos = c + n * dist + up * (dist * viewLift);
+                rot = Quaternion.LookRotation(c - up * (dist * 0.1f) - pos, up);
                 fov = GameSettings.TacticalFov;   // v044 55° (예전 50°, 1인칭과 차이를 줄임)
             }
 
@@ -227,6 +288,29 @@ namespace ProjectN
                 cam.fieldOfView = fov;
             }
             if (FirstPerson) AnimateWeapon(paused ? 0f : Time.deltaTime);
+            // v047 그림자 진하기는 시점에 맞춰 (시점 전환 가림막 안에서 거의 다 바뀜)
+            Light sun = RenderSettings.sun;
+            if (sun != null) sun.shadowStrength = Mathf.MoveTowards(sun.shadowStrength, Mode != View.Board ? FpShadow : TacShadow, Time.unscaledDeltaTime * 4f);
+        }
+
+        // ── v055 사수 시점: 유인 포탑 회전축 뒤 위에서 마우스 방향을 봄. 포탑은 그쪽으로 돎 (자기 속도로), 좌클릭 = 방아쇠 ──
+        private Vector3 GunCam(Quaternion rot, bool paused, out float fov)
+        {
+            MannedTurret t = MannedTurret.Active;
+            fov = GB.RMB && !paused ? 28f : 55f;
+            if (t == null || !t.Live) { RequestMode(LastEva); return transform.position; }   // v057 선외 활동으로 돌아감
+            Vector3 up = t.transform.up;
+            Vector3 pos = t.Pivot.position + up * t.CamUp - rot * Vector3.forward * t.CamBack;
+            Vector3 dir = rot * Vector3.forward;
+            float range = MannedTurret.FarRange;   // v057 사거리 제한 없음
+            Vector3 aim = Physics.Raycast(pos, dir, out RaycastHit h, range, 1 << GB.DebrisLayer, QueryTriggerInteraction.Ignore) ? h.point : pos + dir * range;
+            t.Manned = true;
+            t.AimPoint = aim;
+            t.AimFrom = pos;   // v058 미사일 잠금 원 (카메라 기준)
+            t.AimDir = dir;
+            t.AimFov = fov;
+            t.Trigger = !paused && GB.Locked && GB.LMB && cutPhase == 0;
+            return pos;
         }
 
         // 무기마다 1인칭 모델 (처음 고를 때 만들어 둠). 모델이 없으면 예전 상자. 총구 끝(fpTip)은 지금 총에 붙어 반동을 따라감
@@ -361,6 +445,9 @@ namespace ProjectN
                         if (Cross(r, 0.55f)) Jolt(new Vector3(0f, 0.12f, 0f), new Vector3(-15f, 0f, -15f));
                         if (Cross(r, 0.7f)) { Jolt(new Vector3(0.25f, 0.2f, 0f), new Vector3(-35f, 20f, -70f)); punch += 0.5f; }
                         if (Cross(r, 0.74f)) Jolt(Vector3.zero, new Vector3(0f, 0f, 45f));
+                        // v057 주황 블록(펌프): 재장전 동안 뒤로 고정 → 끝에 앞으로 철컥
+                        boltHold = Ease((r - 0.06f) / 0.08f) * (1f - Ease((r - 0.8f) / 0.05f));
+                        if (Cross(r, 0.83f)) Jolt(new Vector3(0f, 0.06f, 0.25f), new Vector3(-18f, 0f, 0f));
                         break;
                     }
                     case VmStyle.Cell:
@@ -505,11 +592,15 @@ namespace ProjectN
             boltKick = Mathf.Lerp(boltKick, 0f, 1f - Mathf.Exp(-22f * dt));
             glowFlash = Mathf.Lerp(glowFlash, 0f, 1f - Mathf.Exp(-6f * dt));
             drumAngle = Mathf.Lerp(drumAngle, drumTarget, 1f - Mathf.Exp(-28f * dt));
+            pumpT += dt;
             if (fpCur.Bolt != null)
             {
-                float travel = style == VmStyle.Pistol ? 0.018f : style == VmStyle.Rock ? 0.035f : 0.022f;
+                float travel = style == VmStyle.Pistol ? 0.018f : style == VmStyle.Rock ? 0.035f : style == VmStyle.Drum ? 0.055f : 0.022f;
                 bool empty = w.Mag > 0 && player.Ammo(player.WeaponIndex) <= 0 && !player.Reloading;   // 다 쏘면 뒤로 젖혀진 채
-                float b = Mathf.Max(boltKick, boltHold, empty && style == VmStyle.Pistol ? 1f : 0f);
+                float kick = boltKick;
+                if (style == VmStyle.Drum)   // v057 펌프: 쏘고 잠깐 뒤 → 뒤로 당김 → 앞으로 밀어 넣음 (다 쏘면 뒤에 걸림)
+                    kick = pumpT < 0.05f ? 0f : pumpT < 0.17f ? Ease((pumpT - 0.05f) / 0.12f) : pumpT < 0.31f ? 1f - Ease((pumpT - 0.17f) / 0.14f) : 0f;
+                float b = Mathf.Max(kick, boltHold, empty && (style == VmStyle.Pistol || style == VmStyle.Drum) ? 1f : 0f);
                 fpCur.Bolt.localPosition = new Vector3(0f, 0f, -travel * b);
             }
             bool firing = Time.time - lastFireTime < 0.25f;
@@ -583,11 +674,16 @@ namespace ProjectN
         // ── v024 1인칭 사격 이펙트: 총구 화염·연기 (총구를 따라감) · 탄피 (배출구에서 오른쪽으로) · 예광탄(총구에서 시작) ──
         public void FireFx(WeaponDef w)
         {
+            if (Mode == View.Tp && w != null && w.FlashSize > 0f && player != null)   // v055 3인칭: 손끝 총구 화염만
+            {
+                Vector3 d3 = transform.forward;
+                PixelFx.Play(w.Kind == WeaponKind.Pellets ? PixelFx.ShotgunFlash : PixelFx.MuzzleFlash, player.HandTip + d3 * 0.1f, d3, 0.5f / 22f * WeaponFx.Scale, null, 1f, 1f, w.FlashTint);
+            }
             if (!FirstPerson || fpTip == null || w == null) return;
             // v039 부품: 노리쇠·슬라이드 뒤로 · 발광 번쩍 · 회전 산탄총 드럼 한 칸 (6약실)
             boltKick = 1f;
             glowFlash = 1f;
-            if (fpCur != null && fpCur.Style == VmStyle.Drum) drumTarget -= 60f;
+            if (fpCur != null && fpCur.Style == VmStyle.Drum) { drumTarget -= 60f; pumpT = 0f; }
             Vector3 dir = fpTip.forward, tip = fpTip.position;
             Vector3 pv = player != null ? player.Velocity : Vector3.zero;
             if (w.Kind == WeaponKind.Rail) RailFireFx(tip, dir);
@@ -660,27 +756,54 @@ namespace ProjectN
             else GrayboxFx.Line(GunTip, end, c, endWidth, life);
         }
 
-        private void SetFirstPerson(bool on, bool blend)
+        // v055 시점 바꾸기 (가림막 가운데 또는 부드러운 이동 시작). 플레이어 몸·커서·1인칭 총·사수 포탑을 맞춤
+        private void SetMode(View v, bool blend)
         {
+            View old = Mode;
+            if (v == old) return;
+            if (v == View.Gun && (MannedTurret.Active == null || !MannedTurret.Active.Live)) return;
             blendFromPos = transform.position;
             blendFromRot = transform.rotation;
             blendFromFov = cam.fieldOfView;
             blendT = blend ? 0f : 1f;   // v044 즉시 전환이면 이동 없이 바로
-            FirstPerson = on;
-            if (on)
+            Sfx.Play("ui.view");   // v052
+            Mode = v;
+            if (v == View.Fp || v == View.Tp)
             {
-                // v044 전술 뷰 카메라가 보던 방향 그대로 시작 (예전: 바깥을 보며 → 180° 뒤집힘)
-                Vector3 f = transform.forward;
+                if (LastEva != v) PlayerPrefs.SetInt("pn.evaview", v == View.Tp ? 1 : 0);
+                LastEva = v;
+            }
+            if (player != null) player.OnViewChanged(old, v);   // 몸 옮기기 (탑승 → 에어록 밖 · 선외 → 사령부 안)
+            if (v == View.Gun)
+            {
+                Vector3 f = MannedTurret.Active.Pivot.forward;
+                fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+                fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg - 8f, -85f, MannedTurret.Active.DownLimit);
+            }
+            else if (old == View.Gun) fpPitch = Mathf.Clamp(fpPitch, -85f, 85f);   // v057 포탑에서 내림: 보던 쪽 그대로
+            else if (old == View.Board)
+            {
+                // 에어록을 나서며 바깥을 봄
+                Vector3 f = player != null ? player.EvaStartDir : transform.forward;
                 fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
                 fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, -85f, 85f);
-                SetLock(true);
             }
-            else SetLock(false);
-            fpRoot.gameObject.SetActive(on);
+            if (old == View.Gun && MannedTurret.Active != null) { MannedTurret.Active.Manned = false; MannedTurret.Active.Trigger = false; }
+            SetLock(v != View.Board && !GrayboxHUD.TestOpen);
+            fpRoot.gameObject.SetActive(v == View.Fp);
             fpShown = -2;   // 1인칭에 들어오면 지금 무기 모델로
-            if (body != null) foreach (Renderer r in body) if (r != null) r.enabled = !on;
-            if (on) Pixel()?.SetHeight(fpHeight);
-            zoomBand = -1;   // 전술 뷰로 돌아오면 거리에 맞춰 다시 정함
+            ShowBody(v == View.Tp);
+            tpDist = TpOffset.magnitude;
+            if (v != View.Board) Pixel()?.SetHeight(fpHeight);
+            zoomBand = -1;   // 탑승으로 돌아오면 거리에 맞춰 다시 정함
+        }
+
+        // 플레이어 몸 (등의 보조 AI 부품 포함)을 보이거나 숨김 — 3인칭에서만 보임
+        private void ShowBody(bool on)
+        {
+            if (player == null) return;
+            body = player.GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer r in body) if (r != null) r.enabled = on;
         }
 
         private PixelRender Pixel()
@@ -720,7 +843,7 @@ namespace ProjectN
                 t.lr.receiveShadows = false;
             }
             else t.gameObject.SetActive(true);
-            t.lr.sharedMaterial = GB.Unlit(c);
+            BeamTex.Auto(t.lr, c, Mathf.Max(startWidth, endWidth));   // v047 단색 → 도트 무늬
             t.from = from;
             t.end = end;
             t.w0 = startWidth;

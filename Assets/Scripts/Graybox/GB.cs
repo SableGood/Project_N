@@ -146,6 +146,21 @@ namespace ProjectN
             return m;
         }
 
+        // v047 불투명 발광 판: 조명 없는 색 + 알파 잘라내기 + 양면 (반투명 없이 모양만 오림 · 추진기 화염)
+        public static Material CutoutUnlit(Texture tex, Color tint, float cutoff = 0.35f)
+        {
+            if (unlit == null) unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            var m = new Material(unlit);
+            m.SetTexture("_BaseMap", tex);
+            m.SetColor("_BaseColor", tint);
+            m.SetFloat("_AlphaClip", 1f);
+            m.SetFloat("_Cutoff", cutoff);
+            m.EnableKeyword("_ALPHATEST_ON");
+            m.SetFloat("_Cull", 0f);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            return m;
+        }
+
         // 알파 잘라내기 + 양면 (트러스처럼 구멍 뚫린 텍스처)
         public static Material Cutout(Texture tex)
         {

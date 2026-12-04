@@ -76,6 +76,8 @@ namespace ProjectN
             FlameMint, FlameMintMask,                                              // v030 추진기 화염 (384×64 = 64×64 6칸, 민트·하늘색 고정)
             ReactorSide, ReactorCap,                                               // 융합로 코어
             TrussXbrace, TrussWarren,                                              // 빈 자리 트러스
+            CmdCap,                                                                // v057 사령부 윗·아랫면 (256px 고해상도 팔각 뚜껑, 단계 색)
+            Accent,                                                                // v057 단계 포인트 발광 (주황 → 노랑 → 파랑, 텍스처 없음)
         }
 
         public static readonly Skin[] Walls = { Skin.IntCorridor, Skin.IntBulkhead, Skin.IntUtility, Skin.IntCargobay, Skin.ExtArmor, Skin.ExtRadiator, Skin.ExtTruss, Skin.ExtThrusters };
@@ -94,6 +96,7 @@ namespace ProjectN
             { Skin.FlameMint, "thruster_flame_mint" }, { Skin.FlameMintMask, "thruster_flame_mint_mask" },
             { Skin.ReactorSide, "fusion_reactor_side" }, { Skin.ReactorCap, "fusion_reactor_cap_oct" },
             { Skin.TrussXbrace, "truss_01_xbrace" }, { Skin.TrussWarren, "truss_02_warren" },
+            { Skin.CmdCap, "command_cap_t1" }, { Skin.Accent, "" },
         };
 
         private static readonly Dictionary<string, Mesh> meshes = new Dictionary<string, Mesh>();
@@ -114,6 +117,7 @@ namespace ProjectN
             Skin.IntCorridor, Skin.IntBulkhead, Skin.IntUtility, Skin.IntCargobay, Skin.ExtArmor, Skin.ExtRadiator, Skin.ExtTruss, Skin.ExtThrusters,
             Skin.Radial, Skin.Cargo, Skin.PanelXbrace, Skin.PanelLouver, Skin.PanelJunction, Skin.PanelHatch,
             Skin.Tether, Skin.HexNozzle, Skin.HexMount, Skin.HexSide, Skin.ReactorSide, Skin.ReactorCap,
+            Skin.CmdCap, Skin.Accent,
         };
 
         // 업그레이드 진행(0~1) → 텍스처 단계. 레벨 5단계면 Lv1~2 주황 · Lv3~4 노랑 · Lv5 파랑 (추진기 화염 온도와 같음)
@@ -122,6 +126,7 @@ namespace ProjectN
         private static string TierFile(Skin s, int tier)
         {
             if (s == Skin.Tether) return "orbital_tether_t" + tier;
+            if (s == Skin.CmdCap) return "command_cap_t" + tier;   // v057
             if ((s == Skin.ReactorSide || s == Skin.ReactorCap) && tier == 1) return files[s];
             return files[s] + "_t" + tier;
         }
@@ -136,8 +141,21 @@ namespace ProjectN
             return t;
         }
 
+        // v057 단계 포인트 발광 재질 (Retier로 단계 색이 바뀜)
+        private static Material AccentMat(int tier)
+        {
+            tier = Mathf.Clamp(tier, 1, 3);
+            if (tierMats.TryGetValue((Skin.Accent, tier), out Material m) && m != null) return m;
+            Color c = tier == 1 ? new Color(1f, 0.55f, 0.15f) : tier == 2 ? new Color(1f, 0.84f, 0.2f) : new Color(0.3f, 0.62f, 1f);
+            m = GB.Glow(c, 1.7f);
+            tierMats[(Skin.Accent, tier)] = m;
+            skinOf[m] = Skin.Accent;
+            return m;
+        }
+
         public static Material Mat(Skin s, int tier)
         {
+            if (s == Skin.Accent) return AccentMat(tier);
             if (tier <= 0 || !tiered.Contains(s)) return Mat(s);
             if (tierMats.TryGetValue((s, tier), out Material m) && m != null) return m;
             m = GB.Lit(Color.white, 0.1f);
@@ -200,6 +218,7 @@ namespace ProjectN
 
         public static Material Mat(Skin s)
         {
+            if (s == Skin.Accent) return AccentMat(1);
             if (mats.TryGetValue(s, out Material m) && m != null) return m;
             Texture2D tex = Tex(s);
             m = GB.Lit(Color.white, 0.1f);
