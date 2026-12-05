@@ -216,6 +216,15 @@ namespace ProjectN
                 DrawEvaStation(k);
                 DrawResources(k);
             }
+            else if (orbit.Piloting)
+            {
+                // v061 주인공 기체 조종: 청록 비행 HUD · 왼쪽 아래 기체 상태 · 오른쪽 아래 무장
+                DrawRadar(k);
+                DrawInfo(k);
+                DrawStationHit(k);
+                DrawHero(k);
+                DrawResources(k);
+            }
             else
             {
                 // v055 선외 활동 (1인칭·3인칭): 헬멧 HUD
@@ -251,7 +260,7 @@ namespace ProjectN
         private void DrawAlerts(float k)
         {
             Alerts.Prune();
-            float y = orbit != null && orbit.Eva ? (96f + 22f * VisorInset) * k : 58f * k;
+            float y = orbit != null && orbit.Eva ? (96f + 22f * VisorInset) * k : orbit != null && orbit.Piloting ? 96f * k : 58f * k;   // v061 조종: 나침반 아래
             if (eliteBottom > 0f) y = Mathf.Max(y, eliteBottom + 8f * k);
             // v057 다가오는 이벤트 경고는 OR-10N 교신 창 머리로 옮김 (남은 초)
             foreach (Alerts.Item it in Alerts.Items)
@@ -349,7 +358,10 @@ namespace ProjectN
         {
             Vector3 stPos = station.transform.position;
             float t = Mathf.Max(1f, 2f * k);
-            bool fp = orbit.Eva;   // v055 선외 활동 (1·3인칭) = 예전 1인칭 표시
+            bool fp = orbit.Eva || orbit.Piloting;   // v055 선외 활동 (1·3인칭) = 예전 1인칭 표시 · v061 기체 조종도 (화면 밖은 방향별 묶음)
+            bool pilot = orbit.Piloting;
+            Debris aimD = pilot ? (HangarModule.Piloted != null ? HangarModule.Piloted.AimDebris : null) : player.AimDebris;
+            Vector3 me = MePos;
             bool pick = orbit.Boarded && !PointerOverUi;
             Vector2 mouse = MouseGui();
             Debris hov = null;
@@ -367,7 +379,7 @@ namespace ProjectN
                 // v052 색 규칙: 분홍 = 적·적 미사일 / 주황 = 데브리(덩어리는 진하게). 모양도 다르게 (색약이어도 구분): 적 꼭짓점 괄호 · 데브리 마름모 끝 4점 · 미사일 X
                 Color c = enemy || proj ? EnemyCol : d.IsChunk ? ChunkCol : DebrisCol;
                 float big2 = enemy ? 1.3f + d.Size * 0.1f : d.IsChunk ? 1.5f : 1f;
-                float dist = Vector3.Distance(p, player.transform.position);
+                float dist = Vector3.Distance(p, me);
                 Vector3 vp = cam.WorldToViewportPoint(p);
                 bool behind = vp.z < 0f;
                 if (!behind && vp.x > 0f && vp.x < 1f && vp.y > 0f && vp.y < 1f)
@@ -388,7 +400,7 @@ namespace ProjectN
                     // v052 이름표 (Q15): 전술 뷰는 적 코드만
                     // v056 선외 활동: 테두리는 늘 · 이름·거리·상태는 조준점 둘레(NearAimPx) 안에 들어온 것만 (적·데브리 모두)
                     string tag = null;
-                    bool near = fp && lockT != d && (player.AimDebris == d || NearAim(sp, k));
+                    bool near = fp && lockT != d && (aimD == d || NearAim(sp, k));
                     if (enemy && d is Enemy e)
                     {
                         if (!fp) tag = e.Def.Code;
@@ -398,7 +410,7 @@ namespace ProjectN
                     else if (near) tag = (proj ? "미사일" : d.Label) + $" · {dist:0}m";
                     if (tag != null) Text(new Rect(sp.x - 110 * k, sp.y + s * 0.5f + 2 * k, 220 * k, uS * 1.4f), tag, small, c, TextAnchor.UpperCenter);
                 }
-                else if (fp)
+                else if (fp && !pilot)
                 {
                     if (dist <= FpEdgeRange) EdgeMark(vp, behind, c, enemy ? $"{((Enemy)d).Def.Code} {dist:0}" : $"{dist:0}", k, enemy ? 14f : d.IsChunk ? 16f : 11f);   // v052 1인칭은 80m 안 위협만
                 }
@@ -429,7 +441,7 @@ namespace ProjectN
                 string nm = hov is Enemy he ? he.Def.Name : hov.Kind == TargetKind.Projectile ? "미사일" : hov.Label;
                 Text(new Rect(r2.center.x - 140f * k, r2.y - uS * 1.5f, 280f * k, uS * 1.4f), nm, small, Color.white, TextAnchor.LowerCenter);
             }
-            if (!fp)
+            if (!fp || pilot)
                 for (int i = 0; i < EdgeBins; i++)
                 {
                     if (binN[i] == 0) continue;
@@ -647,7 +659,7 @@ namespace ProjectN
         //  빨강 데브리 · 주황 트리톤 덩어리 (범위 밖은 가장자리에 작게) · 네모 = 모듈 (초록 정상 · 노랑~빨강 다침 · 깜빡 잔해 · 회청 꺼짐)
         private void DrawRadar(float k)
         {
-            float R = orbit.Eva ? Upgrades.EvaRadar : 200f;   // v055 탑승: 정거장 중심 200m (v057 사수석도) · 선외 = OR-10N 센서 확장
+            float R = orbit.Eva ? Upgrades.EvaRadar : orbit.Piloting ? 300f : 200f;   // v055 탑승: 정거장 중심 200m (v057 사수석도) · 선외 = OR-10N 센서 확장 · v061 기체 300m
             float size = Mathf.Round(230 * k), rad = size * 0.5f, t = Mathf.Max(1f, 2f * k);
             Rect r = new Rect((16f + 30f * VisorInset) * k, (14f + 22f * VisorInset) * k, size, size);   // v043 1인칭은 바이저 안쪽으로
             float cx = r.center.x, cy = r.center.y;
@@ -658,7 +670,7 @@ namespace ProjectN
             Fill(new Rect(cx - 0.5f, r.y + t, 1f, size - t * 2f), grid);
             Text(new Rect(r.x, r.yMax + 2 * k, size, uS * 1.5f), $"레이더 {R:0}m", small, Dim, TextAnchor.UpperCenter);
 
-            Vector3 pp = player.transform.position;
+            Vector3 pp = MePos;
             Vector3 f = cam.transform.forward;
             f.y = 0f;
             if (f.sqrMagnitude < 1e-4f) { f = cam.transform.up; f.y = 0f; }
@@ -687,6 +699,10 @@ namespace ProjectN
             Fill(new Rect(cx - ps * 0.5f, cy - ps * 0.5f, ps, ps), Color.white);
             Fill(new Rect(cx - t * 0.5f, cy - ps * 2.5f, t, ps * 1.8f), Color.white);   // 보는 방향
         }
+
+        // v061 지금 '나'의 자리 (기체 조종 중이면 기체)
+        private Vector3 MePos => orbit != null && orbit.Piloting && HangarModule.Piloted != null && HangarModule.Piloted.Ship != null
+            ? HangarModule.Piloted.Ship.transform.position : player.transform.position;
 
         private static bool RadarPos(Vector3 v, Vector3 f, Vector3 rt, float range, float rad, float cx, float cy, out Vector2 p)
         {
@@ -831,9 +847,9 @@ namespace ProjectN
             float t = Mathf.Max(1f, 2f * k);   // v055 플레이어는 사령부 안 (표시 없음)
 
             ModuleSlot hs = hoverSlot != null ? hoverSlot : worldHover;   // v056 월드에서 마우스를 올린 자리도 (사령부 윗면처럼 틀이 없는 빈 자리)
-            if (hs != null && hs != player.Selected && ScreenRect(hs.WorldBounds, out Rect hr))
+            if (hs != null && hs != player.Selected && SlotRect(hs, out Rect hr))
                 Corners(new Rect(hr.x - 4 * k, hr.y - 4 * k, hr.width + 8 * k, hr.height + 8 * k), new Color(1f, 1f, 1f, 0.75f), t, Mathf.Max(6f, Mathf.Min(hr.width, hr.height) * 0.2f));
-            if (player.Selected != null && ScreenRect(player.Selected.WorldBounds, out Rect sr))
+            if (player.Selected != null && SlotRect(player.Selected, out Rect sr))
             {
                 float pad = 6 * k;
                 sr = new Rect(sr.x - pad, sr.y - pad, sr.width + pad * 2f, sr.height + pad * 2f);
@@ -876,7 +892,7 @@ namespace ProjectN
                 case ModuleType.RobotArm: return $"수리 {d.Stat[i]:0}/초 · 동력 {d.Power[i]:0}";
                 case ModuleType.Command: return $"내구도 {d.Hp[i]:0} · 동력 안 씀";   // v054
                 case ModuleType.Hangar: return $"기체 초당 피해 {d.Stat[i]:0} · 사거리 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
-                case ModuleType.MannedMissile: return $"미사일 {MannedTurret.SalvoSize}발 × {d.Stat[i] * MannedTurret.MissileDmgMul:0} · 표적 {5 + i}개까지 · 재장전 {d.Rate[i]:0.#}초 · 동력 {d.Power[i]:0}";   // v058
+                case ModuleType.MannedMissile: return $"미사일 {MannedTurret.SalvoSize}발 × {d.Stat[i] * MannedTurret.MissileDmgMul:0} · 표적 {5 + i * 2}개까지 · 재장전 {d.Rate[i]:0.#}초 · 동력 {d.Power[i]:0}";   // v058
                 case ModuleType.MannedGatling: return $"초당 {d.Rate[i]:0}발 × {d.Stat[i]:0.#} · 사거리 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
                 case ModuleType.MannedRail: return $"관통 {d.Stat[i]:0} · {d.Rate[i]:0.#}초마다 · 사거리 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
             }
@@ -1118,17 +1134,21 @@ namespace ProjectN
             DrawHelpColumn(new Rect(area.x, area.y, colW, area.height), k, new[]
             {
                 "#탑승 (사령부 운용)",
-                "WASD · 끌기|정거장 둘레로 카메라 · 휠 확대·축소",
+                "화살표 · 끌기|정거장 둘레로 카메라 · 휠 확대·축소",
                 "좌클릭|모듈·확장 가능한 모듈·적 선택 (누르고 있으면 다친 모듈 원격 수리)",
-                "Q E R / Z X C|명령판 (건설·강화·전원·해체) · 사령부: E 슈트 강화 · R OR-10N 강화",
-                "Tab|다음 모듈",
-                "B|선외 활동 (에어록으로 나감)",
+                "Q W E / A S D / Z X|명령판 (건설·강화·전원·해체) · 사령부: W 슈트 강화 · E OR-10N 강화",
+                "Tab|다음 모듈 (명령판 위 탭)",
+                "F|선외 활동 (에어록으로 나감)",
+                "유인 포탑 고르고 W|사수석 탑승 · A · S = 보조 모듈 Q · E 자리 (Lv3) · Z 동력 · X 해체",
                 "Esc|강화 창 닫기 → 선택 해제 → 메뉴",
                 "#사수석 (유인 포탑)",
                 "마우스 · 좌클릭|조준 · 사격 (개틀링은 과열 주의 · 아래로 30°, 개틀링 22°)",
                 "미사일 포탑|원 안에 적을 넣으면 저절로 잠금 → 조준 완료 → 18발 (좌클릭 = 바로 발사)",
-                "우클릭|확대",
-                "F|내리기 (포탑 옆에서 선외 활동)",
+                "우클릭|개틀링 집중 사격 · 레일건 급속 3연사 (재사용 12초) · 미사일 무유도 로켓 연사",
+                "휠|사수 카메라 거리 (끝까지 당기면 조종석 시점)",
+                "보조 모듈 VLS·마이크로|키를 누르고 있으면 ( ) 안 적 잠금 → 떼면 발사",
+                "Q · E|보조 모듈 (Lv3, 주무기와 동시에)",
+                "F|내리기 (선외 활동에서 탔으면 포탑 옆 · 콘솔에서 탔으면 콘솔)",
             });
             DrawHelpColumn(new Rect(area.x + colW + 40 * k, area.y, colW, area.height), k, new[]
             {
@@ -1479,6 +1499,41 @@ namespace ProjectN
         }
 
         // 월드 상자를 화면 사각형으로 (카메라 뒤에 걸치면 false)
+        // v060 모듈 선택 테두리: 상자 콜라이더는 돌아간 상자의 꼭짓점 8개를 찍어 (대각으로 놓인 격납고의 세상 축 상자가 너무 커서)
+        private bool SlotRect(ModuleSlot s, out Rect r)
+        {
+            r = default;
+            Collider[] cs = s.Module != null ? s.Module.Targets : null;
+            if (cs == null || cs.Length == 0) return ScreenRect(s.WorldBounds, out r);
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            bool any = false;
+            foreach (Collider c in cs)
+            {
+                if (c == null || !c.enabled) continue;
+                if (c is BoxCollider bc)
+                {
+                    Vector3 h = bc.size * 0.5f;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        Vector3 p = bc.transform.TransformPoint(bc.center + new Vector3((i & 1) == 0 ? -h.x : h.x, (i & 2) == 0 ? -h.y : h.y, (i & 4) == 0 ? -h.z : h.z));
+                        Vector3 vp = cam.WorldToViewportPoint(p);
+                        if (vp.z <= 0f) return false;
+                        float sx = vp.x * Screen.width, sy = (1f - vp.y) * Screen.height;
+                        x0 = Mathf.Min(x0, sx); x1 = Mathf.Max(x1, sx); y0 = Mathf.Min(y0, sy); y1 = Mathf.Max(y1, sy);
+                    }
+                    any = true;
+                }
+                else if (ScreenRect(c.bounds, out Rect cr))
+                {
+                    x0 = Mathf.Min(x0, cr.xMin); x1 = Mathf.Max(x1, cr.xMax); y0 = Mathf.Min(y0, cr.yMin); y1 = Mathf.Max(y1, cr.yMax);
+                    any = true;
+                }
+            }
+            if (!any) return ScreenRect(s.WorldBounds, out r);
+            r = Rect.MinMaxRect(x0, y0, x1, y1);
+            return true;
+        }
+
         private bool ScreenRect(Bounds b, out Rect r)
         {
             r = default;

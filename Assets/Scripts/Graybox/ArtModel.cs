@@ -76,6 +76,7 @@ namespace ProjectN
         }
 
         // 재질 + UV를 나눌 텍스처 한 장 크기(미터). fit = 면 묶음에 텍스처를 한 장으로 맞춤 (분사구 불빛)
+        public static readonly Color TurretTint = new Color(0.85f, 0.86f, 0.87f);
         public static Material Mat(MatJ j, out Vector2 tile, out bool fit)
         {
             string kind = j != null && j.kind != null ? j.kind : "dark";
@@ -96,8 +97,10 @@ namespace ProjectN
             if (kind == "atlas")
             {
                 // v047 아틀라스: 색은 흰색(텍스처 그대로) · 발광 맵이 있으면 분사구 등만 빛남
-                m = GB.Lit(Color.white, 0.25f);
                 string tn = j != null && !string.IsNullOrEmpty(j.tex) ? j.tex : "hero_atlas";
+                // v059 유인 포탑·보조 모듈: 너무 하얘 정거장과 따로 놂 → 색을 곱해 톤 다운 (정거장 외벽 재질 ×0.9 · 매끈함 0.1과 비슷하게) + 덜 번들거리게
+                bool turret = tn.StartsWith("mt_") || tn.StartsWith("aux_") || tn == "hero_atlas";   // v061 주인공 기체도 (아틀라스 색은 retex_hero.py로 정거장 팔레트)
+                m = turret ? GB.Lit(TurretTint, 0.1f) : GB.Lit(Color.white, 0.25f);
                 Texture2D at = PanelTex(tn);
                 if (at != null) m.SetTexture("_BaseMap", at);
                 Texture2D et = PanelTex(tn + "_emi");
@@ -111,6 +114,13 @@ namespace ProjectN
                 Texture2D pt = PanelTex(pfile);
                 if (pt != null) m.SetTexture("_BaseMap", pt);
                 if (toon) Emit(m, c * 0.22f);
+            }
+            else if (kind == "visor")
+            {
+                // v060 유인 포탑 캐노피 = 우주인 헬멧 바이저 금박 (PlayerModel "gold"와 같은 값): 금속성 + 매끈 + 은은한 금빛 발광
+                m = GB.Lit(new Color(0.86f, 0.64f, 0.24f), 0.82f);
+                m.SetFloat("_Metallic", 0.85f);
+                Emit(m, new Color(0.32f, 0.22f, 0.06f));
             }
             else if (kind == "glass")
             {

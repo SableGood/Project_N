@@ -9,6 +9,8 @@ namespace ProjectN
     //  v057 명령판 = 정사각 버튼 3×3, 정거장 상태창과 같은 크기의 정사각 판
     //  오른쪽 위 = 자원 가로 막대(He-3 · 동력) + 메뉴 버튼 · 알림·경고는 OR-10N 교신 (GrayboxHUD.Comms) · 왼쪽 위 = 레이더(200m)
     //  명령판: 윗 두 줄 = 고른 모듈 (Q E R / Z X C) · 아랫줄 = Tab 다음 모듈 · B 선외 활동 (v057 G 포탑 사수는 뺌 — 밖에서 F · v058 V 시점은 뺌 — 밖에서 V)
+    //  v059 단축키 = 자판 모양 그대로 Q W E / A S D / Z X F (F = 선외 활동, 오른쪽 아래 고정) · Tab(다음 모듈)은 명령판 위 탭으로 (예전 '탑승 · 사령부 운용' 글 자리)
+    //       유인 포탑: W = 탑승(사수석) · A·S = 보조 모듈 Q·E 자리 (v060 Lv3) · Z = 동력 차단/복구 · X = 해체 · 탑승 카메라 이동은 화살표 키
     //    윗줄 = 건설 / 강화·갈래 / 격납고 출격·자동 · 사령부는 강화 + 유인 포탑 (아랫줄에 3종 건설, 지었으면 포탑 고르기)
     //    가운데 줄 = 전원 · 해체
     //  모듈 정보가 모듈 옆에 뜨던 오른쪽 선택 창(v054까지)을 대신함. 글자는 도트 글꼴 12배수, 색은 Project_D 메뉴 색 + 색 규칙
@@ -25,14 +27,16 @@ namespace ProjectN
             public int pips, pipMax;   // v057 강화 단계 (오른쪽 위 작은 칸)
             public bool buy;           // v057 살 수 있는 건설·강화 (바탕을 밝힘)
         }
-        // v057 사령부 명령판 하위 창 (스타크래프트 일꾼 B·V처럼): 0 = 사령부 명령 · 1 = 슈트 강화 · 2 = OR-10N 강화
+        // v057 사령부 명령판 하위 창 (스타크래프트 일꾼 B·V처럼): 0 = 사령부 명령 · 1 = 슈트 강화 · 2 = OR-10N 강화 · v059 3·4 = 유인 포탑 보조 모듈 Q·E 고르기
         private int cmdPage;
         private ModuleSlot cmdPageOf;
         public bool CmdPageOpen => cmdPage != 0;
         public void CmdPageBack() { cmdPage = 0; Sfx.Play("ui.click"); }
         private readonly List<Cmd> cmds = new List<Cmd>();
-        private static readonly Key[] SlotKeys = { Key.Q, Key.E, Key.R, Key.Z, Key.X, Key.C };   // v057 3×3: 윗 두 줄 6칸
-        private static readonly string[] SlotKeyText = { "Q", "E", "R", "Z", "X", "C" };
+        private StationSection dismantleOf;   // v059 해체 확인 (두 번 누름)
+        private float dismantleArm;
+        private static readonly Key[] SlotKeys = { Key.Q, Key.W, Key.E, Key.A, Key.S, Key.D, Key.Z, Key.X };   // v059 3×3 중 8칸 (오른쪽 아래 F = 선외 활동)
+        private static readonly string[] SlotKeyText = { "Q", "W", "E", "A", "S", "D", "Z", "X" };
         private string cmdTipA, cmdTipB;
         private readonly List<Rect> uiRects = new List<Rect>();
         private Rect resRect;
@@ -119,14 +123,21 @@ namespace ProjectN
             if (cInfo.width > 120f * k) DrawModuleInfo(cInfo, k);
             DrawPreview(cPortrait, k);
             DrawCommandCard(cCard, k);
-            // 명령판 위 탭: 지금 상태
-            string tab = "탑승 · 사령부 운용";
-            float tw = label.CalcSize(new GUIContent(tab)).x + 28f * k, th = Mathf.Round(uL * 1.4f);
+            // v059 명령판 위 탭 = Tab 다음 모듈 버튼 (예전 '탑승 · 사령부 운용' 글 자리)
+            string tab = "다음 모듈";
+            float kw = Mathf.Round(uL * 2.4f);
+            float tw = label.CalcSize(new GUIContent(tab)).x + kw + 30f * k, th = Mathf.Round(uL * 1.4f);
             Rect tr = new Rect(right.xMax - tw, right.y - th, tw, th);
+            bool hov = tr.Contains(Event.current.mousePosition);
             Fill(tr, ConsoleBg);
+            if (hov) Fill(tr, new Color(Accent.r, Accent.g, Accent.b, 0.16f));
             Fill(new Rect(tr.x, tr.y, tr.width, lw), Accent);
-            Fill(new Rect(tr.x + 10f * k, tr.center.y - 3f * k, 6f * k, 6f * k), SelectCol);
-            Text(new Rect(tr.x + 20f * k, tr.y, tr.width - 20f * k, tr.height), tab, label, MenuText, TextAnchor.MiddleLeft, false);
+            Rect kr = new Rect(tr.x + 8f * k, tr.y + 4f * k, kw, tr.height - 6f * k);
+            Fill(kr, new Color(Accent.r, Accent.g, Accent.b, hov ? 0.95f : 0.75f));
+            Text(kr, "Tab", small, new Color(0.03f, 0.05f, 0.06f), TextAnchor.MiddleCenter, false);
+            Text(new Rect(kr.xMax + 8f * k, tr.y, tr.width - kw - 16f * k, tr.height), tab, label, hov ? Color.white : MenuText, TextAnchor.MiddleLeft, false);
+            if (hov) { cmdTipA = "다음 모듈 선택 (Tab)"; cmdTipB = null; DrawCmdTip(k); }
+            if (GUI.Button(tr, GUIContent.none, GUIStyle.none)) { Sfx.Play("ui.click"); SelectNext(); }
             uiRects.Add(tr);
         }
 
@@ -269,7 +280,7 @@ namespace ProjectN
             Fill(new Rect(x, ly - 4f * k, w, 1f), PanelLine);
             if (tipA == null && !m.IsHub)
             {
-                if (node == null && m.Level < ModuleDefs.MaxLevel) { tipA = $"다음 Lv{m.Level + 1} · He-3 {station.UpgradeCost(m)}"; tipB = StatText(m.Type, m.Def, m.Level + 1); }
+                if (node == null && m.Level < m.MaxLevel) { tipA = $"다음 Lv{m.Level + 1} · He-3 {station.UpgradeCost(m)}"; tipB = StatText(m.Type, m.Def, m.Level + 1); }
                 else if (node != null)
                 {
                     List<TechNode> kids = TechTree.Children(node);
@@ -399,7 +410,38 @@ namespace ProjectN
                     tipB = max ? u.Effect[u.Max - 1] : $"{u.Effect[lv]} · {u.Desc}",
                 });
             }
-            Put(5, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "사령부 명령으로 돌아감", tipB = null });
+            Put(7, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "사령부 명령으로 돌아감", tipB = null });
+        }
+
+        // v059 유인 포탑 보조 모듈 고르기 (자리 slot = 0 Q · 1 E): 6종 · 떼기 · 뒤로
+        private void BuildAuxPage(MannedTurret mt, int slot)
+        {
+            string key = slot == 0 ? "Q" : "E", other = slot == 0 ? "E" : "Q";
+            for (int k = 0; k < AuxDefs.Order.Length; k++)
+            {
+                AuxType at = AuxDefs.Order[k];
+                AuxDef d = AuxDefs.Of(at);
+                bool here = mt.AuxOf(slot) == at, there = mt.AuxOf(1 - slot) == at;   // v061 같은 종류 두 개도 됨
+                bool can = !here && !station.Dead && station.He3 >= d.Cost;
+                Put(k, new Cmd
+                {
+                    label = d.Short, sub = here ? "장착됨" : $"{d.Cost}", enabled = can, buy = can, on = here, icon = d.Attack ? 10 : 1,
+                    tex = TechIcons.ForAux(at),
+                    act = () =>
+                    {
+                        if (!station.SpendHe3(d.Cost)) return;
+                        mt.SetAux(slot, at);
+                        Sfx.Play("st.upgrade");
+                        Comms.Say($"보조 모듈 장착: {d.Name} ({key}). {d.Role}.", CommsKind.Info, 3.5f);
+                        cmdPage = 0;
+                    },
+                    tipA = $"{key} 자리 · {d.Name} ({(d.Attack ? "공격" : "방어")}) · He-3 {d.Cost}" + (there ? $" · {other} 자리와 같은 종류 (둘 다 씀)" : ""),
+                    tipB = $"{d.Desc} · {d.Role}",
+                });
+            }
+            bool has = mt.AuxOf(slot) != AuxType.None;
+            Put(6, new Cmd { label = "떼기", sub = has ? AuxDefs.Of(mt.AuxOf(slot)).Short : "비어 있음", enabled = has, icon = 2, act = () => { mt.SetAux(slot, AuxType.None); cmdPage = 0; }, tipA = $"{key} 자리 보조 모듈 떼기 (He-3은 돌려받지 않음)", tipB = null });
+            Put(7, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "포탑 명령으로 돌아감", tipB = null });
         }
 
         private ModuleSlot TopSlot()
@@ -415,6 +457,12 @@ namespace ProjectN
             if (slot != cmdPageOf) { cmdPageOf = slot; cmdPage = 0; }
             if (slot == null || station.Dead) return;
             StationSection m = slot.Module;
+            if (m != null && cmdPage >= 3)
+            {
+                MannedTurret pmt = m.GetComponent<MannedTurret>();
+                if (pmt != null && pmt.AuxUnlocked) { BuildAuxPage(pmt, cmdPage - 3); return; }
+                cmdPage = 0;
+            }
             if (m != null && m.IsHub && cmdPage != 0) { BuildUpgradePage(cmdPage == 1 ? UpTrack.Suit : UpTrack.Orion); return; }
             if (m == null)
             {
@@ -427,7 +475,7 @@ namespace ProjectN
             if (node != null)
             {
                 List<TechNode> kids = TechTree.Children(node);
-                for (int i = 0; i < kids.Count && i < 3; i++)
+                for (int i = 0; i < kids.Count && i < 6; i++)   // v060 갈래 4개(소총 → SMG·정밀·중화기·저격)도 다 보이게 (예전 3개까지라 저격이 빠짐)
                 {
                     TechNode kid = kids[i];
                     StationSection m2 = m;
@@ -443,7 +491,7 @@ namespace ProjectN
             }
             else
             {
-                bool maxed = m.Level >= ModuleDefs.MaxLevel;
+                bool maxed = m.Level >= m.MaxLevel;
                 int cost = station.UpgradeCost(m);
                 StationSection m2 = m;
                 string mk2 = ModuleDefs.IsManned(m.Type) && m.Level + 1 == TurretModel.Mk2Level && TurretModel.CodeOf(m.Type, TurretModel.Mk2Level) != TurretModel.CodeOf(m.Type) ? " · 강화판 모델" : "";
@@ -475,46 +523,97 @@ namespace ProjectN
                     {
                         label = "포탑", sub = $"Lv{top.Module.Level}", enabled = true, icon = 7, tex = TypeIcon(top.Module.Type),
                         act = () => player.Selected = t2,
-                        tipA = "유인 포탑 고르기 (강화·전원·해체)", tipB = ModuleName(top.Module),
+                        tipA = "유인 포탑 고르기 (강화·전원·보조 모듈·해체)", tipB = ModuleName(top.Module),
                     });
+                    MannedTurret tmt = top.Module.GetComponent<MannedTurret>();
+                    if (tmt != null)   // v059 사령부에서 바로 사수석으로
+                        Put(4, new Cmd
+                        {
+                            label = "포탑 탑승", sub = "사수석", enabled = tmt.Live, icon = 7,
+                            act = () => player.BoardTurret(tmt),
+                            tipA = "유인 포탑 사수석에 탐 · F = 내려서 탑승 콘솔로", tipB = tmt.Live ? null : "작동 불가 (손상·동력)",
+                        });
                 }
                 return;
+            }
+            MannedTurret mt = m.GetComponent<MannedTurret>();
+            if (mt != null)
+            {
+                // v059 W = 탑승 (사수석, 내리면 탑승 콘솔로) · v060 A·S = 보조 모듈 Q·E 자리 (Lv3) — Z·X는 동력·해체
+                MannedTurret mt2 = mt;
+                Put(1, new Cmd
+                {
+                    label = "탑승", sub = "사수석", enabled = mt.Live, icon = 7, tex = TypeIcon(m.Type),
+                    act = () => player.BoardTurret(mt2),
+                    tipA = "유인 포탑 사수석에 탐 · F = 내려서 탑승 콘솔로", tipB = mt.Live ? null : "작동 불가 (손상·동력)",
+                });
+                bool un = mt.AuxUnlocked;
+                for (int i = 0; i < 2; i++)
+                {
+                    int si = i;
+                    AuxType at = mt.AuxOf(i);
+                    string key = i == 0 ? "Q" : "E";
+                    Put(3 + i, new Cmd
+                    {
+                        label = at == AuxType.None ? $"보조 {key}" : AuxDefs.Of(at).Short, sub = !un ? "Lv3 필요" : at == AuxType.None ? "비어 있음" : "교체",
+                        enabled = un && intact, buy = un && intact && at == AuxType.None, icon = 10, tex = at != AuxType.None ? TechIcons.ForAux(at) : null,
+                        act = () => cmdPage = 3 + si,
+                        tipA = !un ? $"보조 모듈 {key} 자리: 포탑 Lv3(3단계)부터" : at == AuxType.None ? $"보조 모듈 {key} 자리: 공격 3종 · 방어 3종 중 고르기" : $"보조 모듈 {key}: {AuxDefs.Of(at).Name} (교체)",
+                        tipB = at != AuxType.None ? AuxDefs.Of(at).Desc : "사수석에서 " + key + " 키로 씀 (주무기와 동시에)",
+                    });
+                }
             }
             HangarModule hg = m.GetComponent<HangarModule>();
             if (hg != null)
             {
+                // v061 W = 즉시 출격(오토 파일럿 호위) / 귀환 · E = 오토 파일럿 켜고 끔 · D = 탑승 출격 (직접 조종)
                 bool docked = hg.State == HangarModule.Mode.Docked;
                 Put(1, new Cmd
                 {
-                    label = docked ? "출격" : "귀환", sub = $"{hg.Energy01 * 100f:0}%", enabled = docked ? hg.CanLaunch : hg.State == HangarModule.Mode.Escort, icon = docked ? 3 : 4,
+                    label = docked ? "즉시 출격" : "귀환", sub = $"{hg.Energy01 * 100f:0}%", enabled = docked ? hg.CanLaunch : hg.State == HangarModule.Mode.Escort, icon = docked ? 3 : 4,
                     act = () => { if (hg.State == HangarModule.Mode.Docked) hg.Launch(); else hg.Recall(); },
-                    tipA = docked ? "주인공 기체 출격" : "주인공 기체 귀환", tipB = hg.StatusText,
+                    tipA = docked ? "주인공 기체 즉시 출격 · 오토 파일럿이 정거장 둘레를 호위 비행" : "주인공 기체 귀환", tipB = hg.StatusText,
                 });
                 Put(2, new Cmd
                 {
-                    label = "자동 출격", sub = hg.AutoLaunch ? "켜짐" : "꺼짐", enabled = true, on = hg.AutoLaunch, icon = 5,
+                    label = "오토 파일럿", sub = hg.AutoLaunch ? "켜짐" : "꺼짐", enabled = true, on = hg.AutoLaunch, icon = 5,
                     act = () => hg.AutoLaunch = !hg.AutoLaunch,
-                    tipA = "자동 출격: 적이 150m 안에 오면 스스로 나감", tipB = null,
+                    tipA = $"오토 파일럿: 적이 {HangarModule.AutoRange:0}m 안에 오면 스스로 출격해 호위 · 에너지가 떨어지면 귀환", tipB = null,
+                });
+                string hb = hg.BoardBlock;
+                Put(5, new Cmd
+                {
+                    label = "탑승 출격", sub = hb == null ? "직접 조종" : docked ? $"{hg.Energy01 * 100f:0}%" : "출격 중", enabled = hb == null, buy = hb == null, icon = 3,
+                    act = () => player.BoardHero(hg),
+                    tipA = "HERO01에 타서 격납고에서 발진 · 직접 조종", tipB = hb ?? "WASD 이동 · Space/Ctrl 위아래 · Shift 부스트 · 좌클릭 기관포 · V·휠 시점 · F 자동 귀환",
                 });
             }
             if (!m.IsCore)
             {
                 StationSection m2 = m;
-                Put(3, new Cmd
+                Put(6, new Cmd   // v060 Z = 동력 차단·복구 (예전 A '전원 끔')
                 {
-                    label = m.ManualOff ? "전원 켬" : "전원 끔", sub = $"동력 {m.PowerNeed:0}", enabled = true, on = !m.ManualOff, icon = 1,
+                    label = m.ManualOff ? "동력 복구" : "동력 차단", sub = $"동력 {m.PowerNeed:0}", enabled = true, on = !m.ManualOff, icon = 1,
                     act = () => m2.ManualOff = !m2.ManualOff,
-                    tipA = m.ManualOff ? "전원 켜기" : "전원 끄기 (동력을 아낌)", tipB = $"이 모듈 동력 {m.PowerNeed:0} · 정거장 {station.PowerDemand:0}/{station.PowerOut:0}",
+                    tipA = m.ManualOff ? "동력 복구" : "동력 차단 (동력을 아낌)", tipB = $"이 모듈 동력 {m.PowerNeed:0} · 정거장 {station.PowerDemand:0}/{station.PowerOut:0}",
                 });
-                if (m.Def.Fixed) Put(4, new Cmd { label = "해체", sub = "고정", enabled = false, icon = 2, tipA = "고정 모듈은 해체할 수 없음" });
+                if (m.Def.Fixed) Put(7, new Cmd { label = "해체", sub = "고정", enabled = false, icon = 2, tipA = "고정 모듈은 해체할 수 없음" });   // v060 X = 해체
                 else
                 {
                     bool canD = station.CanDismantle(m);
                     int refund = station.RefundOf(m);
-                    Put(4, new Cmd
+                    bool armed = dismantleOf == m && Time.unscaledTime < dismantleArm;
+                    Put(7, new Cmd
                     {
-                        label = "해체", sub = canD ? $"+{refund}" : "막힘", enabled = canD, icon = 2,
-                        act = () => station.Dismantle(m2),
+                        label = armed ? "한 번 더" : "해체", sub = canD ? (armed ? "누르면 해체" : $"+{refund}") : "막힘", enabled = canD, on = armed, icon = 2,
+                        act = () =>
+                        {
+                            // v059 실수 방지: 두 번 눌러야 해체
+                            if (dismantleOf == m2 && Time.unscaledTime < dismantleArm) { dismantleOf = null; station.Dismantle(m2); return; }
+                            dismantleOf = m2;
+                            dismantleArm = Time.unscaledTime + 1.6f;
+                            Alerts.Push($"해체: 1.6초 안에 한 번 더 누름 (He-3 +{refund})", Threat, 1.6f);
+                        },
                         tipA = canD ? $"해체 · He-3 +{refund} 돌려받음" : "바깥 모듈을 먼저 해체", tipB = m.State == SectionState.Wrecked ? "잔해는 절반만 돌려받음" : null,
                     });
                 }
@@ -534,6 +633,7 @@ namespace ProjectN
                 return;
             }
             if (GB.Pressed(Key.Tab)) SelectNext();
+            if (GB.Pressed(Key.F)) { Sfx.Play("ui.click"); player.RequestEva(); }   // v059 선외 활동 = F (탑승도 F)
         }
 
         // Tab: 다음 모듈 (자리 순서대로, 지은 것만)
@@ -593,23 +693,18 @@ namespace ProjectN
             float b = Mathf.Floor(Mathf.Min(r.width, r.height) - pad * 2f - gap * 2f) / 3f;
             b = Mathf.Floor(b);
             float ox = r.x + Mathf.Round((r.width - b * 3f - gap * 2f) * 0.5f), oy = r.y + Mathf.Round((r.height - b * 3f - gap * 2f) * 0.5f);
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 8; i++)
             {
                 Rect cr = new Rect(ox + (i % 3) * (b + gap), oy + (i / 3) * (b + gap), b, b);
                 Cmd c = i < cmds.Count ? cmds[i] : default;
                 CmdButton(cr, SlotKeyText[i], c, k);
             }
-            float y3 = oy + 2f * (b + gap);
+            // v059 오른쪽 아래 F = 선외 활동 (고정)
             bool tp = orbit.LastEva == OrbitCamera.View.Tp;
-            Cmd[] glob =
-            {
-                new Cmd { label = "다음 모듈", sub = null, enabled = true, icon = 6, act = SelectNext, tipA = "다음 모듈 선택", tipB = null },
-                new Cmd { label = "선외 활동", sub = orbit.EvaLocked ? $"{orbit.EvaLockUntil - Time.time:0}초" : tp ? "3인칭" : "1인칭", enabled = !orbit.EvaLocked, icon = 8, act = () => player.RequestEva(), tipA = "선외 활동: 에어록으로 나가 직접 싸움 · 나가서 V = 1인칭/3인칭", tipB = "돌아올 땐 사령부를 겨누고 F (B = 생명선 회수) · 유인 포탑도 겨누고 F" },
-            };
-            string[] gk = { "Tab", "B" };   // v058 V(시점)는 뺌 — 선외 활동 중 V로 바꿈
-            for (int i = 0; i < 3; i++) CmdButton(new Rect(ox + i * (b + gap), y3, b, b), i < glob.Length ? gk[i] : "", i < glob.Length ? glob[i] : default, k);
+            Cmd eva = new Cmd { label = "선외 활동", sub = orbit.EvaLocked ? $"{orbit.EvaLockUntil - Time.time:0}초" : tp ? "3인칭" : "1인칭", enabled = !orbit.EvaLocked, icon = 8, act = () => player.RequestEva(), tipA = "선외 활동 (F): 에어록으로 나가 직접 싸움 · 나가서 V = 1인칭/3인칭", tipB = "돌아올 땐 사령부를 겨누고 F (B = 생명선 회수) · 유인 포탑도 겨누고 F" };
+            CmdButton(new Rect(ox + 2f * (b + gap), oy + 2f * (b + gap), b, b), "F", eva, k);
             uiRects.Add(r);
-            if (cmdPage != 0) Text(new Rect(r.x, r.y - uS * 1.6f, r.width - 4f * k, uS * 1.5f), cmdPage == 1 ? "슈트 강화" : "OR-10N 강화", small, Accent, TextAnchor.MiddleRight);
+            if (cmdPage != 0) Text(new Rect(r.x + 4f * k, r.y - uS * 1.6f, r.width * 0.5f, uS * 1.5f), cmdPage == 1 ? "슈트 강화" : cmdPage == 2 ? "OR-10N 강화" : cmdPage == 3 ? "보조 모듈 Q" : "보조 모듈 E", small, Accent, TextAnchor.MiddleLeft);   // v059 오른쪽은 Tab 탭
             DrawCmdTip(k);
         }
 

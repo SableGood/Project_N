@@ -280,7 +280,7 @@ namespace ProjectN
         //  다른 자리와 겹치거나 MaxReach 밖이면 안 만듦 (예전처럼 먼저 생긴 자리가 차지하지만, 이 규칙에선 겹치는 일이 거의 없음)
         private void Expand(ModuleSlot p)
         {
-            if (p == null || p.Fixed || p.Expanded || p.Top) return;
+            if (p == null || p.Fixed || p.Expanded || p.Top || p.Special) return;
             if (p.Module != null && (p.Module.Type == ModuleType.Hangar || ModuleDefs.IsManned(p.Module.Type))) return;   // v054 격납고·유인 포탑은 더 안 뻗음 (해체 뒤 다른 모듈이면 그때)
             p.Expanded = true;
             if (p.Pod) return;
@@ -366,8 +366,8 @@ namespace ProjectN
         }
 
         // 레벨 모듈(코어·테더·추진기·로봇팔)
-        public int UpgradeCost(StationSection m) => m != null && m.Node == null && m.Level < ModuleDefs.MaxLevel ? m.Def.Upgrade[m.Level - 1] : 0;
-        public bool CanUpgrade(StationSection m) => !Dead && m != null && m.Node == null && m.State == SectionState.Intact && m.Level < ModuleDefs.MaxLevel && He3 >= UpgradeCost(m);
+        public int UpgradeCost(StationSection m) => m != null && m.Node == null && m.Level < m.MaxLevel ? m.Def.Upgrade[m.Level - 1] : 0;
+        public bool CanUpgrade(StationSection m) => !Dead && m != null && m.Node == null && m.State == SectionState.Intact && m.Level < m.MaxLevel && He3 >= UpgradeCost(m);
 
         public bool Upgrade(StationSection m)
         {
@@ -469,6 +469,9 @@ namespace ProjectN
 
             // v054 사령부 윗면: 유인 포탑 자리 (빈 자리, 3종 중 1기)
             st.AddSlot("Top", ModuleSlot.TopGeom(), false, ModuleType.Core, ghost).Top = true;
+            // v059 사령부 대각(남서·북동) 특수 모듈 자리 — 격납고 (사방 기능 모듈 자리와 다른 굵은 붐 + 도킹 고리). 사방 자리보다 먼저 만들어 격납고 부피 근처로 곁가지가 안 뻗게
+            st.AddSlot("SpecialSW", ModuleSlot.SpecialGeom(new Vector3(-1f, 0f, -1f).normalized), false, ModuleType.Core, ghost);
+            st.AddSlot("SpecialNE", ModuleSlot.SpecialGeom(new Vector3(1f, 0f, 1f).normalized), false, ModuleType.Core, ghost);
 
             // 기능 모듈 자리 4개 (사방): 서쪽은 비워 둠 (건설해 볼 자리)
             // v029 위로 쌓기는 일단 막음 (위·아래 확장의 동기는 새 모듈·정거장 종류와 같이 다시 정함)

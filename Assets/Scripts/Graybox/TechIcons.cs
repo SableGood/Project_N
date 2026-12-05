@@ -49,6 +49,8 @@ namespace ProjectN
         }
 
         public static Texture ForEnemy(string code) => code == null ? null : Request("EN_" + code);
+        // v059 유인 포탑 보조 모듈 그림 (3단계 파랑)
+        public static Texture ForAux(AuxType t) => t == AuxType.None ? null : Request(TurretModel.AuxCode((int)t));
 
         private static Texture Request(string key)
         {
@@ -164,6 +166,7 @@ namespace ProjectN
         // v058 지금 있는 모듈·적의 보이는 메시를 무대에 복사 (메시·재질은 같이 씀). 모듈은 ModulePreview처럼 몸에서 40m 넘는 부품(채집관 끝)은 뺌
         private static bool BuildLive(string key, Transform stage)
         {
+            if (key.StartsWith("AUX_")) return TurretModel.Build(key, stage, Vector3.zero, 1f, false, 3) != null;
             if (key.StartsWith("EN_"))
             {
                 string code = key.Substring(3);

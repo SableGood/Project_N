@@ -14,6 +14,7 @@ namespace ProjectN
         public Vector3 JointCenter;
         public Quaternion JointRot;
         public float JointLen;       // v054 연결관 길이 (0 = 1.6m) — 추진기 버팀대는 길게
+        public bool Special;         // v059 사령부 대각 특수 모듈 자리 (격납고) — 굵은 사각 붐 + 도킹 고리 (일반 연결관과 다른 모양·크기)
     }
 
     // 정거장 모듈 자리
@@ -23,7 +24,7 @@ namespace ProjectN
     //  - v016 확장: 기능 모듈을 지으면 그 가장자리에 연결관 + 빈 자리가 생김 (가로 모듈: 바깥 끝 앞 · 연결부 양옆 / 세운 모듈: 연결부 사방)
     //    부모 자리에 모듈이 없거나 잃으면 자식 자리는 숨고(Attached), 지어진 자식 모듈은 같이 떨어져 나감
     //  - v054 세로 줄: 위부터 사령부(가운데, 융합로의 1.5배) → 융합로 코어 → 궤도 테더 → 채집관. 추진기 4개는 코어 대각선(버팀대 3.6m)
-    //    사방 기능 모듈은 사령부 옆면에서, 사령부 윗면 = 유인 포탑 자리(Top), 사령부 바로 옆 자리(HubSide)엔 격납고도 지을 수 있음
+    //    사방 기능 모듈은 사령부 옆면에서, 사령부 윗면 = 유인 포탑 자리(Top), 사령부 바로 옆 자리(HubSide) · v059 격납고는 사령부 대각(남서·북동) 특수 자리(Special)에만
     public class ModuleSlot : MonoBehaviour
     {
         public const float CmdApothem = Hull.BigApothem * 1.5f, CmdLength = Hull.ModuleLength * 1.5f;   // 5.85 · 9.6m
@@ -34,10 +35,12 @@ namespace ProjectN
         public static float TetherY => CoreY - (Hull.ModuleLength + Hull.JointSize);                     // -17.6
 
         public bool Top { get; set; }   // v054 사령부 윗면 (유인 포탑)
-        public bool HubSide => Parent == null && !Fixed && !Top && !Vertical && Depth == 1 && !Pod;
-        private static readonly ModuleType[] HubOptions = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm, ModuleType.Hangar };
+        public bool Special => Geom.Special;   // v059 사령부 대각(남서·북동) 특수 모듈 자리 — 격납고는 여기에만
+        public bool HubSide => Parent == null && !Fixed && !Top && !Special && !Vertical && Depth == 1 && !Pod;
+        private static readonly ModuleType[] HubOptions = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };   // v059 격납고는 특수 자리로 옮김
+        private static readonly ModuleType[] SpecialOptions = { ModuleType.Hangar };
         // 이 자리에 지을 수 있는 종류 (선택 창 버튼)
-        public ModuleType[] BuildOptions => Fixed ? new[] { FixedType } : Top ? ModuleDefs.Manned : HubSide ? HubOptions : ModuleDefs.Buildable;
+        public ModuleType[] BuildOptions => Fixed ? new[] { FixedType } : Top ? ModuleDefs.Manned : Special ? SpecialOptions : HubSide ? HubOptions : ModuleDefs.Buildable;
         public Station Station { get; private set; }
         public SlotGeom Geom { get; private set; }
         public Vector3 Dir => Geom.Dir;
@@ -73,6 +76,21 @@ namespace ProjectN
                 Dir = dir, Rot = rot, Shape = Hull.Small,
                 Center = dir * (surface + Hull.JointSize + Hull.ModuleLength * 0.5f),
                 HasJoint = true, JointCenter = dir * (surface + Hull.JointSize * 0.5f), JointRot = rot,
+            };
+        }
+
+        // v059 사령부 대각 면 특수 모듈 자리: 굵은 사각 붐(10m) 끝 도킹 고리 = 안쪽 끝. 몸 모양(Shape)은 격납고가 차지할 부피 (다른 자리가 이 근처로 뻗지 않게 막음)
+        public const float SpecialBoom = 10f;
+        public static readonly PrismSpec SpecialShape = PrismSpec.Make(8, 8.5f, 25f);
+        public static SlotGeom SpecialGeom(Vector3 diag)
+        {
+            Quaternion rot = Hull.AxisRot(diag);
+            float inner = CmdApothem + SpecialBoom;
+            return new SlotGeom
+            {
+                Dir = diag, Rot = rot, Shape = SpecialShape, Special = true,
+                Center = diag * (inner + SpecialShape.Length * 0.5f),
+                HasJoint = true, JointCenter = diag * (CmdApothem + SpecialBoom * 0.5f), JointRot = rot, JointLen = SpecialBoom,
             };
         }
 
@@ -159,7 +177,7 @@ namespace ProjectN
         public void Refresh(bool breakAway = false)
         {
             bool on = Attached;
-            bool ghostOn = Module == null && on, jointOn = on || Module != null;
+            bool ghostOn = Module == null && on, jointOn = Geom.Special ? Module != null : on || Module != null;   // v060 특수 자리 붐은 지어졌을 때만 (빈 자리는 트러스)
             if (ghost != null)
             {
                 if (breakAway && ghost.activeSelf && !ghostOn) FlyOff(ghost);
@@ -220,6 +238,7 @@ namespace ProjectN
         // 사각 연결관: 바깥 4면은 패널 텍스처(무작위), 모듈과 맞닿는 두 끝은 어두운 색
         private void BuildJoint()
         {
+            if (Geom.Special) { BuildSpecialJoint(); return; }
             Material cap = GB.Lit(new Color(0.18f, 0.19f, 0.21f));
             var m = new Material[6];
             for (int i = 0; i < 4; i++) m[i] = Hull.RandomPanel();
@@ -229,11 +248,63 @@ namespace ProjectN
             joint = Hull.Body("Joint", transform, Geom.JointCenter, Geom.JointRot, spec, m, true);
         }
 
+        // v059 특수 자리 붐 · v060 사령부 면 받침 뺌 · 붐은 다른 연결관과 같은 패널(정거장 밀도로 반복) · 지어졌을 때만 보임 (빈 자리는 트러스, BuildFrame)
+        private void BuildSpecialJoint()
+        {
+            joint = new GameObject("SpecialMount");
+            joint.transform.SetParent(transform, false);
+            Transform j = joint.transform;
+            Vector3 a = Geom.Dir;
+            Quaternion rot = Geom.JointRot;
+            float r0 = CmdApothem, len = Geom.JointLen;
+            Material dark = GB.Lit(new Color(0.18f, 0.19f, 0.21f));
+            var bm = new Material[6];
+            for (int i = 0; i < 4; i++) bm[i] = Hull.RandomPanel();
+            bm[4] = bm[5] = dark;
+            Hull.Body("Boom", j, a * (r0 + len * 0.5f), rot, PrismSpec.Make(4, Hull.JointSize * 0.5f, len, len / Hull.JointSize), bm, true);
+            Material hz = Hull.Mat(Hull.Skin.Hazard);
+            Hull.Band("BoomBandOut", j, a * (r0 + len - 1.4f), rot, PrismSpec.Make(4, Hull.JointSize * 0.5f + 0.05f, 0.5f), hz, false);
+            var rm = new Material[10];
+            for (int i = 0; i < 8; i++) rm[i] = Hull.Mat(i % 2 == 0 ? Hull.Skin.Hazard : Hull.Skin.Bolted);
+            rm[8] = rm[9] = dark;
+            Hull.Body("DockRing", j, a * (r0 + len - 0.45f), rot, PrismSpec.Make(8, 2.2f, 0.9f), rm, true);
+            Material lamp = GB.Glow(new Color(1f, 0.6f, 0.2f), 2f);
+            Vector3 side = Vector3.Cross(Vector3.up, a).normalized;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 o = (i < 2 ? side : Vector3.up) * (i % 2 == 0 ? 2.22f : -2.22f);
+                GameObject l = GB.Prim(PrimitiveType.Cube, "DockLamp", j, a * (r0 + len - 0.45f) + o, new Vector3(0.3f, 0.3f, 0.3f), lamp, default, false);
+                l.AddComponent<NoTint>();
+            }
+        }
+
+        private static void Bar(Transform parent, Vector3 pos, Quaternion rot, Vector3 size, Material m)
+            => GB.Prim(PrimitiveType.Cube, "FrameBar", parent, pos, size, m, rot.eulerAngles, false);
+
         private void BuildFrame(Material ghostMat)
         {
             ghost = new GameObject("BuildFrame");
             ghost.transform.SetParent(transform, false);
             Transform g = ghost.transform;
+            if (Geom.Special)
+            {
+                // v060 빈 특수 자리: 사령부 면에서 붐 자리까지 트러스 (다른 빈 자리와 같은 투명 트러스) · 누를 수 있는 부피는 붐 끝 둘레
+                Vector3 a = Geom.Dir;
+                var tm = new Material[6];
+                for (int i = 0; i < 6; i++) tm[i] = Hull.CutoutMat(i % 2 == 0 ? Hull.Skin.TrussXbrace : Hull.Skin.TrussWarren);
+                PrismSpec ts = PrismSpec.Make(4, Hull.JointSize * 0.5f, SpecialBoom, SpecialBoom / Hull.ModuleLength);
+                ts.AxisV = true;
+                ts.NoCaps = true;
+                Hull.Body("Truss", g, a * (CmdApothem + SpecialBoom * 0.5f), Geom.JointRot, ts, tm, false);
+                var sv = new GameObject("SlotVolume");
+                sv.transform.SetParent(g, false);
+                sv.transform.localPosition = a * (CmdApothem + SpecialBoom * 0.5f);
+                sv.transform.localRotation = Geom.JointRot;
+                volume = sv.AddComponent<BoxCollider>();
+                volume.size = new Vector3(3f, SpecialBoom, 3f);
+                volume.isTrigger = true;
+                return;
+            }
             // 긴 사각 트러스 (32×128 트러스 텍스처 2종을 면마다 무작위, 구멍은 뚫려 보임)
             if (Shape.Length < 3f)
             {
@@ -247,6 +318,7 @@ namespace ProjectN
             }
 
             // 빈 자리를 누를 수 있게 (트리거: 데브리·수리 레이에는 안 걸림, 선택 레이에만 걸림)
+            if (Shape.Length < 3f) return;   // v059 사령부 윗면 빈 자리는 눌리지 않음 (유인 포탑은 사령부 명령판에서 지음)
             var vol = new GameObject("SlotVolume");
             vol.transform.SetParent(g, false);
             vol.transform.localPosition = Center;

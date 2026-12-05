@@ -52,9 +52,13 @@ namespace ProjectN
             D("fp.cell", 0.34f, 0.8f, 0f, 1, "Gun/ALA_Magin");
             D("fp.draw", 0.24f, 1.1f, 0.05f, 1, "Gun/draw");
             // 1인칭 명중 확인 (2D, 작게)
-            D("hit.armor", 0.20f, 1.15f, 0.05f, 2, "Mob/Hit_Armor_1", "Mob/Hit_Armor_2");
-            D("hit.weak", 0.26f, 1.30f, 0.05f, 2, "Mob/Hit_Light_1", "Mob/Hit_Light_2");
-            D("hit.rock", 0.15f, 1.40f, 0.05f, 2, "Gun/Ric_Metal_1", "Gun/Ric_Metal_2");
+            D("hit.armor", 0.55f, 1.0f, 0.05f, 3, "Mob/Hit_Light_1", "Mob/Hit_Light_2");   // v059 경장갑 소리 (예전 Hit_Armor 철 소리가 시끄러움) · v060 더 크게 (0.22 → 0.55)
+            D("hit.weak", 0.62f, 1.35f, 0.05f, 3, "Mob/Hit_Light_1", "Mob/Hit_Light_2");
+            D("hit.rock", 0.32f, 1.40f, 0.05f, 3, "Gun/Ric_Metal_1", "Gun/Ric_Metal_2");
+            // v060 유인 포탑 명중 확인 (개틀링 연사 소리에 묻히지 않게 따로 · 더 크게)
+            D("mt.hit", 0.7f, 0.95f, 0.06f, 3, "Mob/Hit_Light_1", "Mob/Hit_Light_2");
+            D("mt.hitweak", 0.75f, 1.3f, 0.06f, 3, "Mob/Hit_Light_1", "Mob/Hit_Light_2");
+            D("mt.hitrock", 0.45f, 1.35f, 0.06f, 3, "Gun/Ric_Metal_1", "Gun/Ric_Metal_2");
             // 정거장 포탑 (3D) — FireStyle 묶음
             D("tur.light", 0.16f, 1.05f, 0.05f, 4, "Gun/Suppress_Light_Auto_1");
             D("tur.rifle", 0.18f, 1.00f, 0.06f, 4, "Gun/Suppress_Light_1");
@@ -99,7 +103,7 @@ namespace ProjectN
             D("ui.deny", 0.35f, 0.7f, 0.1f, 1, "UI/UI_Click");
             D("alarm", 0.22f, 1f, 1.5f, 1, "UI/Buzzers");
             defs["alarm"].Jitter = 0f;
-            foreach (KeyValuePair<string, Def> kv in defs) if (kv.Key.StartsWith("fp.") || kv.Key == "mt.gatling") kv.Value.Steal = true;
+            foreach (KeyValuePair<string, Def> kv in defs) if (kv.Key.StartsWith("fp.") || kv.Key == "mt.gatling" || kv.Key.StartsWith("hit.") || kv.Key.StartsWith("mt.hit")) kv.Value.Steal = true;   // v060 명중음도 빠지지 않게
             foreach (string k in new[] { "exp.boss", "en.warpbig", "exp.big", "st.wreck" }) defs[k].MaxDist = 400f;
         }
 
@@ -298,7 +302,8 @@ namespace ProjectN
                 // v055 탑승: 정거장 중심에서 카메라 쪽 40m (멀리 빼도 정거장 소리가 들리게) · 3인칭: 플레이어 · 1인칭·사수: 카메라
                 Vector3 bc = orbit.BoardCenter;
                 Vector3 at = orbit.Boarded ? bc + (c.position - bc).normalized * Mathf.Min(40f, orbit.Distance)
-                    : orbit.Mode == OrbitCamera.View.Tp && player != null ? player.transform.position : c.position;
+                    : orbit.Mode == OrbitCamera.View.Tp && player != null ? player.transform.position
+                    : orbit.Piloting && HangarModule.Piloted != null && HangarModule.Piloted.Ship != null ? HangarModule.Piloted.Ship.transform.position : c.position;   // v061 기체 조종: 기체 자리
                 listener.SetPositionAndRotation(at, c.rotation);
             }
             Music();

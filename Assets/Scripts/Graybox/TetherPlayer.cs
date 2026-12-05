@@ -7,6 +7,7 @@ namespace ProjectN
     // 플레이어 (생명선에 묶인 채 정거장 주위에서 움직임)
     //  v055 탑승(운용)이 기본: 몸은 사령부 안(숨김·충돌 끔), 탑승 카메라 방향(Frame)만 WASD·허공 끌기로 정거장 둘레를 돎.
     //       좌클릭 선택·끌기 회전·누르고 있으면 원격 수리 (사령부에서 빔). B = 선외 활동(에어록 밖으로), G = 유인 포탑 사수
+    //  v059 탑승 카메라 이동 = 화살표 (WASD는 명령판) · 선외 활동 = F · 콘솔에서 유인 포탑 W(탑승) → 사수석, F로 내리면 콘솔로
     //       선외 활동(1인칭·3인칭): 자유 이동·사격. B = 탑승 (에어록 25m 안이면 바로, 밖이면 생명선 회수로 끌려 들어감)
     //       슈트 0 = 강제 회수 → 탑승, 6초 동안 선외 활동 불가 · 사령부 업그레이드: Lv3 슈트 장갑 +40%·생명선 +15m, Lv5 추진 +25%·재장전 -20%
     //  아래는 v054까지의 설명 (전술 뷰 = 지금의 탑승)
@@ -77,6 +78,8 @@ namespace ProjectN
         // v058 사령부도 같은 방식: 겨누면 테두리 + "F 탑승" (HubBoardRange 안) → 바로 탑승. B = 생명선 회수 (에어록으로)
         public StationSection AimHub { get; private set; }
         public const float HubBoardRange = 22f;
+        public HangarModule AimHangar { get; private set; }   // v061 F = 탑승 출격 (격납고를 가까이에서 겨눔)
+        public const float HangarBoardRange = 32f;
         public float AimDist { get; private set; } = 999f;
         public Vector3 Velocity => tanVel;
         // ── 슈트 ──
@@ -192,13 +195,48 @@ namespace ProjectN
             if (cam == null || !cam.Eva || cam.Switching || Reeling) return false;
             string why = t == null ? "유인 포탑이 없음 · 사령부 윗면에 지을 수 있음" : !t.Live ? "유인 포탑 작동 불가 (손상·동력)" : null;
             if (why != null) { Alerts.Push(why, new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
-            return cam.RequestMode(OrbitCamera.View.Gun);
+            if (!cam.RequestMode(OrbitCamera.View.Gun)) return false;
+            gunFromBoard = false;
+            return true;
         }
 
         public void ExitTurret()
         {
             if (cam == null || !cam.Gunner || cam.Switching) return;
-            cam.RequestMode(cam.LastEva);
+            cam.RequestMode(gunFromBoard ? OrbitCamera.View.Board : cam.LastEva);   // v059 탑승 콘솔에서 탔으면 콘솔로
+        }
+
+        // v059 탑승 콘솔(정거장 뷰)에서 유인 포탑을 고르고 W(탑승) → 사수석. 내리면(F) 다시 탑승 콘솔
+        private bool gunFromBoard;
+
+        // v061 주인공 기체 탑승 출격: 정거장 뷰(격납고 D) · 선외 활동(격납고를 겨누고 F). 착함하면 탔던 곳으로 (선외 활동은 격납고 옆)
+        private bool heroFromBoard;
+        private OrbitCamera.View heroExitTo = OrbitCamera.View.Board;
+        public bool BoardHero(HangarModule hg)
+        {
+            if (cam == null || cam.Switching || Reeling || !(cam.Boarded || cam.Eva) || station == null || station.Dead) return false;
+            string why = hg == null ? "격납고가 없음" : hg.BoardBlock;
+            if (why != null) { Alerts.Push(why, new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
+            heroFromBoard = cam.Boarded;
+            if (!hg.Board()) return false;
+            cam.RequestMode(OrbitCamera.View.Pilot);
+            return true;
+        }
+
+        // HangarModule이 부름 (착함 끝 · 기체를 잃음). forced = 사령부로
+        public void ExitHero(bool forced)
+        {
+            if (cam == null) return;
+            heroExitTo = heroFromBoard || forced || station == null || station.Dead ? OrbitCamera.View.Board : cam.LastEva;
+            if (cam.Piloting && !cam.Switching) cam.RequestMode(heroExitTo);   // 바뀌는 중이면 Update가 다시
+        }
+        public bool BoardTurret(MannedTurret t)
+        {
+            if (cam == null || !cam.Boarded || cam.Switching) return false;
+            if (t == null || !t.Live) { Alerts.Push("유인 포탑 작동 불가 (손상·동력)", new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
+            if (!cam.RequestMode(OrbitCamera.View.Gun)) return false;
+            gunFromBoard = true;
+            return true;
         }
 
         private void StartReel(bool forced)
@@ -242,9 +280,11 @@ namespace ProjectN
             {
                 // 에어록에서 나감: 에어록 앞 2.5m, 바깥을 봄 · v057 포탑에서 내림: 캐노피 옆, 보던 쪽
                 bool fromGun = old == OrbitCamera.View.Gun && MannedTurret.Active != null;
-                Vector3 o = fromGun ? cam.transform.forward : EvaStartDir;
+                bool fromHero = old == OrbitCamera.View.Pilot && HangarModule.LastPiloted != null;   // v061 격납고 옆
+                Vector3 o = fromGun ? cam.transform.forward : fromHero ? HangarModule.LastPiloted.ExitDir : EvaStartDir;
+                if (Vector3.ProjectOnPlane(o, Vector3.up).sqrMagnitude < 1e-3f) o = Vector3.forward;
                 Quaternion rot = Quaternion.LookRotation(o, Vector3.up);
-                Vector3 p = fromGun ? MannedTurret.Active.ExitPoint : station.TetherAnchor.position + o * 2.5f;
+                Vector3 p = fromGun ? MannedTurret.Active.ExitPoint : fromHero ? HangarModule.LastPiloted.ExitPoint : station.TetherAnchor.position + o * 2.5f;
                 if (bodyCol != null) bodyCol.enabled = true;
                 p = Depenetrate(p, rot);
                 rb.position = p;
@@ -314,6 +354,7 @@ namespace ProjectN
             AimSection = null;
             AimTurret = null;
             AimHub = null;
+            AimHangar = null;
             AimDist = 999f;
             if (station.Dead || GrayboxHUD.Paused) return;
             if (Time.time - LastSuitHitTime > 4f) SuitHp = Mathf.Min(SuitMax, SuitHp + suitRegen * Upgrades.SuitRegenMul * Time.deltaTime);
@@ -329,7 +370,9 @@ namespace ProjectN
                     AimDebris = ah.collider.GetComponentInParent<Debris>();
                     if (AimDebris == null) AimSection = SectionOf(ah.collider);
                     MannedTurret mt = AimSection != null ? AimSection.GetComponent<MannedTurret>() : null;   // v057 F 탑승
+                    HangarModule hgm = AimSection != null ? AimSection.GetComponent<HangarModule>() : null;   // v061 격납고
                     if (mt != null && mt.Live && ah.distance <= TurretBoardRange) AimTurret = mt;
+                    else if (hgm != null && AimSection.State != SectionState.Lost && ah.distance <= HangarBoardRange) AimHangar = hgm;
                     else if (AimSection != null && AimSection.IsHub && AimSection.State != SectionState.Lost && ah.distance <= HubBoardRange) AimHub = AimSection;
                 }
                 else FpAim = ao + ct.forward * 100f;
@@ -338,18 +381,24 @@ namespace ProjectN
                 if (!Reeling && !cam.Switching && GB.Pressed(Key.F))
                 {
                     if (AimTurret != null) TryGunner(AimTurret);
+                    else if (AimHangar != null) BoardHero(AimHangar);
                     else if (AimHub != null) cam.RequestMode(OrbitCamera.View.Board);
-                    else { Alerts.Push("F 탑승: 사령부나 유인 포탑을 가까이에서 겨눔 · B = 생명선 회수", new Color(0.45f, 0.9f, 1f), 1.8f); Sfx.Play("ui.deny"); }
+                    else { Alerts.Push("F 탑승: 사령부·유인 포탑·격납고를 가까이에서 겨눔 · B = 생명선 회수", new Color(0.45f, 0.9f, 1f), 1.8f); Sfx.Play("ui.deny"); }
                 }
                 else if (!Reeling && !cam.Switching && GB.Pressed(Key.B)) RequestBoard();
             }
             else if (cam.Gunner)
             {
-                if (!cam.Switching && (GB.Pressed(Key.F) || GB.Pressed(Key.B))) ExitTurret();   // v057 내리면 포탑 옆에서 선외 활동
+                if (!cam.Switching && GB.Pressed(Key.F)) ExitTurret();   // v057 내리면 포탑 옆에서 선외 활동 · v059 콘솔에서 탔으면 콘솔로 (B는 뺌)
+            }
+            else if (cam.Piloting)
+            {
+                // v061 기체 조종 (F = 자동 귀환은 HangarModule) · 내렸는데 시점이 남았으면 돌려놓음
+                if (HangarModule.Piloted == null && !cam.Switching) cam.RequestMode(heroExitTo);
             }
             else
             {
-                if (!cam.Switching && GB.Pressed(Key.B)) RequestEva();    // v055 선외 활동
+                // v059 선외 활동 = F (GrayboxHUD.ConsoleHotkeys, B는 뺌)
                 if (GB.LMBDown)
                 {
                     pressOnUi = GrayboxHUD.PointerOverUi;   // 선택 창 위에서 누른 건 창 버튼 몫
@@ -394,6 +443,12 @@ namespace ProjectN
 
             float ix = (GB.Held(Key.D) ? 1f : 0f) - (GB.Held(Key.A) ? 1f : 0f);
             float iz = (GB.Held(Key.W) ? 1f : 0f) - (GB.Held(Key.S) ? 1f : 0f);
+            if (!cam.Eva)
+            {
+                // v059 탑승 카메라 이동 = 화살표 (WASD는 명령판 단축키 Q W E / A S D / Z X F)
+                ix = (GB.Held(Key.RightArrow) ? 1f : 0f) - (GB.Held(Key.LeftArrow) ? 1f : 0f);
+                iz = (GB.Held(Key.UpArrow) ? 1f : 0f) - (GB.Held(Key.DownArrow) ? 1f : 0f);
+            }
             if (cam.Eva)
             {
                 if (Reeling) Reel(dt);
@@ -501,6 +556,11 @@ namespace ProjectN
             {
                 SelectOutline.WidthPx = 2.1f;
                 SelectOutline.Draw(AimTurret.Section.Slot, cam.Cam);   // v057 F로 탈 수 있는 유인 포탑
+            }
+            else if (cam.Eva && AimHangar != null && AimHangar.Section != null && AimHangar.Section.Slot != null)
+            {
+                SelectOutline.WidthPx = 2.1f;
+                SelectOutline.Draw(AimHangar.Section.Slot, cam.Cam);   // v061 F로 탈 수 있는 격납고
             }
             else if (cam.Eva && AimHub != null && AimHub.Slot != null)
             {

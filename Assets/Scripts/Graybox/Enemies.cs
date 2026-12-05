@@ -200,6 +200,36 @@ namespace ProjectN
         private static readonly Vector3[] FaceU = { Vector3.forward, Vector3.back, Vector3.forward, Vector3.forward, Vector3.left, Vector3.right };
         private static readonly Vector3[] FaceV = { Vector3.up, Vector3.up, Vector3.left, Vector3.right, Vector3.up, Vector3.up };
 
+        // v060 큰 면도 정거장 밀도(1px = 5cm)로 텍스처를 반복 (SkinBox는 면이 텍스처보다 크면 늘어나 흐려 보임 — 격납고 겉면)
+        public static Mesh SkinBoxTiled(Vector3 size, Hull.Skin skin, string name)
+        {
+            string key = $"T_{skin}_{size.x:0.00}_{size.y:0.00}_{size.z:0.00}_{name}";
+            if (skinMeshes.TryGetValue(key, out Mesh mesh) && mesh != null) return mesh;
+            Texture2D tex = Hull.Tex(skin);
+            float tw = tex != null ? tex.width * Hull.Px : 6.4f, th = tex != null ? tex.height * Hull.Px : 1.6f;
+            var v = new Vector3[24]; var n = new Vector3[24]; var uv = new Vector2[24]; var t = new int[36];
+            Vector3 h = size * 0.5f;
+            for (int f = 0; f < 6; f++)
+            {
+                Vector3 fn = FaceN[f], fu = FaceU[f], fv = FaceV[f];
+                float w = Mathf.Abs(Vector3.Dot(size, fu)), hh = Mathf.Abs(Vector3.Dot(size, fv)), d = Mathf.Abs(Vector3.Dot(h, fn));
+                for (int k = 0; k < 4; k++)
+                {
+                    float s = k == 1 || k == 2 ? 1f : 0f, q = k >= 2 ? 1f : 0f;
+                    v[f * 4 + k] = fn * d + fu * ((s - 0.5f) * w) + fv * ((q - 0.5f) * hh);
+                    n[f * 4 + k] = fn;
+                    uv[f * 4 + k] = new Vector2(s * w / tw, q * hh / th);
+                }
+                int b = f * 4;
+                t[f * 6] = b; t[f * 6 + 1] = b + 2; t[f * 6 + 2] = b + 1;
+                t[f * 6 + 3] = b; t[f * 6 + 4] = b + 3; t[f * 6 + 5] = b + 2;
+            }
+            mesh = new Mesh { name = "SkinT_" + key, vertices = v, normals = n, uv = uv, triangles = t };
+            mesh.RecalculateBounds();
+            skinMeshes[key] = mesh;
+            return mesh;
+        }
+
         public static Mesh SkinBox(Vector3 size, Hull.Skin skin, string name)   // v042 로봇팔도 씀
         {
             string key = $"{skin}_{size.x:0.00}_{size.y:0.00}_{size.z:0.00}_{name}";
@@ -356,11 +386,34 @@ namespace ProjectN
             rb.MoveRotation(Quaternion.RotateTowards(rb.rotation, Quaternion.LookRotation(dir, up), degPerSec * Time.fixedDeltaTime));
         }
 
+        // v059 EMP 무력화: 생각(이동·사격)을 멈추고 떠밀려 감 · 푸른 전기 · 대형 함선(30m+)은 30%만
+        private float stunUntil = -99f, nextStunFx;
+        public bool Stunned => Time.time < stunUntil;
+        public void Stun(float time)
+        {
+            if (hp <= 0f) return;
+            stunUntil = Mathf.Max(stunUntil, Time.time + time * (Def.Size >= 30f ? 0.3f : 1f));
+        }
+
         protected override void FixedUpdate()
         {
             if (station == null || hp <= 0f) return;
             if (station.Dead) { vel = Vector3.zero; return; }
             float dt = Time.fixedDeltaTime;
+            if (Stunned)
+            {
+                knock = Vector3.MoveTowards(knock, Vector3.zero, 8f * dt);
+                vel = Vector3.Lerp(vel, knock, 2f * dt);
+                rb.MovePosition(rb.position + vel * dt);
+                if (Time.time >= nextStunFx)
+                {
+                    nextStunFx = Time.time + 0.12f;
+                    float s = Mathf.Clamp(Size, 1f, 20f);
+                    Vector3 p0 = rb.position + Random.insideUnitSphere * s * 0.5f;
+                    GrayboxFx.Zap(p0, p0 + Random.onUnitSphere * s * 0.4f, new Color(0.45f, 0.78f, 1f), 0.05f * Mathf.Sqrt(s), 0.08f);
+                }
+                return;
+            }
             Vector3 want = Think(dt);
             if (this == null || hp <= 0f) return;
             knock = Vector3.MoveTowards(knock, Vector3.zero, 8f * dt);
@@ -829,7 +882,7 @@ namespace ProjectN
         {
             base.Update();
             if (beam == null) return;
-            beam.enabled = state == 3 && hp > 0f && station != null && !station.Dead;
+            beam.enabled = state == 3 && hp > 0f && station != null && !station.Dead && !Stunned;
             if (!beam.enabled) return;
             beam.SetPosition(0, emitter.position);
             beam.SetPosition(1, aimPt + Random.insideUnitSphere * 0.15f);
@@ -1125,10 +1178,12 @@ namespace ProjectN
                 nextB = now + EnemyDefs.PatternB;
                 if (aimTarget != null && aimTarget.State != SectionState.Lost)
                 {
+                    // v059 위상 방벽이 앞을 막으면 거기서 멈춤 (StationSection.Damage도 같은 판정이라 여기선 그림만)
+                    Vector3 railEnd = PhaseBarrier.Any && PhaseBarrier.Test(railTip.position, aimPoint, out Vector3 bp) ? bp : aimPoint;
                     aimTarget.Damage(EnemyDefs.RailDamage * DmgMul, aimPoint, aimPoint - railTip.position, 2f);
-                    WeaponFx.Beam(railTip.position, aimPoint, 0.5f, new Color(1f, 0.3f, 0.25f), 0.35f);
+                    WeaponFx.Beam(railTip.position, railEnd, 0.5f, new Color(1f, 0.3f, 0.25f), 0.35f);
                     Sfx.At("en.rail", railTip.position);   // v052
-                    GrayboxFx.Burst(aimPoint, 2f, new Color(1f, 0.45f, 0.35f));
+                    GrayboxFx.Burst(railEnd, 2f, new Color(1f, 0.45f, 0.35f));
                 }
             }
         }
@@ -1659,7 +1714,7 @@ namespace ProjectN
             if (dt <= 0f) return;
             float now = Time.time;
             Vector3 c = station.transform.position;
-            bool live = !station.Dead;
+            bool live = !station.Dead && !Stunned;   // v059 EMP
             TetherPlayer pl = TetherPlayer.Main;
             bool plNear = live && inRange && pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < EnemyDefs.CiwsRange * EnemyDefs.CiwsRange;
 
@@ -1743,7 +1798,8 @@ namespace ProjectN
             sweepT += dt / EnemyDefs.SweepTime;
             Vector3 dir = (sweepP - mz).normalized;
             Vector3 end = sweepP + dir * 25f;
-            if (Physics.Raycast(mz, dir, out RaycastHit h, Vector3.Distance(mz, end), GB.StationMask, QueryTriggerInteraction.Ignore))
+            if (PhaseBarrier.Any && PhaseBarrier.Cross(mz, end, out Vector3 bp, EnemyDefs.SweepDamage / EnemyDefs.SweepTime * dt)) end = bp;   // v059 위상 방벽
+            else if (Physics.Raycast(mz, dir, out RaycastHit h, Vector3.Distance(mz, end), GB.StationMask, QueryTriggerInteraction.Ignore))
             {
                 end = h.point;
                 StationSection s = h.collider.GetComponentInParent<StationSection>();
@@ -2284,20 +2340,52 @@ namespace ProjectN
         public override string Label => rocket ? "적 미사일" : plasma ? "적 플라즈마" : "적 탄";
         public bool Rocket => rocket;
 
-        private bool rocket, plasma;
+        private bool rocket, plasma, decoyed;
         private Vector3 vel, baseVel, aim;
         private float dmg, life;
         private StationSection target;
         private static Material boltMat, rocketMat, plasmaMat;
+        // v059 능동 교란체: 켜져 있는 동안 반경 안에서 새로 쏘는 적 탄은 ±14° 흐트러짐
+        private static float jamUntil = -99f, jamR;
+        private static Vector3 jamC;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetShotStatics() { boltMat = rocketMat = plasmaMat = null; }
+        private static void ResetShotStatics() { boltMat = rocketMat = plasmaMat = null; jamUntil = -99f; }
+
+        public static void Jam(Vector3 c, float r) { jamC = c; jamR = r; jamUntil = Time.time + 0.25f; }
+        private static Vector3 Jammed(Vector3 from, Vector3 dir)
+        {
+            if (Time.time > jamUntil || (from - jamC).sqrMagnitude > jamR * jamR) return dir;
+            return MannedTurret.Spread(dir.normalized, 14f);
+        }
+
+        // v059 교란: 유도탄이 플레어 쪽으로 빗나감 (정거장을 놓치고 수명이 다하면 터짐)
+        public void Decoy(Vector3 from)
+        {
+            if (!rocket || decoyed || hp <= 0f) return;
+            decoyed = true;
+            target = null;
+            Vector3 p = transform.position;
+            Vector3 away = (p - from).normalized;
+            aim = p + (Vector3.ProjectOnPlane(Random.onUnitSphere, away).normalized * 0.8f + away * 0.6f).normalized * 120f;
+            life = Mathf.Min(life, 3.5f);
+            GrayboxFx.Zap(p, p + Random.onUnitSphere * 2f, new Color(0.35f, 0.7f, 1f), 0.06f, 0.12f);
+        }
+
+        // v059 EMP·방벽: 그 자리에서 사그라짐 (폭발 피해 없음)
+        public void Fizzle()
+        {
+            if (hp <= 0f) return;
+            hp = 0f;
+            GrayboxFx.Burst(transform.position, rocket ? 0.9f : 0.35f, new Color(0.45f, 0.75f, 1f));
+            Destroy(gameObject);
+        }
 
         // v042 PR04 플라즈마 (EN06-A): 분홍빛 짧은 탄, 45 m/s
         public static EnemyShot Plasma(Station st, Vector3 from, Vector3 dir, float damage)
         {
             if (plasmaMat == null) plasmaMat = GB.Unlit(new Color(1f, 0.6f, 0.68f));
-            dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.forward;
+            dir = dir.sqrMagnitude > 1e-6f ? Jammed(from, dir.normalized) : Vector3.forward;
             GameObject go = GB.Prim(PrimitiveType.Cube, "PR04", null, from, new Vector3(0.22f, 0.22f, 1.1f), plasmaMat, Quaternion.LookRotation(dir).eulerAngles, false);
             Sfx.At("en.plasma", from);   // v052
             go.layer = GB.DebrisLayer;
@@ -2316,7 +2404,7 @@ namespace ProjectN
         public static EnemyShot Bolt(Station st, Vector3 from, Vector3 dir, float damage, float life = 1.5f)
         {
             if (boltMat == null) boltMat = GB.Unlit(new Color(1f, 0.45f, 0.3f));
-            dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.forward;
+            dir = dir.sqrMagnitude > 1e-6f ? Jammed(from, dir.normalized) : Vector3.forward;
             GameObject go = GB.Prim(PrimitiveType.Cube, "PR01", null, from, new Vector3(0.1f, 0.1f, 0.8f), boltMat, Quaternion.LookRotation(dir).eulerAngles, false);
             Sfx.At("en.bolt", from);   // v052
             go.layer = GB.DebrisLayer;
@@ -2364,7 +2452,7 @@ namespace ProjectN
             if (life <= 0f) { if (rocket) Explode(p); else Destroy(gameObject); return; }
             if (rocket)
             {
-                if (target != null && target.State != SectionState.Lost) aim = target.Center;
+                if (!decoyed && target != null && target.State != SectionState.Lost) aim = target.Center;
                 baseVel = Vector3.RotateTowards(baseVel, (aim - p).normalized * EnemyDefs.RocketSpeed, 2.4f * dt, 30f * dt);
                 // v048 회색 연기 상자 꼬리(어색함) → 짧은 주황 분사 꼬리
                 if (vel.sqrMagnitude > 0.01f) GrayboxFx.Line(p, p - vel.normalized * 1.1f, new Color(1f, 0.6f, 0.25f), 0.12f, 0.06f);
@@ -2372,6 +2460,7 @@ namespace ProjectN
             vel = baseVel * (1f - SlowNow);
             Vector3 step = vel * dt;
             float len = step.magnitude;
+            if (len > 1e-5f && PhaseBarrier.Any && PhaseBarrier.Cross(p, p + step * 1.5f, out Vector3 bp, dmg)) { transform.position = bp; Fizzle(); return; }   // v059 위상 방벽
             if (len > 1e-5f && Physics.Raycast(p, step / len, out RaycastHit h, len + 0.3f, GB.StationMask, QueryTriggerInteraction.Ignore))
             {
                 if (rocket) Explode(h.point);

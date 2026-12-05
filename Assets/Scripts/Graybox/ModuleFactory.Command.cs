@@ -19,6 +19,22 @@ namespace ProjectN
             redBlink = GB.Glow(new Color(1f, 0.3f, 0.25f), 2f);
         }
 
+        // v060 격납고 겉 판: 정거장 밀도로 반복 (늘어나 흐린 것 고침) + 상자 콜라이더
+        private static GameObject HangarSolid(Transform parent, string name, Vector3 pos, Vector3 size, Hull.Skin skin, Color tint, Vector3 euler = default, bool collider = true)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.AddComponent<MeshFilter>().sharedMesh = Enemy.SkinBoxTiled(size, skin, name);
+            go.AddComponent<MeshRenderer>().sharedMaterial = Enemy.SkinMat(skin, tint);
+            if (collider) go.AddComponent<BoxCollider>().size = size;
+            return go;
+        }
+
+        private static GameObject HangarSkin(Transform parent, string name, Vector3 pos, Vector3 size, Hull.Skin skin, Color tint, Vector3 euler = default)
+            => HangarSolid(parent, name, pos, size, skin, tint, euler, false);
+
         // 상자 + 상자 콜라이더 (질감 상자는 콜라이더가 없으니 데브리·사격이 닿을 몸체만 따로)
         private static GameObject SolidPart(Transform parent, string name, Vector3 pos, Vector3 size, Hull.Skin skin, Color tint, Vector3 euler = default)
         {
@@ -92,6 +108,7 @@ namespace ProjectN
                     GB.Prim(PrimitiveType.Cube, "AirlockLight", t, slot.Center + n * (A + 0.72f) + Vector3.up * 1.15f, new Vector3(0.9f, 0.14f, 0.06f), armGreen, e, false);
                     continue;
                 }
+                if (n.x * n.z > 0.1f) continue;   // v059 남서·북동 = 특수 모듈 자리 붐 (방열판 뺌)
                 // v056 방열판: 예전엔 얇은 판 3장이 0.7m씩 겹쳐 같은 면에서 텍스처가 깨지고 일렁임 → 겹치지 않는 판 한 장 + 테두리 (텍스처 질감 상자)
                 Vector3 tg = new Vector3(-n.z, 0f, n.x);
                 Vector3 rc = slot.Center + n * (A + 1.15f) + Vector3.down * 2.2f;
@@ -143,14 +160,16 @@ namespace ProjectN
                 Vector2 dir = d / len, n = new Vector2(-dir.y, dir.x);
                 float ang = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
                 Vector2 c = (a + b) * 0.5f + n * mid;
-                SkinPart(h, "Ring", new Vector3(c.x, c.y, z), new Vector3(len + T * 0.83f, T, depth), Hull.Skin.Bolted, tint, new Vector3(0f, 0f, ang));
+                // v059 이웃 막대가 귀퉁이에서 겹치는 앞·뒷면이 한 평면이라 깜빡임 (z-fighting) → 막대마다 두께를 번갈아 8cm 다르게
+                float dd = depth + (k % 2 == 0 ? 0f : 0.08f);
+                HangarSkin(h, "Ring", new Vector3(c.x, c.y, z), new Vector3(len + T * 0.83f, T, dd), Hull.Skin.Bolted, tint, new Vector3(0f, 0f, ang));
                 if (lamps)
                 {
                     for (int q = -1; q <= 1; q += 2)
                     {
                         if (len < 4f && q > 0) continue;   // 깎은 면은 등 하나
                         Vector2 lp = (a + b) * 0.5f + dir * (len < 4f ? 0f : q * len * 0.22f) + n * mid;
-                        GameObject g = GB.Prim(PrimitiveType.Cube, "RingLamp", h, new Vector3(lp.x, lp.y, z + depth * 0.5f + 0.03f), new Vector3(Mathf.Min(1.6f, len * 0.22f), 0.2f, 0.06f), lamp, new Vector3(0f, 0f, ang), false);
+                        GameObject g = GB.Prim(PrimitiveType.Cube, "RingLamp", h, new Vector3(lp.x, lp.y, z + dd * 0.5f + 0.03f), new Vector3(Mathf.Min(1.6f, len * 0.22f), 0.2f, 0.06f), lamp, new Vector3(0f, 0f, ang), false);
                         g.AddComponent<NoTint>();
                     }
                 }
@@ -187,21 +206,21 @@ namespace ProjectN
             float hw = HangarW * 0.5f, hh = HangarH * 0.5f, wall = 0.6f, ch = HangarChamfer, inH = HangarH - ch * 2f, cl = ch * 1.4142f;
             Vector2[] oct = HangarOct(hw, hh, ch);
             // 겉 껍데기 (콜라이더): 바닥·천장·옆벽·깎은 면 4장·뒷벽. v058 깎은 면을 모서리 방향으로 (예전엔 바깥으로 뻗은 판이었음)
-            SolidPart(h, "Floor", new Vector3(0f, -hh + wall * 0.5f, zc), new Vector3(HangarW - ch * 2f, wall, HangarLen), Hull.Skin.Bolted, grey);
-            SolidPart(h, "Roof", new Vector3(0f, hh - wall * 0.5f, zc), new Vector3(HangarW - ch * 2f, wall, HangarLen), Hull.Skin.ExtArmor, white);
+            HangarSolid(h, "Floor", new Vector3(0f, -hh + wall * 0.5f, zc), new Vector3(HangarW - ch * 2f, wall, HangarLen), Hull.Skin.Bolted, grey);
+            HangarSolid(h, "Roof", new Vector3(0f, hh - wall * 0.5f, zc), new Vector3(HangarW - ch * 2f, wall, HangarLen), Hull.Skin.ExtArmor, white);
             for (int s = -1; s <= 1; s += 2)
             {
-                SolidPart(h, "Wall", new Vector3(s * (hw - wall * 0.5f), 0f, zc), new Vector3(wall, inH, HangarLen), Hull.Skin.ExtArmor, white);
+                HangarSolid(h, "Wall", new Vector3(s * (hw - wall * 0.5f), 0f, zc), new Vector3(wall, inH, HangarLen), Hull.Skin.ExtArmor, white);
                 for (int v = -1; v <= 1; v += 2)
                 {
                     Vector2 cn = new Vector2(s * (hw - ch * 0.5f), v * (hh - ch * 0.5f)) - new Vector2(s, v) * (wall * 0.3536f);   // 깎은 면 가운데 (안쪽으로 두께 절반)
-                    SolidPart(h, "Chamfer", new Vector3(cn.x, cn.y, zc), new Vector3(cl + wall * 0.4f, wall, HangarLen), Hull.Skin.ExtArmor, white, new Vector3(0f, 0f, -s * v * 45f));
+                    HangarSolid(h, "Chamfer", new Vector3(cn.x, cn.y, zc), new Vector3(cl + wall * 0.4f, wall, HangarLen - 0.12f), Hull.Skin.ExtArmor, white, new Vector3(0f, 0f, -s * v * 45f));   // v059 끝면이 벽·지붕 끝면과 겹치지 않게 6cm씩 안으로
                 }
             }
-            SolidPart(h, "BackWall", new Vector3(0f, 0f, z0 + wall * 0.5f), new Vector3(HangarW - 1f, HangarH - 1f, wall), Hull.Skin.Locker, grey);
+            HangarSolid(h, "BackWall", new Vector3(0f, 0f, z0 + wall * 0.5f), new Vector3(HangarW - 1f, HangarH - 1f, wall), Hull.Skin.Locker, grey);
 
             // 안쪽 마감 (콜라이더 없음): 따뜻한 주황빛 색을 곱함
-            Material wallM = HangarMat("hangar_wall", new Color(1f, 0.8f, 0.6f)), floorM = HangarMat("hangar_floor", new Color(1f, 0.82f, 0.62f)), ceilM = HangarMat("hangar_ceil", new Color(0.95f, 0.8f, 0.64f));
+            Material wallM = HangarMat("hangar_wall", new Color(1f, 0.76f, 0.52f)), floorM = HangarMat("hangar_floor", new Color(1f, 0.8f, 0.58f)), ceilM = HangarMat("hangar_ceil", new Color(0.98f, 0.76f, 0.56f));   // v059 더 주황빛
             for (int s = -1; s <= 1; s += 2)
                 TiledPart(h, "InWall", new Vector3(s * (hw - wall - 0.03f), 0f, zc), new Vector3(0.06f, inH, HangarLen - 0.2f), wallM, inH);
             float floorTop = -hh + wall + 0.06f;
@@ -217,10 +236,10 @@ namespace ProjectN
 
             // 마디 고리 4개 (뒤 · 1/3 · 2/3 · 입구)
             Material amber = GB.Glow(new Color(1f, 0.6f, 0.2f), 2f);
-            HangarRing(h, z0 + 0.45f, 0.9f, oct, wall, ringTint, amber, false);
+            HangarRing(h, z0 + 0.4f, 0.9f, oct, wall, ringTint, amber, false);     // v059 뒷면이 뒷벽 뒷면과 한 평면이 되지 않게 5cm 뒤로
             HangarRing(h, z0 + seg, 0.9f, oct, wall, ringTint, amber, false);
             HangarRing(h, z0 + seg * 2f, 0.9f, oct, wall, ringTint, amber, false);
-            HangarRing(h, z1 - 0.7f, 1.4f, oct, wall, ringTint, amber, true);
+            HangarRing(h, z1 - 0.65f, 1.4f, oct, wall, ringTint, amber, true);     // v059 앞면이 껍데기 끝면과 겹치지 않게 5cm 앞으로
 
             // 겉 장식: 마디마다 위 옆 경고 띠 · 세로 배관 둘 · 아래 장비함(주황 창) · 옆 통풍판
             Material pipeM = GB.Lit(new Color(0.55f, 0.57f, 0.58f), 0.25f), winM = GB.Glow(new Color(1f, 0.62f, 0.24f), 1.6f);
@@ -266,8 +285,21 @@ namespace ProjectN
             }
             r.guide = guide.ToArray();
             // 받침대 (기체가 놓이는 자리) · 정비 크레인 들보
-            SkinPart(h, "DockCradle", new Vector3(0f, floorTop + 0.3f, zc), new Vector3(4f, 0.6f, 6f), Hull.Skin.Manifold, grey);
-            SkinPart(h, "Gantry", new Vector3(0f, hh - wall - 0.6f, zc - 3f), new Vector3(HangarW - ch * 2f - 1f, 0.5f, 0.6f), Hull.Skin.Hazard, white);
+            HangarSkin(h, "DockCradle", new Vector3(0f, floorTop + 0.3f, zc), new Vector3(4f, 0.6f, 6f), Hull.Skin.Manifold, grey);
+            HangarSkin(h, "Gantry", new Vector3(0f, hh - wall - 0.6f, zc - 3f), new Vector3(HangarW - ch * 2f - 1f, 0.5f, 0.6f), Hull.Skin.Hazard, white);
+
+            // v059 안쪽 주황 조명 (점광원 셋, 그림자 없음)
+            for (int i = 0; i < 3; i++)
+            {
+                var lg = new GameObject("HangarLight").AddComponent<Light>();
+                lg.transform.SetParent(h, false);
+                lg.transform.localPosition = new Vector3(0f, hh - wall - 1.4f, z0 + seg * (i + 0.5f));
+                lg.type = LightType.Point;
+                lg.color = new Color(1f, 0.58f, 0.26f);
+                lg.range = 13f;
+                lg.intensity = 2.2f;
+                lg.shadows = LightShadows.None;
+            }
 
             r.dock = ModuleFactory.Point(h, "Dock", new Vector3(0f, floorTop + 2.1f, zc + 0.5f));
             r.mouth = new Vector3(0f, 0f, z1);
@@ -292,6 +324,10 @@ namespace ProjectN
             // v057 모델 뿌리(강화판으로 바꿀 때) · 4연 개틀링 위 묶음 · 레일건 포신(수납 때 stowBack m 뒤로)
             public Transform root, spinL2, spinR2, barrel;
             public float stowBack;
+            // v059 3단계 파랑 여부 · 보조 모듈 장착 자리(선회 동체 기준)
+            public int tier;
+            public Vector3[] auxMounts;
+            public Transform[] auxParents;
         }
 
         private static MannedRig MannedBody(Transform t, ModuleSlot slot, ModuleType type) => MannedBodyAt(t, slot.InnerEnd, type);   // 사령부 윗면
@@ -316,9 +352,9 @@ namespace ProjectN
         }
 
         // v056 사용자 모델을 parent 아래 localPos에 붙이고 rig를 채움 (모델이 없으면 false)
-        private static bool AttachModel(Transform parent, Vector3 localPos, float scale, ModuleType type, string code, ref MannedRig r)
+        private static bool AttachModel(Transform parent, Vector3 localPos, float scale, ModuleType type, string code, ref MannedRig r, int tier = 0)
         {
-            TurretModel.Rig mr = code != null ? TurretModel.Build(code, parent, localPos, scale, true) : null;
+            TurretModel.Rig mr = code != null ? TurretModel.Build(code, parent, localPos, scale, true, tier) : null;
             if (mr == null || mr.yaw == null || mr.pitch == null)
             {
                 if (mr != null && mr.root != null) Object.Destroy(mr.root.gameObject);
@@ -333,17 +369,20 @@ namespace ProjectN
             r.stowIn = type == ModuleType.MannedMissile ? 0.45f : type == ModuleType.MannedGatling ? 0.32f : 0f;
             r.stowBack = r.barrel != null ? 1.1f : 0f;   // v057 레일건: 포신을 뒤로 밀어 넣음
             r.model = code;
+            r.tier = tier;
+            r.auxMounts = mr.auxMounts.ToArray();
+            r.auxParents = mr.auxParents.ToArray();
             r.glow = new Renderer[0];
             return true;
         }
 
         // v057 강화판 모델로 바꿈 (같은 자리·같은 방향). 실패하면 그대로
-        public static bool SwapMannedModel(ModuleType type, string code, ref MannedRig r)
+        public static bool SwapMannedModel(ModuleType type, string code, ref MannedRig r, int tier = 0)   // v059 tier 3 = 파랑 포인트
         {
-            if (r.root == null || code == null || code == r.model) return false;
+            if (r.root == null || code == null || (code == r.model && tier == r.tier)) return false;
             Transform parent = r.root.parent;
             var nr = new MannedRig();
-            if (!AttachModel(parent, r.root.localPosition, r.root.localScale.x, type, code, ref nr)) return false;
+            if (!AttachModel(parent, r.root.localPosition, r.root.localScale.x, type, code, ref nr, tier)) return false;
             nr.yaw.localRotation = r.yaw.localRotation;
             nr.pitch.localRotation = r.pitch.localRotation;
             r.root.gameObject.SetActive(false);

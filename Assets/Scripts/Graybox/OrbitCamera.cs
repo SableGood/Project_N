@@ -8,6 +8,8 @@ namespace ProjectN
     //  - 탑승(Board): 플레이어는 사령부 안. 정거장 중심을 도는 RTS 카메라 (WASD·허공 끌기로 돌기, 휠 확대·축소), 커서 보임
     //  - 선외 1인칭(Fp)·3인칭(Tp): V로 바꿈. 3인칭은 어깨 너머 (1인칭과 같은 조준·사격, 멀미 대안). B = 탑승(에어록 25m 밖이면 생명선 회수)
     //  - 사수(Gun): 탑승 중 G. 유인 포탑 뒤 위에서 마우스로 겨누고 좌클릭 사격 (우클릭 확대)
+    //  - v061 조종(Pilot): 주인공 기체 HERO01. 기체 뒤 위를 마우스로 돌며 봄(기체가 그쪽으로 돎) · 휠 = 거리 (끝까지 당기면 조종석 1인칭) · V = 3인칭 ↔ 1인칭
+    //         발진·착함 동안은 격납고 정면으로 고정 · 가깝게 (격납고 안)
     // v003 시점 두 가지 (V로 전환, 0.3초 부드럽게 넘어감) — 아래 설명은 예전 (전술 뷰 → v055 탑승)
     //  - 전술 뷰: 플레이어 뒤 바깥쪽 멀리에서 플레이어 너머 정거장을 봄. 플레이어는 늘 화면 가운데
     //            (플레이어가 WASD로 정거장 주위를 돌면 정거장이 돌아가 보임). 마우스 커서 보임. 휠로 확대·축소
@@ -31,12 +33,17 @@ namespace ProjectN
         public float blendTime = 0.3f;
 
         public static OrbitCamera Main { get; private set; }   // v052 (ShipFade 등)
-        public enum View { Board, Fp, Tp, Gun }   // v055 탑승(운용) · 선외 1인칭 · 선외 3인칭 · 유인 포탑 사수
+        public enum View { Board, Fp, Tp, Gun, Pilot }   // v055 탑승(운용) · 선외 1인칭 · 선외 3인칭 · 유인 포탑 사수 · v061 주인공 기체 조종
         public View Mode { get; private set; } = View.Board;
         public bool FirstPerson => Mode == View.Fp;
         public bool Eva => Mode == View.Fp || Mode == View.Tp;
         public bool Boarded => Mode == View.Board;
         public bool Gunner => Mode == View.Gun;
+        public bool Piloting => Mode == View.Pilot;
+        // v061 조종 시점 휠 (0 = 멀리 뒤 · 0.75 = 가까이 뒤 · 1 = 조종석). V는 1인칭 ↔ 마지막 3인칭 거리
+        private float heroZoom, heroZoomTarget, heroChase = 0.25f, heroCamDist = -1f, heroFov = -1f;
+        private HeroShip pilotShip;
+        public float HeroZoom => heroZoom;
         // v057 탑승 중 V: 다음 선외 활동 시점(1인칭/3인칭)을 바꿔 둠
         public void ToggleEvaView()
         {
@@ -45,6 +52,10 @@ namespace ProjectN
             Sfx.Play("ui.click");
         }
         public bool Switching => cutPhase != 0;
+        // v060 사수 시점 휠 확대 (0 = 포탑 뒤 · 1 = 1인칭처럼 조종석)
+        private float gunZoom, gunZoomTarget;
+        private Vector3 boardPan;   // v060 탑승: 고른 모듈 쪽으로 옮긴 시점 가운데
+        public float GunZoom => gunZoom;
         public View LastEva { get; private set; } = View.Fp;      // 선외로 나갈 때 쓸 시점 (V로 바꾼 것 기억)
         public float EvaLockUntil { get; private set; } = -99f;   // 슈트 한계로 생명선 회수 뒤 선외 활동 불가
         public bool EvaLocked => Time.time < EvaLockUntil;
@@ -187,6 +198,7 @@ namespace ProjectN
         {
             bool paused = GrayboxHUD.Paused;
             if (!paused && cutPhase == 0 && Eva && GB.Pressed(Key.V)) RequestMode(Mode == View.Fp ? View.Tp : View.Fp);   // v055 V = 1인칭 ↔ 3인칭 (선외 활동 중)
+            if (!paused && cutPhase == 0 && Mode == View.Pilot && GB.Pressed(Key.V)) TogglePilotView();   // v061
             if (cutPhase != 0)
             {
                 cutT += Time.unscaledDeltaTime / CutTime;
@@ -215,7 +227,7 @@ namespace ProjectN
                 {
                     Vector2 d = GB.MouseDelta;
                     mouseDelta = d;
-                    float sens = sensitivity * (Mode == View.Gun && GB.RMB ? 0.45f : 1f);   // 사수 확대 중엔 느리게
+                    float sens = sensitivity * (Mode == View.Gun ? 1f - Mathf.Max(0f, gunZoom) * 0.35f : Mode == View.Pilot ? 1f - Mathf.Max(0f, heroZoom - 0.75f) * 0.8f : 1f);   // v060 사수: 휠로 당기면 조금 느리게
                     fpYaw += d.x * sens;
                     fpPitch = Mathf.Clamp(fpPitch - d.y * sens, -85f, Mode == View.Gun ? (MannedTurret.Active != null ? MannedTurret.Active.DownLimit : MannedTurret.MaxDown) : 85f);   // v058 사수: 아래로 30°까지 (개틀링 22°)
                 }
@@ -250,6 +262,7 @@ namespace ProjectN
                     pos = head + off.normalized * tpDist;
                     fov = GameSettings.FpFov + 5f + fovKick;
                 }
+                else if (Mode == View.Pilot) pos = PilotCam(ref rot, paused, out fov);
                 else pos = GunCam(rot, paused, out fov);
             }
             else
@@ -268,7 +281,14 @@ namespace ProjectN
 
                 // v055 탑승: 정거장 중심을 도는 카메라 (플레이어는 사령부 안). 아래 콘솔에 가리지 않게 정거장을 화면 위쪽으로
                 Quaternion fr = player.Frame;
-                Vector3 up = fr * Vector3.up, c = BoardCenter;
+                // v060 고른 모듈(또는 적) 쪽으로 시점 가운데를 조금 옮김 (거리의 30%, 최대 16m · 화면 평면 방향만)
+                Vector3 want = Vector3.zero;
+                if (player.Selected != null) want = player.Selected.WorldBounds.center - BoardCenter;
+                else if (player.SelectedTarget != null) want = (player.SelectedTarget.transform.position - BoardCenter) * 0.6f;
+                want = Vector3.ProjectOnPlane(want, fr * Vector3.forward) * 0.3f;
+                want = Vector3.ClampMagnitude(want, 16f);
+                boardPan = Vector3.Lerp(boardPan, want, 1f - Mathf.Exp(-4f * Time.deltaTime));
+                Vector3 up = fr * Vector3.up, c = BoardCenter + boardPan;
                 Vector3 n = -(fr * Vector3.forward);
                 pos = c + n * dist + up * (dist * viewLift);
                 rot = Quaternion.LookRotation(c - up * (dist * 0.1f) - pos, up);
@@ -297,11 +317,25 @@ namespace ProjectN
         private Vector3 GunCam(Quaternion rot, bool paused, out float fov)
         {
             MannedTurret t = MannedTurret.Active;
-            fov = GB.RMB && !paused ? 28f : 55f;
+            bool rmb = GB.RMB && !paused && cutPhase == 0;
+            // v060 우클릭 기믹은 확대 없음 (개틀링 집중 사격 · 미사일 로켓 · 레일건 급속 3연사) · 휠 = 카메라 거리 (끝까지 당기면 1인칭처럼 포탑 모델을 숨김)
+            fov = 55f - Mathf.Max(0f, gunZoom) * 5f;
             if (t == null || !t.Live) { RequestMode(LastEva); return transform.position; }   // v057 선외 활동으로 돌아감
+            float sc = paused ? 0f : GB.Scroll;
+            // v061 휠: -1 (멀리, 포탑 전체가 보이는 3인칭) ~ 0 (기본) ~ 1 (조종석 1인칭)
+            if (sc != 0f) gunZoomTarget = Mathf.Clamp(gunZoomTarget + (sc > 0f ? 0.25f : -0.25f), -1f, 1f);
+            gunZoom = Mathf.MoveTowards(gunZoom, gunZoomTarget, Time.deltaTime * 3f);
+            float zi = Mathf.Clamp01(gunZoom), zo = Mathf.Clamp01(-gunZoom);
+            float z = zi * zi * (3f - 2f * zi);
+            zo = zo * zo * (3f - 2f * zo);
             Vector3 up = t.transform.up;
-            Vector3 pos = t.Pivot.position + up * t.CamUp - rot * Vector3.forward * t.CamBack;
             Vector3 dir = rot * Vector3.forward;
+            // 포탑 회전축 뒤 위 (v060 예전처럼 위를 보면 뒤 아래로 내려감 — 포탑이 화면에 남게. 대신 사령부가 가리면 사령부를 숨겨 투시)
+            //  v061 멀리 당기면 뒤로 최대 2.1배 · 위로 1.7배
+            Vector3 orbitPos = t.Pivot.position + up * (t.CamUp * (1f + 0.7f * zo)) - dir * (t.CamBack * (1f + 1.1f * zo));
+            Vector3 pos = Vector3.Lerp(orbitPos, t.EyePoint, z);
+            t.SetLocalHidden(z > 0.8f);   // 1인칭처럼: 포탑 모델 숨김 (이 화면에서만)
+            t.SetCommandXray(z < 0.8f && t.CommandBlocks(pos));
             float range = MannedTurret.FarRange;   // v057 사거리 제한 없음
             Vector3 aim = Physics.Raycast(pos, dir, out RaycastHit h, range, 1 << GB.DebrisLayer, QueryTriggerInteraction.Ignore) ? h.point : pos + dir * range;
             t.Manned = true;
@@ -310,7 +344,88 @@ namespace ProjectN
             t.AimDir = dir;
             t.AimFov = fov;
             t.Trigger = !paused && GB.Locked && GB.LMB && cutPhase == 0;
+            t.Focus = rmb && GB.Locked;
+            t.AuxHeldA = !paused && GB.Locked && cutPhase == 0 && GB.Held(UnityEngine.InputSystem.Key.Q);   // v059 보조 모듈
+            t.AuxHeldB = !paused && GB.Locked && cutPhase == 0 && GB.Held(UnityEngine.InputSystem.Key.E);
             return pos;
+        }
+
+        // ── v061 조종 시점: 기체 뒤 위 (마우스로 돌며 봄 · 기체가 그쪽으로 돎) · 휠·V로 조종석 1인칭까지 ──
+        private Vector3 PilotCam(ref Quaternion rot, bool paused, out float fov)
+        {
+            HangarModule hg = HangarModule.Piloted;
+            fov = heroFov > 0f ? heroFov : GameSettings.FpFov;
+            if (hg == null || hg.Ship == null) return transform.position;   // 내리는 중 (TetherPlayer가 시점을 돌려놓음)
+            float dt = Time.deltaTime;
+            Transform s = hg.Ship.transform;
+            // 발진·착함: 격납고 정면으로 (부드럽게) — 마우스 몫은 무시
+            if (hg.LockLook)
+            {
+                Vector3 lf = hg.LockDir;
+                float ly = Mathf.Atan2(lf.x, lf.z) * Mathf.Rad2Deg, lp = -Mathf.Asin(Mathf.Clamp(lf.y, -1f, 1f)) * Mathf.Rad2Deg;
+                fpYaw = Mathf.MoveTowardsAngle(fpYaw, ly, 200f * dt);
+                fpPitch = Mathf.MoveTowards(fpPitch, lp, 200f * dt);
+                rot = Quaternion.Euler(fpPitch, fpYaw, 0f);
+            }
+            float sc = paused ? 0f : GB.Scroll;
+            if (sc != 0f)
+            {
+                heroZoomTarget = Mathf.Clamp01(heroZoomTarget + (sc > 0f ? 0.25f : -0.25f));
+                if (heroZoomTarget < 0.99f) heroChase = heroZoomTarget;
+                SavePilotView();
+            }
+            heroZoom = Mathf.MoveTowards(heroZoom, heroZoomTarget, dt * 3f);
+            float zc = Mathf.Clamp01(heroZoom / 0.75f), z1 = Mathf.Clamp01((heroZoom - 0.75f) / 0.25f);
+            zc = zc * zc * (3f - 2f * zc);
+            z1 = z1 * z1 * (3f - 2f * z1);
+            float lc = hg.LaunchCam01;
+            float back = Mathf.Lerp(Mathf.Lerp(36f, 14f, zc), 9f, lc), lift = Mathf.Lerp(Mathf.Lerp(8.5f, 3.8f, zc), 3.4f, lc);
+            Vector3 dir = rot * Vector3.forward;
+            Vector3 pivot = s.position + s.up * 1.2f;
+            Vector3 off = -dir * back + (rot * Vector3.up) * lift;
+            float want = off.magnitude;
+            if (lc < 0.5f && Physics.SphereCast(pivot, 0.6f, off / want, out RaycastHit ch, want, GB.StationMask, QueryTriggerInteraction.Ignore))
+                want = Mathf.Max(3f, ch.distance - 0.3f);   // 정거장에 막히면 당김
+            heroCamDist = heroCamDist < 0f || want < heroCamDist ? want : Mathf.MoveTowards(heroCamDist, want, dt * 25f);
+            Vector3 pos = Vector3.Lerp(pivot + off.normalized * heroCamDist, hg.Ship.Eye, z1);
+            if (hg.Shake > 0f && !paused) pos += Random.insideUnitSphere * (hg.Shake * 0.22f);
+            hg.Ship.SetHidden(z1 > 0.8f);   // 조종석: 기체 숨김 (이 화면에서만)
+            // 시야각: 빠를수록·부스트면 넓게
+            float sp01 = Mathf.Clamp01(hg.SpeedNow / HangarModule.BoostSpeed);
+            float goalFov = GameSettings.FpFov + 2f + sp01 * 6f + (hg.Boosting ? 8f : 0f) + (hg.Catapult ? 6f : 0f);
+            heroFov = heroFov < 0f ? goalFov : Mathf.Lerp(heroFov, goalFov, 1f - Mathf.Exp(-4f * dt));
+            fov = heroFov;
+            // 조준: 화면 가운데 (적·데브리·정거장)
+            int mask = (1 << GB.DebrisLayer) | GB.StationMask;
+            Vector3 aim = pos + dir * HangarModule.PilotRange;
+            Debris ad = null;
+            float adist = 999f;
+            if (Physics.Raycast(pos, dir, out RaycastHit h, HangarModule.PilotRange + 40f, mask, QueryTriggerInteraction.Ignore))
+            {
+                aim = h.point;
+                ad = h.collider.GetComponentInParent<Debris>();
+                adist = Vector3.Distance(s.position, h.point);
+            }
+            hg.PilotLook = dir;
+            hg.AimPoint = aim;
+            hg.AimDebris = ad;
+            hg.AimDist = adist;
+            hg.Trigger = !paused && GB.Locked && GB.LMB && cutPhase == 0 && !hg.LockLook;
+            return pos;
+        }
+
+        private void TogglePilotView()
+        {
+            if (heroZoomTarget >= 0.99f) heroZoomTarget = heroChase;
+            else { heroChase = heroZoomTarget; heroZoomTarget = 1f; }
+            SavePilotView();
+            Sfx.Play("ui.view");
+        }
+
+        private void SavePilotView()
+        {
+            PlayerPrefs.SetInt("pn.heroview", heroZoomTarget >= 0.99f ? 1 : 0);
+            PlayerPrefs.SetFloat("pn.herochase", heroChase);
         }
 
         // 무기마다 1인칭 모델 (처음 고를 때 만들어 둠). 모델이 없으면 예전 상자. 총구 끝(fpTip)은 지금 총에 붙어 반동을 따라감
@@ -762,6 +877,7 @@ namespace ProjectN
             View old = Mode;
             if (v == old) return;
             if (v == View.Gun && (MannedTurret.Active == null || !MannedTurret.Active.Live)) return;
+            if (v == View.Pilot && (HangarModule.Piloted == null || HangarModule.Piloted.Ship == null)) return;   // v061
             blendFromPos = transform.position;
             blendFromRot = transform.rotation;
             blendFromFov = cam.fieldOfView;
@@ -780,7 +896,18 @@ namespace ProjectN
                 fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
                 fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg - 8f, -85f, MannedTurret.Active.DownLimit);
             }
-            else if (old == View.Gun) fpPitch = Mathf.Clamp(fpPitch, -85f, 85f);   // v057 포탑에서 내림: 보던 쪽 그대로
+            else if (v == View.Pilot)
+            {
+                // v061 기체 정면에서 시작 · 지난번 시점 (조종석 / 3인칭 거리)
+                pilotShip = HangarModule.Piloted.Ship;
+                Vector3 f = pilotShip.transform.forward;
+                fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+                fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, -85f, 85f);
+                heroChase = Mathf.Clamp(PlayerPrefs.GetFloat("pn.herochase", 0.25f), 0f, 0.75f);
+                heroZoom = heroZoomTarget = PlayerPrefs.GetInt("pn.heroview", 0) == 1 ? 1f : heroChase;
+                heroCamDist = heroFov = -1f;
+            }
+            else if (old == View.Gun || old == View.Pilot) fpPitch = Mathf.Clamp(fpPitch, -85f, 85f);   // v057 포탑에서 내림: 보던 쪽 그대로
             else if (old == View.Board)
             {
                 // 에어록을 나서며 바깥을 봄
@@ -788,7 +915,14 @@ namespace ProjectN
                 fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
                 fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, -85f, 85f);
             }
-            if (old == View.Gun && MannedTurret.Active != null) { MannedTurret.Active.Manned = false; MannedTurret.Active.Trigger = false; }
+            if (old == View.Gun && MannedTurret.Active != null)
+            {
+                MannedTurret.Active.Manned = false; MannedTurret.Active.Trigger = false; MannedTurret.Active.Focus = MannedTurret.Active.AuxHeldA = MannedTurret.Active.AuxHeldB = false;
+                MannedTurret.Active.SetLocalHidden(false);   // v060
+                MannedTurret.Active.SetCommandXray(false);
+            }
+            if (v == View.Gun) gunZoom = gunZoomTarget;   // v061 지난번 휠 거리 그대로
+            if (old == View.Pilot && pilotShip != null) { pilotShip.SetHidden(false); pilotShip = null; }
             SetLock(v != View.Board && !GrayboxHUD.TestOpen);
             fpRoot.gameObject.SetActive(v == View.Fp);
             fpShown = -2;   // 1인칭에 들어오면 지금 무기 모델로

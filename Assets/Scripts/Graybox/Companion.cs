@@ -245,7 +245,7 @@ namespace ProjectN
             if (!hintFp && !sawFp && t > 120f)
             {
                 hintFp = true;
-                Say("B: 선외 활동. 약점과 함선 부위는 직접 쏴야 부서집니다. 표적은 제가 잠가 드리죠.", 6f);
+                Say("F: 선외 활동. 약점과 함선 부위는 직접 쏴야 부서집니다. 표적은 제가 잠가 드리죠.", 6f);
                 return;
             }
             if (!hintTp && sawFp && cam != null && cam.Eva && t > 60f)
@@ -257,7 +257,7 @@ namespace ProjectN
             if (!hintGun && MannedTurret.Active != null && cam != null && cam.Boarded)
             {
                 hintGun = true;
-                Say("유인 포탑 설치 완료. 지금은 수납 상태입니다. 선외 활동 중 포탑을 겨누고 F를 누르면 탑승해 전개합니다.", 6f);
+                Say("유인 포탑 설치 완료. 포탑을 고르고 W, 또는 선외 활동 중 포탑을 겨누고 F를 누르면 탑승해 전개합니다.", 6f);
                 return;
             }
             if (station.He3 >= 300f && now >= nextHe3Hint && t > 60f)

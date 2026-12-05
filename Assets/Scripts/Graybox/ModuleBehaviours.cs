@@ -299,51 +299,108 @@ namespace ProjectN
     }
 
     // 요격 미사일: 표적을 따라가 닿으면 터짐 (반경 피해). 표적이 먼저 없어지면 마지막 자리에서 터짐
+    //  v059 OnHit = 맞힌 뒤 알림 (유인 포탑 명중 표시·소리)
+    //  v060 Rocket: 유도 없는 로켓 (유인 미사일 포탑 우클릭) — 쏜 방향으로 곧게 날다 위협 3m(+크기) 옆이나 정거장에 닿으면 터짐
     public class Missile : MonoBehaviour
     {
         private Debris target;
         private Vector3 lastPos, vel;
         private float dmg, radius, splash, life = 4f;
         private Station st;
+        public System.Action<Debris, bool> OnHit;
+        private bool rocket;
+
+        private static GameObject Body(Vector3 from, Mesh mesh, Material[] mats, float scale)
+        {
+            if (mesh == null) return GB.Prim(PrimitiveType.Cube, "Missile", null, from, new Vector3(0.25f, 0.25f, 0.8f), GB.Unlit(new Color(1f, 0.85f, 0.6f)), default, false);
+            var go = new GameObject("Missile");
+            go.transform.position = from;
+            go.transform.localScale = Vector3.one * scale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterials = mats;
+            return go;
+        }
 
         // v056 mesh가 있으면 그 모양 (유인 포탑 A의 미사일 모델, scale배) · dir이 있으면 발사관 방향으로 튀어나감
-        public static void Launch(Vector3 from, Debris d, float damage, float blastRadius, float splashMul, Station station, Mesh mesh = null, Material[] mats = null, float scale = 1f, Vector3 dir = default, float life = 0f)
+        public static Missile Launch(Vector3 from, Debris d, float damage, float blastRadius, float splashMul, Station station, Mesh mesh = null, Material[] mats = null, float scale = 1f, Vector3 dir = default, float life = 0f)
         {
-            GameObject go;
-            if (mesh != null)
-            {
-                go = new GameObject("Missile");
-                go.transform.position = from;
-                go.transform.localScale = Vector3.one * scale;
-                go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                go.AddComponent<MeshRenderer>().sharedMaterials = mats;
-            }
-            else go = GB.Prim(PrimitiveType.Cube, "Missile", null, from, new Vector3(0.25f, 0.25f, 0.8f), GB.Unlit(new Color(1f, 0.85f, 0.6f)), default, false);
+            GameObject go = Body(from, mesh, mats, scale);
             var m = go.AddComponent<Missile>();
             m.target = d; m.lastPos = d.transform.position; m.dmg = damage; m.radius = blastRadius; m.splash = splashMul; m.st = station;
             if (life > 0f) m.life = life;   // v058 먼 표적 (유인 포탑 미사일: 거리 / 60 + 2초)
             m.vel = (dir.sqrMagnitude > 0.01f ? dir.normalized : (m.lastPos - from).normalized) * 25f;
             if (m.vel.sqrMagnitude > 0.01f) go.transform.rotation = Quaternion.LookRotation(m.vel);
+            return m;
+        }
+
+        // v060 무유도 로켓
+        public static Missile Rocket(Vector3 from, Vector3 dir, float damage, float blastRadius, float splashMul, Station station, Mesh mesh, Material[] mats, float scale, float life)
+        {
+            GameObject go = Body(from, mesh, mats, scale);
+            var m = go.AddComponent<Missile>();
+            m.rocket = true;
+            m.dmg = damage; m.radius = blastRadius; m.splash = splashMul; m.st = station; m.life = life;
+            m.vel = dir.normalized * 45f;
+            m.lastPos = from + dir.normalized * 1000f;
+            go.transform.rotation = Quaternion.LookRotation(dir);
+            return m;
         }
 
         void Update()
         {
             float dt = Time.deltaTime;
             life -= dt;
+            if (rocket) { RocketStep(dt); return; }
             if (target != null) lastPos = target.transform.position;
             Vector3 to = lastPos - transform.position;
             vel = Vector3.MoveTowards(vel, to.normalized * 70f, 160f * dt);
             Vector3 step = vel * dt;
             if (to.magnitude <= step.magnitude + 0.8f || life <= 0f)
             {
-                if (target != null && target.Hit(dmg) && st != null) st.AddModuleKill();
-                if (st != null) TurretModule.Blast(lastPos, radius, dmg * splash, target, st);
-                Destroy(gameObject);
+                Detonate();
                 return;
             }
             transform.position += step;
             if (vel.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(vel);
             if (Random.value < 0.5f) GrayboxFx.Puff(transform.position, -vel * 0.05f, 0.35f, new Color(0.7f, 0.7f, 0.72f), 0.4f);
+        }
+
+        private void RocketStep(float dt)
+        {
+            vel = Vector3.MoveTowards(vel, vel.normalized * 110f, 120f * dt);
+            Vector3 p0 = transform.position, step = vel * dt;
+            foreach (Debris o in Debris.All)
+            {
+                if (o == null || !o.Threat) continue;
+                float rr = 3f + o.Size * 0.5f;
+                Vector3 q = o.transform.position;
+                Vector3 ab = step;
+                float tt = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(q - p0, ab) / ab.sqrMagnitude) : 0f;
+                if ((p0 + ab * tt - q).sqrMagnitude > rr * rr) continue;
+                target = o;
+                lastPos = q;
+                Detonate();
+                return;
+            }
+            if (life <= 0f || Physics.Raycast(p0, step.normalized, step.magnitude + 0.3f, GB.StationMask, QueryTriggerInteraction.Ignore))
+            {
+                lastPos = p0;
+                Detonate();
+                return;
+            }
+            transform.position = p0 + step;
+            transform.rotation = Quaternion.LookRotation(vel);
+            if (Random.value < 0.7f) GrayboxFx.Puff(transform.position, -vel * 0.04f, 0.3f, new Color(0.75f, 0.72f, 0.7f), 0.35f);
+        }
+
+        private void Detonate()
+        {
+            bool kill = target != null && target.Hit(dmg);
+            if (kill && st != null) st.AddModuleKill();
+            if (st != null) TurretModule.Blast(lastPos, radius, dmg * splash, target, st);
+            if (rocket) { GrayboxFx.Burst(lastPos, 1.4f, new Color(1f, 0.6f, 0.3f)); PixelFx.Play(PixelFx.Explosion, lastPos, Vector3.zero, 0.035f * WeaponFx.Scale, null, 1f, 1f, Color.white); }
+            if (target != null) OnHit?.Invoke(target, kill);
+            Destroy(gameObject);
         }
     }
 
@@ -565,7 +622,9 @@ namespace ProjectN
             nozzle = nozzleMat;
             flame = flameT;
             flameR = flameRenderer;
-            flameMat = GB.CutoutUnlit(Hull.Tex(Hull.Skin.FlameMint), Color.white);   // v047 불투명 (예전 80%)
+            // v059 가장자리(짙은 청록 두 겹)만 반투명한 화염 (thruster_flame_mint_soft) — 잘라내기 불투명이라 바깥 짙은 띠가 검은 테두리처럼 보이던 것. 가운데 밝은 곳은 그대로 불투명
+            Texture2D soft = Resources.Load<Texture2D>("Hull/thruster_flame_mint_soft");
+            flameMat = soft != null ? GB.AlphaUnlit(soft, Color.white) : GB.CutoutUnlit(Hull.Tex(Hull.Skin.FlameMint), Color.white);
             flameMat.SetTextureScale("_BaseMap", new Vector2(1f / Frames, 1f));
             flameR.sharedMaterial = flameMat;
             phase = Random.value * Frames / Fps;   // 추진기마다 칸이 엇갈리게

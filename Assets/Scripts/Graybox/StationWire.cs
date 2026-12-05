@@ -171,7 +171,7 @@ namespace ProjectN
                 }
                 return mx > 1 ? Mathf.Clamp01((m.Node.Tier - 1f) / (mx - 1f)) : 1f;
             }
-            return ModuleDefs.MaxLevel > 1 ? Mathf.Clamp01((m.Level - 1f) / (ModuleDefs.MaxLevel - 1f)) : 1f;
+            return m.MaxLevel > 1 ? Mathf.Clamp01((m.Level - 1f) / (m.MaxLevel - 1f)) : 1f;
         }
 
         public static Color TierColor(float t) => t < 0.5f ? Color.Lerp(Orange, Yellow, t * 2f) : Color.Lerp(Yellow, Sky, (t - 0.5f) * 2f);
@@ -299,6 +299,13 @@ namespace ProjectN
                 p.body = Piece(p.root, "b", s.InnerEnd + s.Axis * (ModuleFactory.HangarPillar + ModuleFactory.HangarLen * 0.5f), ar, 8, ModuleFactory.HangarH * 0.55f, ModuleFactory.HangarLen, p.fill, p.line);
                 p.halfLen = ModuleFactory.HangarReach * 0.5f;
                 p.radius = ModuleFactory.HangarW * 0.5f;
+            }
+            else if (s.Special)
+            {
+                // v059 빈 특수 자리: 붐 자리만 (자리 모양은 격납고 부피라 너무 큼)
+                p.body = Piece(p.root, "b", s.Axis * (ModuleSlot.CmdApothem + ModuleSlot.SpecialBoom * 0.5f), s.Rot, 4, 1.5f, ModuleSlot.SpecialBoom, p.fill, p.line);
+                p.halfLen = ModuleSlot.SpecialBoom * 0.5f;
+                p.radius = 2f;
             }
             else p.body = Piece(p.root, "b", s.Center, s.Rot, sh.Sides, sh.Apothem, sh.Length, p.fill, p.line);
             if (s.Geom.HasJoint)

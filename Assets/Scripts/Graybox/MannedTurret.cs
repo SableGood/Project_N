@@ -13,6 +13,12 @@ namespace ProjectN
     //  동력이 없거나 잔해면 쉼 (포신이 천천히 앞으로)
     //  v058 파손 외형: 중파(잔해) = 동체가 기울고 포드·포신·캐노피가 뒤틀림 · 대파(떨어져 나감) = 포드·포신·캐노피가 따로 날아감
     //  v058 아래로 30°까지 겨눔 (사령부 윗면 가장자리 위로 지나감) · 개틀링 총구 화염 1.5배
+    //  v059 3단계(Lv5): 포인트 색 파랑 + 보조 모듈 두 개 (TurretAux, Q·E) · 명중 표시·소리·피격 불꽃 (선외 활동 무장처럼)
+    //       개틀링 탄이 조준 원 안에 고르게 퍼짐 · 과열 약 8초 · 레일건 이펙트 2배
+    //       우클릭: 개틀링 = 집중 사격(탄 퍼짐 35% · 열 1.5배, v060 화면 확대 없음)
+    //  v060 3단계까지 (Lv2 강화판 모델 · Lv3 파랑 + 보조 모듈) · 우클릭 미사일 = 조준점으로 무유도 로켓 한 발씩 (포드 18발에서 깎임)
+    //       우클릭 레일건 = 급속 3연사 스킬 (한 발 45%, 재사용 12초) · 레일건 이펙트: 레이저 같던 굵은 빔 → 탄자 + 나선 궤적 + 충격파 고리
+    //       개틀링: 열이 오를수록 포신이 달아오름 (주황 → 노랑 발광) · 캐노피 = 헬멧 바이저 금박
     public class MannedTurret : MonoBehaviour
     {
         public const float RailCharge = 1.5f, RailFalloff = 0.15f;
@@ -33,7 +39,7 @@ namespace ProjectN
         public Salvo MissileState => mState;
         public IReadOnlyList<Debris> Locked => locks;
         public IReadOnlyDictionary<Debris, float> Acquiring => acquiring;
-        public int MaxLocks => 5 + Lv;
+        public int MaxLocks => 5 + Lv * 2;   // v060 3단계: 5 · 7 · 9
         public int SalvoLeft => salvo.Count;
         public float CompleteT => mState == Salvo.Complete ? Mathf.Clamp01(1f - (completeAt - Time.time) / CompleteDelay) : mState == Salvo.Firing ? 1f : 0f;
         public float LockWindow01 => mState == Salvo.Locking ? Mathf.Clamp01(1f - (lockEnd - Time.time) / LockWindow) : 0f;
@@ -62,10 +68,119 @@ namespace ProjectN
         public bool Overheated => overheated;
         private float heat, lastHeatShot = -99f;
         private bool overheated;
-        private const float HeatSeconds = 3.8f, CoolPerSec = 0.42f, CoolDelay = 0.3f, HeatRecover = 0.35f;
+        private const float HeatSeconds = 6.2f, CoolPerSec = 0.42f, CoolDelay = 0.3f, HeatRecover = 0.35f;   // v059 3.8 → 6.2 (연사 약 8초)
+        // v059 우클릭 (OrbitCamera 사수 시점이 넣음) · 보조 모듈 키 Q·E
+        public bool Focus { get; set; }
+        public bool AuxHeldA { get; set; }
+        public bool AuxHeldB { get; set; }
+        public float SpreadDeg => Kind == ModuleType.MannedGatling ? (Focus ? GatlingSpread * 0.35f : GatlingSpread) : 0f;
+        public const float GatlingSpread = 1.7f;   // 탄 퍼짐 반각 (조준 원 크기와 같음)
+        // v060 미사일: 포드 남은 발 (우클릭 로켓·일제 사격이 같이 씀) · 레일건 급속 3연사
+        public int PodLeft => pod;
+        public const float RocketGap = 0.16f, BurstCd = 12f, BurstGap = 0.2f, BurstMul = 0.45f;
+        public float Burst01 => burstLeft > 0 ? 0f : Mathf.Clamp01(1f - (burstReadyAt - Time.time) / BurstCd);
+        public bool Bursting => burstLeft > 0;
+        public int BurstShots => burstLeft;                                        // v061 HUD: 급속 3연사 남은 발
+        public float BurstWait => Mathf.Max(0f, burstReadyAt - Time.time);         // v061 HUD: 다시 쓸 수 있을 때까지 (초)
+        private int pod = SalvoSize, burstLeft;
+        private float nextRocket, burstReadyAt, nextBurstShot;
+        private bool focusPrev;
+        private Material[] heatMats;
+        private float heatShown = -1f;
+        public Station Station => sec != null ? sec.Station : null;
+        // v059 명중 표시 (사수 HUD)
+        public static float HitTime { get; private set; } = -99f;
+        public static float KillTime { get; private set; } = -99f;
+        public static float WeakTime { get; private set; } = -99f;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetHitStatics() { HitTime = KillTime = WeakTime = streakStart = -99f; }
+        // v060 계속 맞히는 중 (명중 표시 깜빡임): 0.2초 안에 다시 맞히면 이어짐
+        private static float streakStart = -99f;
+        public static bool Streaking => Time.time - HitTime < 0.15f && HitTime - streakStart > 0.12f;
+        public static void MarkHit(bool kill, bool weak)
+        {
+            if (Time.time - HitTime > 0.2f) streakStart = Time.time;
+            HitTime = Time.time;
+            if (kill) KillTime = Time.time;
+            if (weak) WeakTime = Time.time;
+        }
+        // 방향 dir 둘레 반각 deg 원뿔 안에 고르게
+        public static Vector3 Spread(Vector3 dir, float deg)
+        {
+            if (deg <= 0f) return dir;
+            Vector2 d = Random.insideUnitCircle * Mathf.Tan(deg * Mathf.Deg2Rad);
+            Vector3 a = Vector3.Cross(dir, Mathf.Abs(dir.y) < 0.95f ? Vector3.up : Vector3.right).normalized, b = Vector3.Cross(dir, a);
+            return (dir + a * d.x + b * d.y).normalized;
+        }
+        // 맞힘: 명중 표시 · 소리(경장갑) · 표면 불꽃 (멀수록 크게 — 화면에서 보이게)
+        public static void Feedback(Debris d, bool kill, bool weak, Vector3 p, Vector3 dir, float dist)
+        {
+            MarkHit(kill, weak);
+            Sfx.Play(weak ? "mt.hitweak" : d != null && d.Kind == TargetKind.Enemy ? "mt.hit" : "mt.hitrock");   // v060 유인 포탑 전용 (더 크게)
+            float far = Mathf.Clamp(dist / 30f, 1f, 8f);
+            PixelFx.Play(PixelFx.Hit, p, dir, 0.7f * WeaponFx.Scale / 80f * far, null, 1f, 1f);
+        }
+        public void ReportHit(Debris d, bool kill, RaycastHit h, Vector3 dir)
+        {
+            if (kill && sec != null && sec.Station != null) sec.Station.AddModuleKill();
+            Feedback(d, kill, h.collider != null && h.collider.GetComponent<Weakpoint>() != null, h.point, dir, h.distance);
+        }
+        public void MissileHit(Debris d, bool kill)
+        {
+            MarkHit(kill, false);
+            Sfx.Play(d != null && d.Kind == TargetKind.Enemy ? "mt.hit" : "mt.hitrock", 1f, 0.9f);
+        }
+        // v059 보조 모듈 (Lv5 · 두 자리)
+        private readonly AuxType[] auxType = new AuxType[2];
+        private readonly TurretAux[] aux = new TurretAux[2];
+        public bool AuxUnlocked => sec != null && sec.Level >= AuxDefs.NeedLevel && rig.model != null && rig.auxMounts != null && rig.auxMounts.Length >= 2;
+        public AuxType AuxOf(int i) => auxType[i];
+        public TurretAux AuxUnit(int i) => aux[i];
+        public void SetAux(int i, AuxType t)
+        {
+            auxType[i] = t;   // v061 같은 종류 두 개도 됨 (예전엔 다른 자리에서 옮겨 옴)
+            RebuildAux();
+        }
         // v057 선외 활동에서 F로 탈 때 · 내릴 때 설 자리 (캐노피 옆)
         public Vector3 ExitPoint => rig.yaw != null ? rig.yaw.position + rig.yaw.right * 3.2f + transform.up * 2.2f : transform.position + transform.up * 3f;
         public StationSection Section => sec;
+        // v060 사수 시점: 끝까지 당기면 조종석 눈높이 · 포탑 모델 숨김(이 화면만) · 사령부가 카메라와 포탑 사이를 가리면 사령부를 숨겨 투시(이 화면만)
+        public Vector3 EyePoint => rig.canopy != null ? rig.canopy.position + transform.up * 0.6f : Pivot.position + transform.up * 1.6f;
+        private bool localHidden;
+        public void SetLocalHidden(bool on)
+        {
+            if (on == localHidden) return;
+            localHidden = on;
+            if (sec == null) return;
+            foreach (Renderer r in sec.GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = on;
+        }
+        private Renderer[] cmdRenderers;
+        private bool xray;
+        public void SetCommandXray(bool on)
+        {
+            if (on == xray) return;
+            xray = on;
+            StationSection cmd = sec != null && sec.Station != null ? sec.Station.Command : null;
+            if (cmd == null) return;
+            if (cmdRenderers == null || on) cmdRenderers = cmd.GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer r in cmdRenderers) if (r != null) r.forceRenderingOff = on;
+        }
+        // 카메라 → 포탑 회전축 사이에 사령부가 있나
+        private readonly RaycastHit[] blockHits = new RaycastHit[16];
+        public bool CommandBlocks(Vector3 cam)
+        {
+            StationSection cmd = sec != null && sec.Station != null ? sec.Station.Command : null;
+            if (cmd == null || rig.pitch == null) return false;
+            Vector3 to = rig.pitch.position - cam;
+            float d = to.magnitude;
+            if (d < 0.1f) return false;
+            int n = Physics.RaycastNonAlloc(cam, to / d, blockHits, d, GB.StationMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+                if (blockHits[i].collider != null && blockHits[i].collider.GetComponentInParent<StationSection>() == cmd) return true;
+            // 카메라가 사령부 몸 속에 들어가 있어도
+            Vector3 lp = cmd.transform.InverseTransformPoint(cam);
+            return new Vector2(lp.x, lp.z).magnitude < ModuleSlot.CmdApothem + 0.8f && Mathf.Abs(lp.y) < ModuleSlot.CmdLength * 0.5f + 1f;
+        }
         public float Cooldown01 => Kind == ModuleType.MannedGatling ? 1f : Mathf.Clamp01(1f - (nextFire - Time.time) / Mathf.Max(0.1f, Interval));
 
         private StationSection sec;
@@ -98,7 +213,7 @@ namespace ProjectN
         private Mesh missileMesh;
         private Material[] missileMats;
 
-        private int Lv => Mathf.Clamp(sec.Level, 1, ModuleDefs.MaxLevel) - 1;
+        private int Lv => Mathf.Clamp(sec.Level, 1, ModuleDefs.MannedMaxLevel) - 1;
         private float Range => sec.Def.Range[Lv];
         private float Damage => sec.Def.Stat[Lv];
         private float Interval => Kind == ModuleType.MannedGatling ? 1f / Mathf.Max(1f, sec.Def.Rate[Lv]) : sec.Def.Rate[Lv];
@@ -141,6 +256,26 @@ namespace ProjectN
             if (rig.podL != null) podLRest = rig.podL.localPosition;
             if (rig.podR != null) podRRest = rig.podR.localPosition;
             if (rig.barrel != null) barrelRest = rig.barrel.localPosition;
+            // v060 개틀링 포신 달아오름: 포신 묶음 재질 복사본에 발광을 켜 둠
+            var hm = new List<Material>();
+            foreach (Transform sp in new[] { rig.spinL, rig.spinR, rig.spinL2, rig.spinR2 })
+                if (sp != null)
+                    foreach (MeshRenderer mr in sp.GetComponentsInChildren<MeshRenderer>())
+                    {
+                        Material[] inst = mr.materials;
+                        owned.AddRange(inst);
+                        foreach (Material m in inst)
+                        {
+                            if (m == null || !m.HasProperty("_EmissionColor")) continue;
+                            m.EnableKeyword("_EMISSION");
+                            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                            m.SetColor("_EmissionColor", Color.black);
+                            hm.Add(m);
+                        }
+                        if (mr.GetComponent<NoTint>() == null) mr.gameObject.AddComponent<NoTint>();
+                    }
+            heatMats = hm.ToArray();
+            heatShown = -1f;
             missileMesh = null; missileMats = null;
             if (rig.model != null) TurretModel.Missile(rig.model, out missileMesh, out missileMats);
             missilesHidden = false;
@@ -154,10 +289,29 @@ namespace ProjectN
             if (sec == null || sec.Level == shownLevel) return;
             shownLevel = sec.Level;
             if (rig.model == null) return;
-            if (!ModuleFactory.SwapMannedModel(Kind, TurretModel.CodeOf(Kind, sec.Level), ref rig)) return;
+            int tier = sec.Level >= ModuleDefs.MannedMaxLevel ? 3 : 0;   // v059 3단계: 노랑 포인트 → 파랑 (발광 포함) · v060 Lv3이 3단계
+            if (!ModuleFactory.SwapMannedModel(Kind, TurretModel.CodeOf(Kind, sec.Level), ref rig, tier)) { RebuildAux(); return; }
             Bind();
             Animate(0f);
+            RebuildAux();
             sec.RefreshParts();
+        }
+
+        // v059 보조 모듈을 지금 고른 대로 다시 닮 (선회 동체 auxMounts 두 곳)
+        private void RebuildAux()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (aux[i] != null) aux[i].Remove();
+                aux[i] = null;
+                if (!AuxUnlocked || wrecked || auxType[i] == AuxType.None || rig.yaw == null) continue;
+                Transform ap = rig.auxParents != null && i < rig.auxParents.Length && rig.auxParents[i] != null ? rig.auxParents[i] : rig.yaw;   // v060 미사일·개틀링 = 포드 위
+                TurretModel.Rig ar = TurretModel.Build(AuxDefs.Code(auxType[i]), ap, rig.auxMounts[i], AuxDefs.Scale, false, 3);
+                if (ar == null) continue;
+                aux[i] = ar.root.gameObject.AddComponent<TurretAux>();
+                aux[i].Init(this, auxType[i], ar, i);
+            }
+            if (sec != null) sec.RefreshParts();
         }
 
         private static float Smooth(float x) => x * x * (3f - 2f * x);
@@ -180,7 +334,7 @@ namespace ProjectN
         // 일제 사격이 끝나고 장전되면 포드 안 미사일을 다시 보임
         private void RefillMissiles(float now)
         {
-            if (!missilesHidden || rig.missiles == null || wrecked || mState == Salvo.Firing || mState == Salvo.Complete || now < nextFire) return;
+            if (!missilesHidden || rig.missiles == null || wrecked || mState == Salvo.Firing || mState == Salvo.Complete || now < nextFire || pod < SalvoSize) return;
             foreach (Transform m in rig.missiles) if (m != null) m.gameObject.SetActive(true);
             missilesHidden = false;
         }
@@ -194,9 +348,12 @@ namespace ProjectN
             if (wrecked) { charging = false; Glow(0f); SpinBarrels(false); WreckPose(); return; }   // v058 잔해: 기운 채로 멈춤
             Animate(Time.deltaTime);
             RefillMissiles(now);
-            if (mState == Salvo.Reload && now >= nextFire) mState = Salvo.Ready;
+            if (mState == Salvo.Reload && now >= nextFire) { mState = Salvo.Ready; pod = SalvoSize; }
+            HeatGlow();
             if (now - lastHeatShot > CoolDelay) heat = Mathf.Max(0f, heat - CoolPerSec * Time.deltaTime);   // v057 식음
             if (overheated && heat <= HeatRecover) overheated = false;
+            bool auxLive = live && Manned && deploy >= 1f;   // v059 보조 모듈 (Q·E, 주무기와 동시에)
+            for (int i = 0; i < 2; i++) if (aux[i] != null) aux[i].Tick(i == 0 ? AuxHeldA : AuxHeldB, auxLive);
             // v056 사람이 안 타면 수납 (쏘지 않음) · 전개가 끝나야 사격
             if (!live || !Manned || deploy < 1f) { charging = false; AbortSalvo(now); Rest(); Glow(0f); SpinBarrels(false); return; }
 
@@ -211,8 +368,27 @@ namespace ProjectN
             {
                 case ModuleType.MannedMissile: Missiles(now); break;
                 case ModuleType.MannedGatling: Gatling(now, has && err < 8f && (!Manned || Trigger)); break;
-                default: Rail(now, has && err < 3f && (!Manned || Trigger)); break;
+                default:
+                    // v060 우클릭 = 급속 3연사 (재사용 12초, 충전 중이면 취소)
+                    if (Manned && Focus && !focusPrev && burstLeft == 0)
+                    {
+                        if (now >= burstReadyAt) { burstLeft = 3; nextBurstShot = now; charging = false; Sfx.At("mt.charge", rig.pitch.position, 0.8f, 1.8f); }
+                        else Sfx.Play("ui.deny");
+                    }
+                    if (burstLeft > 0)
+                    {
+                        Glow(1.2f);
+                        if (now >= nextBurstShot)
+                        {
+                            nextBurstShot = now + BurstGap;
+                            FireRail(BurstMul, 0.55f);
+                            if (--burstLeft == 0) { burstReadyAt = now + BurstCd; Glow(0f); }
+                        }
+                    }
+                    else Rail(now, has && err < 3f && (!Manned || Trigger));
+                    break;
             }
+            focusPrev = Focus;
         }
 
         // ── 표적: 다가오는 위협 중 이 포탑 사거리 안. 미사일·개틀링 = 정거장에 가까운 것 먼저(적 미사일 포함) / 레일건 = 큰 적 먼저 ──
@@ -293,6 +469,17 @@ namespace ProjectN
             bool click = Trigger && !trigPrev;
             trigPrev = Trigger;
             locks.RemoveAll(d => d == null || !d.Threat);
+            // v060 우클릭: 조준점으로 무유도 로켓 한 발씩 (잠금·일제 사격 중이 아닐 때) · 포드가 비면 재장전
+            if (Focus && (mState == Salvo.Ready || mState == Salvo.Locking))
+            {
+                if (now >= nextRocket && pod > 0)
+                {
+                    nextRocket = now + RocketGap;
+                    FireRocket();
+                    if (--pod <= 0) { locks.Clear(); acquiring.Clear(); mState = Salvo.Reload; nextFire = now + Interval; }
+                }
+                return;
+            }
             switch (mState)
             {
                 case Salvo.Reload:
@@ -333,7 +520,7 @@ namespace ProjectN
                         completeAt = now + CompleteDelay;
                         acquiring.Clear();
                         salvoPlan.Clear();
-                        for (int i = 0; i < SalvoSize; i++) salvoPlan.Add(locks[i % locks.Count]);
+                        for (int i = 0; i < pod; i++) salvoPlan.Add(locks[i % locks.Count]);   // v060 남은 발만큼
                         Sfx.Play("ui.select", 1f, 1.3f);
                     }
                     return;
@@ -356,7 +543,9 @@ namespace ProjectN
                         int mi = muzzleIx++ % rig.muzzles.Length;
                         Transform mz = rig.muzzles[mi];
                         float dist = Vector3.Distance(mz.position, d.transform.position);
-                        Missile.Launch(mz.position, d, Damage * MissileDmgMul * RangeMul(dist), 3.5f, 0.6f, sec.Station, missileMesh, missileMats, 1.3f, mz.forward, dist / 60f + 2f);
+                        Missile ms = Missile.Launch(mz.position, d, Damage * MissileDmgMul * RangeMul(dist), 3.5f, 0.6f, sec.Station, missileMesh, missileMats, 1.3f, mz.forward, dist / 60f + 2f);
+                        if (ms != null) ms.OnHit = MissileHit;   // v059 명중 표시
+                        pod = Mathf.Max(0, pod - 1);
                         if (rig.missiles != null && rig.missiles.Length > 0 && rig.missiles == rig.muzzles) { mz.gameObject.SetActive(false); missilesHidden = true; }
                         PixelFx.Play(PixelFx.MuzzleFlash, mz.position, mz.forward, 0.7f / 22f * WeaponFx.Scale, null);
                         Sfx.At("mt.missile", mz.position, 0.8f);
@@ -378,12 +567,12 @@ namespace ProjectN
             if (!fire || now < nextFire || spinSpeed < 900f) return;
             nextFire = now + Interval;
             lastHeatShot = now;
-            heat = Mathf.Min(1f, heat + Interval / HeatSeconds);
+            heat = Mathf.Min(1f, heat + Interval / HeatSeconds * (Focus ? 1.5f : 1f));   // v059 집중 사격은 열 1.5배
             if (heat >= 1f && !overheated) { overheated = true; Sfx.At("ui.deny", rig.pitch.position); }
             Transform mz = rig.muzzles[barrel++ % rig.muzzles.Length];
             Vector3 from = mz.position;
             Vector3 aimAt = Manned ? AimPoint : target != null ? target.transform.position : from + mz.forward * Range;
-            Vector3 dir = (aimAt + Random.insideUnitSphere * 0.5f - from).normalized;
+            Vector3 dir = Spread((aimAt - from).normalized, Manned ? SpreadDeg : 0.4f);   // v059 조준 원 안에 고르게 퍼짐
             Vector3 to = from + dir * FarRange;
             if (Physics.Raycast(from, dir, out RaycastHit h, FarRange, GB.ShootMask, QueryTriggerInteraction.Ignore))
             {
@@ -391,9 +580,9 @@ namespace ProjectN
                 Debris d = h.collider.GetComponentInParent<Debris>();
                 if (d != null)
                 {
-                    if (d.HitFrom(Damage * RangeMul(h.distance), from, null)) sec.Station.AddModuleKill();
-                    else d.Knock(dir * 0.4f);
-                    WeaponFx.HitSpark(h.point, dir, 0.8f);
+                    bool kill = d.HitFrom(Damage * RangeMul(h.distance), from, null);
+                    if (!kill) d.Knock(dir * 0.4f);
+                    ReportHit(d, kill, h, dir);   // v059 명중 표시·소리·불꽃
                 }
             }
             else if (!Manned && target != null && (target.transform.position - from).sqrMagnitude <= Range * Range)
@@ -434,11 +623,18 @@ namespace ProjectN
             if (c < 1f) return;
             charging = false;
             nextFire = now + Interval;
+            FireRail(1f, 1f);
+            Glow(0f);
+        }
+
+        // 한 발 (일반 = 1 · 급속 3연사 = BurstMul). fx = 이펙트 크기
+        private void FireRail(float dmgMul, float fx)
+        {
             Transform mz = rig.muzzles[0];
             Vector3 from = mz.position, dir = mz.forward, end = from + dir * FarRange;   // v057 사거리 제한 없음
             // 정거장에 막히면 그 자리까지
             if (Physics.Raycast(from, dir, out RaycastHit wall, FarRange, GB.StationMask, QueryTriggerInteraction.Ignore)) end = wall.point;
-            float len = Vector3.Distance(from, end), dmg = Damage;
+            float len = Vector3.Distance(from, end), dmg = Damage * dmgMul;
             tmp.Clear();
             tmp.AddRange(Debris.All);
             tmp.Sort((a, b) => (a == null ? 0f : Vector3.Dot(a.transform.position - from, dir)).CompareTo(b == null ? 0f : Vector3.Dot(b.transform.position - from, dir)));
@@ -448,15 +644,39 @@ namespace ProjectN
                 Vector3 rel = o.transform.position - from;
                 float along = Vector3.Dot(rel, dir), rad = o.Size * 0.6f + 0.6f;
                 if (along < 0f || along > len || (rel - dir * along).sqrMagnitude > rad * rad) continue;
-                if (o.HitFrom(dmg * RangeMul(along), from, RailNode)) sec.Station.AddModuleKill();
+                bool kill = o.HitFrom(dmg * RangeMul(along), from, RailNode);
+                if (kill) sec.Station.AddModuleKill();
+                if (Manned) Feedback(o, kill, false, from + dir * along, dir, along);   // v059 명중 표시·소리·불꽃
                 dmg *= 1f - RailFalloff;
             }
-            WeaponFx.Beam(from, end, 1.1f, Cyan, 0.45f);
-            WeaponFx.Beam(from, end, 0.35f, Color.white, 0.3f);
-            GrayboxFx.Ring(end, -dir, 1.6f, Cyan, 0.08f, 0.3f);
-            PixelFx.Play(PixelFx.Starburst, from, Vector3.zero, 0.06f, null, 1.2f, 1f, Cyan);
-            Sfx.At("tur.rail", from, 1.4f, 0.65f);
-            Glow(0f);
+            // v060 레이저 같던 굵은 빔 → 탄자 + 나선 궤적 + 충격파 고리 (RailFx)
+            RailFx.Play(from, end, 2f * fx, Cyan);
+            Sfx.At("tur.rail", from, fx >= 1f ? 1.4f : 1f, fx >= 1f ? 0.65f : 0.85f);
+        }
+
+        // v060 개틀링 포신 달아오름 (열 0.25부터 짙은 주황 → 밝은 노랑)
+        private void HeatGlow()
+        {
+            if (heatMats == null || heatMats.Length == 0) return;
+            // v061 과했음 → 열 50% 아래는 꺼짐 · 100%에서 예전 50% 때 밝기·색(검붉은 쪽)이 최대
+            float h = Mathf.Clamp01((heat - 0.5f) / 0.5f);
+            if (Mathf.Abs(h - heatShown) < 0.01f) return;
+            heatShown = h;
+            Color c = Color.Lerp(new Color(0.8f, 0.12f, 0.02f), new Color(0.87f, 0.29f, 0.08f), h) * (Mathf.Pow(h, 1.5f) * 0.36f);
+            foreach (Material m in heatMats) if (m != null) m.SetColor("_EmissionColor", c);
+        }
+
+        // v060 무유도 로켓 (우클릭)
+        private void FireRocket()
+        {
+            if (rig.muzzles == null || rig.muzzles.Length == 0) return;
+            int mi = muzzleIx++ % rig.muzzles.Length;
+            Transform mz = rig.muzzles[mi];
+            Vector3 dir = (AimPoint - mz.position).normalized;
+            Missile.Rocket(mz.position, dir, Damage * MissileDmgMul * 1.3f, 3.5f, 0.6f, sec.Station, missileMesh, missileMats, 1.3f, FarRange / 100f + 1f).OnHit = MissileHit;
+            if (rig.missiles != null && rig.missiles.Length > 0 && rig.missiles == rig.muzzles) { mz.gameObject.SetActive(false); missilesHidden = true; }
+            PixelFx.Play(PixelFx.MuzzleFlash, mz.position, dir, 0.7f / 22f * WeaponFx.Scale, null);
+            Sfx.At("mt.missile", mz.position, 0.8f, 1.1f);
         }
 
         private void Glow(float k)
@@ -475,6 +695,7 @@ namespace ProjectN
             wrecked = true;
             charging = false;
             ClearSalvo();
+            for (int i = 0; i < 2; i++) if (aux[i] != null) aux[i].Halt();   // v059 보조 모듈도 멈춤 (수리되면 새로 닮)
             int side = Random.value < 0.5f ? -1 : 1;
             wreckYaw = Random.Range(-35f, 35f);
             wreckTilt = Quaternion.Euler(Random.Range(-5f, 5f), 0f, side * Random.Range(5f, 9f));
@@ -513,6 +734,7 @@ namespace ProjectN
                 if (t != null) t.localRotation = Quaternion.identity;
             if (rig.yaw != null && rig.yaw.parent != null) rig.yaw.localRotation = Quaternion.Euler(0f, rig.yaw.localEulerAngles.y, 0f);
             Animate(0f);   // 포드·포신 자리는 수납 자세로 다시
+            RebuildAux();
         }
 
         // 대파(떨어져 나감): 포드 하나는 꼭, 나머지 포드·캐노피는 확률로, 레일건 포신은 꼭 따로 날아감 (각자 잔해 → 연소)
@@ -529,6 +751,7 @@ namespace ProjectN
             if (Random.value < 0.5f) Fling(second, c, drift, 1f);
             Fling(rig.barrel, c, drift, 1f);
             if (Random.value < 0.65f) Fling(rig.canopy, c, drift, 0.8f);
+            for (int i = 0; i < 2; i++) if (aux[i] != null) { aux[i].Halt(); Fling(aux[i].transform, c, drift, 1.2f); aux[i] = null; }   // v059 보조 모듈도 떨어져 나감
             owned.Clear();   // 날아간 부품이 이 포탑의 재질을 계속 씀 (모듈이 사라져도 지우지 않음)
         }
 
@@ -547,6 +770,7 @@ namespace ProjectN
 
         void OnDestroy()
         {
+            SetCommandXray(false);
             if (Active == this) Active = null;
             foreach (Material m in owned) if (m != null) Destroy(m);
         }

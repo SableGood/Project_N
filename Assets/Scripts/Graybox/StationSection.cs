@@ -119,6 +119,7 @@ namespace ProjectN
         }
 
         public Vector3 Center => WorldBounds.center;
+        public Collider[] Targets => targets;   // v060 선택 테두리 (돌아간 상자는 꼭짓점으로 — 대각 격납고 AABB가 너무 큼)
 
         public Vector3 RandomPoint()
         {
@@ -132,6 +133,8 @@ namespace ProjectN
         private float lastHitFx = -9f;
         public void Damage(float d, Vector3 at, Vector3 dir = default, float fxScale = 1f)
         {
+            // v059 위상 방벽: 2m 넘게 떨어진 곳에서 날아든 피해(레일·빔·냉각 광선·드론 절단)가 방벽 원판을 앞에서 지나면 막음
+            if (dir.sqrMagnitude > 4f && PhaseBarrier.Any && PhaseBarrier.Cross(at - dir, at, out _, d)) return;
             if (State != SectionState.Lost && !Station.Dead && Time.time - lastHitFx >= 0.12f)
             {
                 lastHitFx = Time.time;
@@ -192,9 +195,10 @@ namespace ProjectN
 
         // 업그레이드 (코어·테더·추진기·로봇팔): 최대 내구도가 늘어난 만큼 내구도도 늘어남
         //  (업그레이드 표시는 나중에 다른 방법으로. 주황 고리는 잔해에서 어색해 뺌)
+        public int MaxLevel => ModuleDefs.MaxLevelOf(Type);   // v060 유인 포탑 3단계
         public void SetLevel(int lv)
         {
-            lv = Mathf.Clamp(lv, 1, ModuleDefs.MaxLevel);
+            lv = Mathf.Clamp(lv, 1, MaxLevel);
             if (lv <= Level || Node != null) return;
             float oldMax = MaxHp;
             Level = lv;

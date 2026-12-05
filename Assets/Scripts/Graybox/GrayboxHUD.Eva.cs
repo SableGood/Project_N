@@ -305,13 +305,13 @@ namespace ProjectN
             }
             bool hot = t.Kind == ModuleType.MannedGatling && t.Overheated;
             Color c = hot ? Threat : new Color(GunCol.r, GunCol.g, GunCol.b, 0.95f);
-            float r = 22f * k;
-            Poly(cx, cy, r, 24, 0f, new Color(c.r, c.g, c.b, 0.45f), th, 4f * k);
-            Fill(new Rect(cx - r - 12f * k, cy - th * 0.5f, 12f * k, th), c);
-            Fill(new Rect(cx + r, cy - th * 0.5f, 12f * k, th), c);
-            Fill(new Rect(cx - th * 0.5f, cy - r - 12f * k, th, 12f * k), c);
-            Fill(new Rect(cx - th * 0.5f, cy + r, th, 12f * k), c);
-            Fill(new Rect(cx - th * 0.5f, cy - th * 0.5f, th, th), c);
+            // v059 조준점 = 원 하나 (가운데 점·십자 없앰). 개틀링은 탄이 퍼지는 원 크기 그대로 (우클릭 집중 사격이면 좁아짐)
+            float r = 18f * k;
+            if (t.Kind == ModuleType.MannedGatling)
+                r = Mathf.Max(8f * k, Mathf.Tan(t.SpreadDeg * Mathf.Deg2Rad) / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * Screen.height * 0.5f);
+            Poly(cx, cy, r, 32, 0f, new Color(c.r, c.g, c.b, 0.85f), th, 0f);   // v060 우클릭(개틀링 집중 사격)은 원만 좁아짐
+            DrawAuxBrackets(t, cx, cy, k);
+            DrawTurretHit(cx, cy, r + 6f * k, k);
 
             // 큰 호 두 개 (바이저와 같은 자리·크기)
             float ax = R * 0.891f, ay = cy - R * 0.454f - uS * 1.7f;
@@ -329,12 +329,13 @@ namespace ProjectN
                 float h = t.Heat01;
                 a01 = h;
                 acol = t.Overheated ? (Mathf.Repeat(Time.time, 0.4f) < 0.22f ? Threat : Color.white) : Color.Lerp(GunCol, Threat, Mathf.InverseLerp(0.6f, 1f, h));
-                atx = t.Overheated ? "과열" : $"열 {h * 100f:0}%";
+                atx = t.Overheated ? "과열" : $"과열 {h * 100f:0}%";
                 if (t.Overheated) { under = "과열 · 냉각 중"; uc = Threat; }
             }
             else if (t.Kind == ModuleType.MannedRail)
             {
-                if (t.Charge01 > 0f) { a01 = t.Charge01; acol = Color.Lerp(GunCol, Color.white, t.Charge01); atx = $"충전 {t.Charge01 * 100f:0}%"; under = "충전 중"; uc = acol; }
+                if (t.Bursting) { a01 = 1f; acol = SelectCol; atx = "급속 3연사"; under = "급속 3연사"; uc = SelectCol; }
+                else if (t.Charge01 > 0f) { a01 = t.Charge01; acol = Color.Lerp(GunCol, Color.white, t.Charge01); atx = $"충전 {t.Charge01 * 100f:0}%"; under = "충전 중"; uc = acol; }
                 else if (t.Cooldown01 < 1f) { a01 = t.Cooldown01; acol = GunDim; atx = $"재충전 {t.Cooldown01 * 100f:0}%"; under = "재충전 중"; uc = GunDim; }
                 else { a01 = 1f; atx = "발사 준비"; }
             }
@@ -342,12 +343,12 @@ namespace ProjectN
             {
                 MannedTurret.Salvo ms = t.MissileState;
                 if (ms == MannedTurret.Salvo.Reload) { a01 = t.Cooldown01; acol = GunDim; atx = $"재장전 {t.Cooldown01 * 100f:0}%"; under = "재장전 중"; uc = GunDim; }
-                else if (ms == MannedTurret.Salvo.Firing) { a01 = t.SalvoLeft / (float)MannedTurret.SalvoSize; atx = $"{t.SalvoLeft} / {MannedTurret.SalvoSize}"; }
-                else { a01 = 1f; atx = $"{MannedTurret.SalvoSize} / {MannedTurret.SalvoSize}"; }
+                else { a01 = t.PodLeft / (float)MannedTurret.SalvoSize; atx = $"{t.PodLeft} / {MannedTurret.SalvoSize}"; }   // v060 포드 남은 발 (로켓·일제 사격 같이)
                 DrawLocks(t, cx, cy, k);
             }
             Arc(cx, cy, R, false, a01, acol, k);
             Text(new Rect(cx + ax - uL * 4f, ay, uL * 8f, uS * 1.5f), atx, small, acol, TextAnchor.MiddleCenter);
+            if (t.Kind == ModuleType.MannedRail) DrawBurstMini(t, cx + ax + small.CalcSize(new GUIContent(atx)).x * 0.5f + 10f * k, ay, k);   // v061 우클릭 급속 3연사 (주 발사 표시 옆에 작게)
             if (under != null) Text(new Rect(cx - 160f * k, cy + R * 0.5f, 320f * k, uL * 1.6f), under, label, uc, TextAnchor.MiddleCenter);
 
             // 오른쪽 아래 무장 칸 (선외 활동 무기 칸과 같은 자리)
@@ -366,13 +367,14 @@ namespace ProjectN
             Color fc = GunCol;
             if (t.Kind == ModuleType.MannedRail)
             {
-                if (t.Charge01 > 0f) { st = "충전 중 · 떼면 취소"; f01 = t.Charge01; fc = SelectCol; }
+                if (t.Bursting) { st = "급속 3연사 중"; f01 = 1f; fc = SelectCol; }
+                else if (t.Charge01 > 0f) { st = "충전 중"; f01 = t.Charge01; fc = SelectCol; }
                 else { f01 = t.Cooldown01; st = f01 >= 1f ? "좌클릭 누르고 충전 → 관통 사격" : "재충전 중"; }
             }
             else if (t.Kind == ModuleType.MannedMissile)
             {
                 MannedTurret.Salvo ms = t.MissileState;
-                f01 = ms == MannedTurret.Salvo.Reload ? t.Cooldown01 : ms == MannedTurret.Salvo.Firing ? t.SalvoLeft / (float)MannedTurret.SalvoSize : 1f;
+                f01 = ms == MannedTurret.Salvo.Reload ? t.Cooldown01 : t.PodLeft / (float)MannedTurret.SalvoSize;
                 st = ms == MannedTurret.Salvo.Reload ? "재장전 중" : ms == MannedTurret.Salvo.Firing ? $"일제 사격 · 남은 {t.SalvoLeft}발"
                     : ms == MannedTurret.Salvo.Complete ? "조준 완료" : ms == MannedTurret.Salvo.Locking ? $"잠금 {t.Locked.Count}/{t.MaxLocks} · 좌클릭 = 바로 발사" : "원 안에 적을 넣으면 저절로 잠금";
             }
@@ -386,8 +388,142 @@ namespace ProjectN
             y += lh;
             Bar(new Rect(x, y + (lh - Mathf.Max(3f, Mathf.Round(6f * k))) * 0.5f, cw, Mathf.Max(3f, Mathf.Round(6f * k))), f01, fc);
             y += lh;
-            Text(new Rect(x, y, cw, lh), $"유효 사거리 {t.RangeM:0}m (넘으면 피해 감소)", small, HelmDim, TextAnchor.MiddleLeft);
-            Text(new Rect(x, y, cw, lh), "우클릭 확대 · F 내리기", small, HelmDim, TextAnchor.MiddleRight);
+            Text(new Rect(x, y, cw, lh), $"유효 사거리 {t.RangeM:0}m", small, HelmDim, TextAnchor.MiddleLeft);
+            string rm = t.Kind == ModuleType.MannedGatling ? "우클릭 집중 사격" : t.Kind == ModuleType.MannedRail ? (t.Burst01 >= 1f ? "우클릭 급속 3연사" : $"급속 3연사 {t.Burst01 * 100f:0}%") : "우클릭 로켓 연사";
+            rm += " · 휠 확대";
+            Text(new Rect(x, y, cw, lh), rm + " · F 내리기", small, HelmDim, TextAnchor.MiddleRight);
+            DrawAux(t, pr, k);
+        }
+
+        // v061 레일건 우클릭 급속 3연사: 탄 세 칸 (쏘면 하나씩 꺼짐) + 준비 / 재사용 초 · 아래 얇은 막대
+        private void DrawBurstMini(MannedTurret t, float x, float y, float k)
+        {
+            float h = uS * 1.5f, ps = Mathf.Max(3f, Mathf.Round(5f * k)), pg = Mathf.Max(1f, Mathf.Round(2f * k));
+            bool ready = !t.Bursting && t.Burst01 >= 1f;
+            Color c = t.Bursting ? SelectCol : ready ? GunCol : GunDim;
+            float py = Mathf.Round(y + (h - ps) * 0.5f);
+            for (int i = 0; i < 3; i++)
+            {
+                bool lit = t.Bursting ? i < t.BurstShots : ready;
+                Fill(new Rect(Mathf.Round(x + i * (ps + pg)), py, ps, ps), lit ? c : new Color(1f, 1f, 1f, 0.16f));
+            }
+            float tx = x + 3f * (ps + pg) + 4f * k;
+            string s = t.Bursting ? "3연사" : ready ? "RMB 3연사" : $"{t.BurstWait:0.0}초";
+            Text(new Rect(tx, y, uL * 6f, h), s, tiny, c, TextAnchor.MiddleLeft, false);
+            if (!ready && !t.Bursting)
+            {
+                float bw = 3f * (ps + pg) - pg, bh = Mathf.Max(1f, Mathf.Round(2f * k));
+                Fill(new Rect(Mathf.Round(x), py + ps + pg, bw, bh), new Color(1f, 1f, 1f, 0.14f));
+                Fill(new Rect(Mathf.Round(x), py + ps + pg, Mathf.Round(bw * t.Burst01), bh), c);
+            }
+        }
+
+        // v059 보조 모듈 칸 (무장 칸 위): Q · E 각각 이름 · 상태 · 막대
+        private void DrawAux(MannedTurret t, Rect below, float k)
+        {
+            if (!t.AuxUnlocked) return;
+            float lh = Mathf.Round(uL * 1.3f), pad = Mathf.Round(6f * k), gap = Mathf.Round(6f * k);
+            float w = (below.width - gap) * 0.5f, h = lh * 2f + pad * 2f + Mathf.Round(6f * k);
+            for (int i = 0; i < 2; i++)
+            {
+                Rect r = new Rect(below.x + i * (w + gap), below.y - h - gap, w, h);
+                AuxType at = t.AuxOf(i);
+                TurretAux u = t.AuxUnit(i);
+                Fill(r, HelmBg);
+                bool ok = u != null && u.Ready;
+                Color col = u == null ? HelmDim : u.Active ? SelectCol : ok ? GunCol : GunDim;
+                Fill(new Rect(r.x, r.y, r.width, Mathf.Max(1f, Mathf.Round(k))), new Color(col.r, col.g, col.b, 0.6f));
+                float kw = Mathf.Round(uL * 1.4f);
+                Rect kr = new Rect(r.x + pad, r.y + pad, kw, lh);
+                Fill(kr, new Color(col.r, col.g, col.b, u == null ? 0.25f : 0.9f));
+                Text(kr, i == 0 ? "Q" : "E", title, new Color(0.03f, 0.05f, 0.06f), TextAnchor.MiddleCenter, false);
+                string nm = at == AuxType.None ? "보조 모듈 없음" : AuxDefs.Of(at).Name;
+                Text(new Rect(kr.xMax + 6f * k, r.y + pad, r.width - kw - pad * 2f - 6f * k, lh), nm, label, at == AuxType.None ? HelmDim : Color.white, TextAnchor.MiddleLeft);
+                if (u == null) { Text(new Rect(r.x + pad, r.y + pad + lh, r.width - pad * 2f, lh), at == AuxType.None ? "탑승 콘솔에서 장착" : "", small, HelmDim, TextAnchor.MiddleLeft); continue; }
+                Text(new Rect(r.x + pad, r.y + pad + lh, r.width - pad * 2f, lh), u.Status, small, col, TextAnchor.MiddleLeft);
+                float bh = Mathf.Max(3f, Mathf.Round(4f * k));
+                Bar(new Rect(r.x + pad, r.yMax - pad - bh, r.width - pad * 2f, bh), u.Bar01, col);
+            }
+        }
+
+        // v060 유인 포탑 명중 표시: 대각 네 획을 매끈하게 (도트 계단 없이) · 계속 맞히면 반투명 ↔ 불투명 빠르게 깜빡 · 처치 = 붉게 · 약점 = 노랑
+        private void DrawTurretHit(float cx, float cy, float o, float k)
+        {
+            float since = Time.time - MannedTurret.HitTime;
+            if (since > 0.15f) return;
+            bool kill = Time.time - MannedTurret.KillTime < 0.15f, weak = Time.time - MannedTurret.WeakTime < 0.15f;
+            Color hc = kill ? Threat : weak ? WeakCol : Color.white;
+            if (MannedTurret.Streaking) hc.a = Mathf.Repeat(Time.time * 18f, 1f) < 0.5f ? 1f : 0.32f;
+            float len = 11f * k * (1f + (0.15f - since) * 1.2f), t = Mathf.Max(1.2f, 1.6f * k);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                {
+                    Vector2 a = new Vector2(cx + sx * o * 0.7071f, cy + sy * o * 0.7071f);
+                    Seg(a, a + new Vector2(sx, sy) * (len * 0.7071f), hc, t);
+                }
+            if (kill) Text(new Rect(cx - 150 * k, cy + o + len + 4f * k, 300 * k, uS * 1.5f), "격추", small, Threat, TextAnchor.UpperCenter);
+        }
+
+        // 매끈한 선 (회전한 얇은 판 + 가장자리 반투명 텍스처, 선형 필터)
+        private static Texture2D aaTex;
+        private static void Seg(Vector2 a, Vector2 b, Color c, float halfT)
+        {
+            if (aaTex == null)
+            {
+                aaTex = new Texture2D(1, 6, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "HudAA" };
+                aaTex.SetPixels32(new[] { new Color32(255, 255, 255, 0), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 0) });
+                aaTex.Apply(false, true);
+            }
+            Vector2 d = b - a;
+            float len = d.magnitude;
+            if (len < 0.5f || Event.current.type != EventType.Repaint) return;
+            Matrix4x4 m = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg, a);
+            Color old = GUI.color;
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(a.x, a.y - halfT * 1.5f, len, halfT * 3f), aaTex, ScaleMode.StretchToFill, true);
+            GUI.color = old;
+            GUI.matrix = m;
+        }
+
+        // v060 VLS·마이크로 런처 ( ) 조준 선: 평소 반투명 · 키를 누르면 밝아지며 그 안 적을 잠금 → 떼면 발사
+        private void DrawAuxBrackets(MannedTurret t, float cx, float cy, float k)
+        {
+            if (!t.AuxUnlocked) return;
+            for (int i = 0; i < 2; i++)
+            {
+                TurretAux u = t.AuxUnit(i);
+                if (u == null || !u.LockType) continue;
+                float rr = Screen.height * 0.5f * u.ConeK;
+                bool on = u.Locking;
+                Color bc = on ? new Color(0.45f, 0.85f, 1f, 0.95f) : new Color(0.45f, 0.85f, 1f, u.Ready ? 0.32f : 0.14f);
+                float th = Mathf.Max(1.2f, (on ? 1.8f : 1.2f) * k);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    const int N = 10;
+                    float a0 = side < 0 ? 140f : -40f, a1 = side < 0 ? 220f : 40f;
+                    Vector2 prev = default;
+                    for (int s = 0; s <= N; s++)
+                    {
+                        float ang = Mathf.Lerp(a0, a1, s / (float)N) * Mathf.Deg2Rad;
+                        Vector2 p = new Vector2(cx + Mathf.Cos(ang) * rr, cy + Mathf.Sin(ang) * rr);
+                        if (s > 0) Seg(prev, p, bc, th);
+                        prev = p;
+                    }
+                }
+                Text(new Rect(cx + rr + 4f * k, cy - uS * 0.75f, uL * 4f, uS * 1.5f), (i == 0 ? "Q " : "E ") + AuxDefs.Of(u.Type).Short, small, bc, TextAnchor.MiddleLeft);
+                foreach (KeyValuePair<Debris, float> kv in u.Acquiring)
+                {
+                    if (kv.Key == null || !ScreenOf(kv.Key.transform.position, out Vector2 p)) continue;
+                    float sz = Mathf.Lerp(30f, 12f, kv.Value) * k;
+                    Corners(new Rect(p.x - sz, p.y - sz, sz * 2f, sz * 2f), new Color(0.45f, 0.85f, 1f, 0.5f + 0.5f * kv.Value), Mathf.Max(1f, Mathf.Round(1.5f * k)), sz * 0.5f);
+                }
+                foreach (Debris d in u.Locks)
+                {
+                    if (d == null || !ScreenOf(d.transform.position, out Vector2 p)) continue;
+                    Poly(p.x, p.y, 12f * k, 4, Mathf.PI * 0.25f, new Color(0.45f, 0.85f, 1f), Mathf.Max(1f, Mathf.Round(2f * k)), 0f);
+                }
+            }
         }
 
         // v058 미사일 잠금: 원 · 잠그는 중(좁아지는 꺾쇠) · 잠김(마름모 + 몇 발) · 조준 완료
@@ -445,9 +581,10 @@ namespace ProjectN
         {
             MannedTurret t = player.AimTurret;
             StationSection hub = player.AimHub;   // v058 사령부도
-            if ((t == null && hub == null) || player.Reeling) return;
+            HangarModule hg = player.AimHangar;   // v061 격납고 = 탑승 출격
+            if ((t == null && hub == null && hg == null) || player.Reeling) return;
             float cx = Mathf.Round(Screen.width * 0.5f), y = Mathf.Round(Screen.height * 0.5f + 70f * k);
-            string key = "F", tx = t != null ? $"탑승 · {t.Name}" : $"탑승 · {hub.Def.Name}";
+            string key = "F", tx = t != null ? $"탑승 · {t.Name}" : hg != null ? (hg.BoardBlock == null ? "탑승 출격 · HERO01" : hg.BoardBlock) : $"탑승 · {hub.Def.Name}";
             float kw = Mathf.Round(uL * 1.5f), tw = label.CalcSize(new GUIContent(tx)).x;
             float w = kw + 10f * k + tw, x = Mathf.Round(cx - w * 0.5f), h = Mathf.Round(uL * 1.5f);
             Rect kr = new Rect(x, y, kw, h);

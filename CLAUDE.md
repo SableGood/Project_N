@@ -151,7 +151,7 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 보스 앞 공백 규칙(30·75·150초)은 DebrisSpawner.Schedule + Update 재확인 두 곳. 보스가 있는 동안 이벤트 시계가 멈추므로 예약 때 한 번만 보면 밀림.
 - 플레이어 모델(v053~)은 사용자 ArtSource/Blend/Player_2.blend → tools/export_player.py → Resources/Player/player.json. 부위는 오브젝트 이름(Helmet_·Arm_/Hand_·Leg_/Boot_·Scanner*)으로 나눠 관절 자리 기준으로 내보냄 — 새 부품 이름이면 part_of·mat_key 표에 추가. 배낭·LED·손끝 자리는 PlayerModel.Port/Led·PlayerAnim 상수.
 - 정거장 세로 줄(v054~): 사령부(원점, ModuleSlot.CmdApothem 5.85·CmdLength 9.6) → 코어(CoreY -9.6) → 테더(TetherY -17.6). 사방 확장 뿌리 = 사령부 옆면(ArmGeom), 추진기 = 코어 대각선 + ThrusterGap 3.6m. '코어 = 원점'을 가정한 새 코드 금지 (정거장 가운데는 station.transform.position = 사령부).
-- 자리에 지을 수 있는 종류는 ModuleSlot.BuildOptions 한 곳 (Top = 유인 포탑 3종, HubSide = 사령부 바로 옆 + 격납고). 격납고·유인 포탑은 Expand 안 함. 격납고처럼 자리보다 큰 모듈은 Station.Extent·StationWire에 따로 크기를 넣을 것.
+- 자리에 지을 수 있는 종류는 ModuleSlot.BuildOptions 한 곳 (Top = 유인 포탑 3종, HubSide = 사령부 바로 옆, v059 Special = 사령부 대각 특수 자리 · 격납고). 격납고·유인 포탑은 Expand 안 함. 격납고처럼 자리보다 큰 모듈은 Station.Extent·StationWire에 따로 크기를 넣을 것.
 - 모듈 몸체에 붙인 불빛을 재질 교체로 켜고 끌 땐 NoTint를 붙일 것 (모듈 색 덧칠 MPB _BaseColor가 바꾼 재질 색을 덮음 — 격납고 유도등).
 - 시점(v055~)은 OrbitCamera.Mode (Board 탑승 · Fp · Tp · Gun) 하나. '1인칭이면 전투'를 FirstPerson으로 묻지 말고 Eva(선외 1·3인칭)·Boarded·Gunner로. 전환은 RequestMode → 가림막 가운데 SetMode → TetherPlayer.OnViewChanged(몸 옮기기).
 - 탑승 중 플레이어 몸은 사령부 안(충돌 끔·렌더러 끔). 적이 플레이어를 노리는 코드는 pl.Eva를 확인하고, TakeHit도 선외일 때만 맞음.
@@ -163,13 +163,26 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 탑승 콘솔 칸은 ConsoleLayout 한 곳(cStatus·cInfo·cPortrait·cCard)에서 정함. 화면 가장자리 표시·팝업도 이 Rect를 피해서 그림.
 - 경고·알림은 OR-10N 교신(Comms.Say, 종류 Info/Warn/Alert)으로. 위 가운데 Alerts.Push는 격추·부위·시험 같은 짧은 전투 기록만.
 - 슈트·OR-10N 강화는 Upgrades.cs (단계마다 사령부 레벨 필요). 효과는 Upgrades.* 속성으로 읽고, 사령부 레벨에 직접 묶지 말 것. 한 판마다 GrayboxGame.Awake에서 초기화.
-- 유인 포탑 탑승은 선외 활동 중 F(TetherPlayer.AimTurret) → 사수석, 내리면 MannedTurret.ExitPoint에서 선외 활동. 사령부에서 바로 가는 길은 없음.
+- 유인 포탑 탑승은 선외 활동 중 F(TetherPlayer.AimTurret) → 사수석, 내리면 MannedTurret.ExitPoint에서 선외 활동. v059 콘솔에서도 W(BoardTurret) → 내리면 콘솔로 (gunFromBoard).
 - 단계 색 포인트는 Hull.Skin.Accent(발광, Retier로 주황→노랑→파랑). 새 모듈 장식도 이걸 쓰면 단계 색이 저절로 따라감.
 - 모듈·적 초상화(ModulePreview)는 몸에서 멀리 떨어진 부품을 빼야 함 (테더 흡입구처럼 멀면 초상화가 점이 됨).
 - Station에는 int 속성 Upgrades(업그레이드 횟수)가 있어서, Station 안에서 정적 클래스 Upgrades를 부르려면 global::ProjectN.Upgrades로 써야 함.
 - 유인 포탑 텍스처는 retex_turret.py가 정거장 밀도(1px = 5cm)로 그림 (export_turret.py 끝에서 자동). 블렌더 512px 원본을 그대로 쓰지 말 것. 단색 재질 색도 정거장 팔레트로.
 - 사용자 .blend의 피치 축이 실제 회전 자리(약실·트러니언)와 다를 수 있음 — 내보낼 때 축을 옮김 (레일건 Railgun_BreechCore 가운데).
 - 기기 반영(device_commit_files)은 outputs에 복사한 뒤 몇 초 기다리고 따로 불러야 함 — 같은 차례에 복사·반영하면 옛 내용이 써짐. 반영 뒤 다시 가져와 비교.
+- 유인 포탑 보조 모듈(v059~)은 TurretAux (MannedTurret.RebuildAux가 rig.yaw 아래 auxMounts에 닮). 모델을 바꾸거나(Restyle)·수리하면 다시 닮으니 보조 모듈 상태를 TurretAux에만 두지 말 것 (종류는 MannedTurret.auxType).
+- 위상 방벽 판정은 PhaseBarrier.Cross 한 곳 — 적의 새 원거리 공격(빔·레일·탄)은 StationSection.Damage에 쏜 곳까지의 벡터(dir, 2m 넘게)를 넘기거나 직접 Cross를 부를 것.
+- 같은 두께 상자를 귀퉁이에서 겹치면 앞·뒷면이 한 평면이라 깜빡임 — 막대마다 두께를 조금씩 다르게 하거나 끝면을 몇 cm 안으로 (격납고 고리).
+- 탑승 콘솔 단축키는 자판 모양 Q W E / A S D / Z X + F(선외 활동). 탑승 카메라는 화살표. WASD를 다른 탑승 기능에 쓰지 말 것.
+- 이 화면에서만 숨기기(투시·1인칭)는 Renderer.forceRenderingOff — 콜라이더·다른 사람 화면엔 영향 없음. 켰으면 시점을 떠날 때 꼭 되돌릴 것 (MannedTurret.SetLocalHidden/SetCommandXray).
+- 블렌더 피벗 오브젝트에 회전이 있으면 내보낸 메시가 그 각도로 굳음 — 보조 모듈처럼 기본 자세가 따로 있으면 export_turret.py frames로 축 회전을 풀어 내보낼 것.
+- GrayboxFx.Puff/Burst 색은 색마다 재질이 생김 (GB.Unlit 캐시) — 무작위 Lerp 색 대신 고정 색 몇 개만.
+- 명령판에 갈래(자식 기술)를 그릴 땐 칸 수 제한을 확인 (v057 3개 제한으로 저격 갈래가 사라졌었음).
+- 시점(OrbitCamera.View)을 하나 더하면 TetherPlayer.Update·OnViewChanged·GrayboxHUD(OnGUI 갈래·Esc·DrawThreats·레이더 중심)·Sfx 귀 자리를 같이 볼 것 (v061 Pilot).
+- 조종 기체처럼 카메라가 따라가는 물체는 Update에서 움직이고 카메라(LateUpdate)가 그 자리를 읽게. 입력 방향은 지난 프레임 카메라 값을 써도 됨 (HangarModule.PilotLook).
+- 메시 선 여러 개는 MeshTopology.Lines 메시 하나로 — LineRenderer를 여러 개 만들지 말 것.
+- 사용자 그림 아틀라스(HERO01 등)를 정거장에 맞출 땐 다시 그리지 말고 색만 정거장 팔레트로 (원본은 ArtSource에 두고 도구로 다시 만듦).
+- 연출 세기를 줄여 달라면 '지금의 몇 % 지점을 최대로' 식으로 곡선의 시작·끝을 옮길 것 (v062 개틀링 달아오름).
 
 ## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)
 - 큰 파일 나누기: GrayboxHUD(1.4천 줄) → 1인칭·전술·메뉴·시험 창 partial class, Enemies(1.2천 줄) → 적 종류별 파일

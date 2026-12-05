@@ -2,7 +2,8 @@
 #  - 정거장: 1px = 5cm (Hull.Px). 포탑은 사령부 위에서 1.95배 (ModuleFactory.MannedModelScale)
 #    → JSON에서 재질마다 'UV 한 장 = 몇 m'(넓이 가중 가운데값)를 재서 그 길이 / 5cm 칸으로 그림 (4의 배수)
 #  - 색은 정거장 텍스처에서 뽑은 팔레트만 씀: 흰 판 #e5e3d6 · 회색 틀 #898a85 · 짙은 틀 #40484a · 가장 어두움 #171520
-#    1단계(A·B·C) 포인트 = 주황 #da5d0f (추진기 옆 줄무늬) · 강화판(A2·B2) = 황토 #d39e42 (정거장 경고 띠)
+#    1단계(A·B·C) 포인트 = 주황 #da5d0f (추진기 옆 줄무늬) · 강화판(A2·B2·C2) = 황토 #d39e42 (정거장 경고 띠)
+#    v059 강화판은 3단계용 파랑 #1d91e5 판(_t3)도 · 보조 모듈(AUX_1~6, aux_n_*)은 파랑만
 #  - 판 이음새·아래 그늘·리벳·작은 표시·때 (정거장 벽과 같은 그림 말투)
 # 사용: python3 retex_turret.py <code> <json> <tex dir>   (export_turret.py 끝에서 자동으로 부름)
 import sys, os, json, random
@@ -19,6 +20,7 @@ G1, G2, G3, G4 = C('#b7b5aa'), C('#9d998e'), C('#898a85'), C('#7f7b72')
 D1, D2, D3, D4, D5 = C('#646867'), C('#525a5c'), C('#40484a'), C('#2b2d33'), C('#171520')
 ORANGE = (C('#ed7124'), C('#da5d0f'), C('#ad4c10'))
 OCHRE = (C('#e2b45e'), C('#d39e42'), C('#a8782c'))
+BLUE = (C('#34a6f8'), C('#1d91e5'), C('#1670b4'))   # v059 정거장 3단계 파랑 (3단계 유인 포탑 · 보조 모듈)
 
 
 def tile_meters(j, kind_tex):
@@ -221,9 +223,14 @@ def snap(m, lo=8, hi=128):
 
 def make(code, json_path, texdir):
     j = json.load(open(json_path))
+    aux = code.startswith('AUX_')
+    mk2 = code.endswith('2') and not aux
+    _make(code, j, texdir, BLUE if aux else OCHRE if mk2 else ORANGE, '')
+    if mk2: _make(code, j, texdir, BLUE, '_t3')   # v059 3단계(Lv5): 노랑 → 파랑 (TurretModel이 _t3을 씀)
+
+
+def _make(code, j, texdir, acc, suffix):
     prefix = code.lower()
-    mk2 = code.endswith('2')
-    acc = OCHRE if mk2 else ORANGE
     seed = sum(map(ord, code))
     sizes = tile_meters(j, 'atlas')
     os.makedirs(texdir, exist_ok=True)
@@ -237,11 +244,11 @@ def make(code, json_path, texdir):
             cv = hazard(n, seed, acc)
         elif key == 'vent': cv = vent(max(12, n), seed)
         elif key == 'louver': cv = louver(max(8, n), seed)
-        elif key == 'siderad': cv = louver(max(8, n), seed, OCHRE)
+        elif key == 'siderad': cv = louver(max(8, n), seed, acc if acc is BLUE else OCHRE)
         elif key == 'radiator': cv = radiator(max(8, n), seed)
         else: continue
-        cv.save(os.path.join(texdir, tex + '.png'))
-        print('retex', tex, f'{m:.2f}m/장 →', f'{cv.n}px', f'({m / cv.n * 100:.1f}cm/px)')
+        cv.save(os.path.join(texdir, tex + suffix + '.png'))
+        print('retex', tex + suffix, f'{m:.2f}m/장 →', f'{cv.n}px', f'({m / cv.n * 100:.1f}cm/px)')
 
 
 if __name__ == '__main__':

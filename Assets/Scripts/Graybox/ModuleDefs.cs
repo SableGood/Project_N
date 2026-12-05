@@ -2,7 +2,7 @@
 
 namespace ProjectN
 {
-    // v054 Command 사령부(맨 위, 사방 확장 · 탑승) · Hangar 격납고(사령부 바로 옆 자리, 1기) · Manned* 유인 포탑 3종(사령부 윗면, 1기)
+    // v054 Command 사령부(맨 위, 사방 확장 · 탑승) · Hangar 격납고(v059 사령부 대각 특수 자리, 1기) · Manned* 유인 포탑 3종(사령부 윗면, 1기)
     public enum ModuleType { Core, Tether, Thruster, Interceptor, Defense, RobotArm, Command, Hangar, MannedMissile, MannedGatling, MannedRail }
 
     // 모듈 한 종류의 수치 (배열은 Lv1~Lv5)
@@ -26,6 +26,8 @@ namespace ProjectN
     public static class ModuleDefs
     {
         public const int MaxLevel = 5;           // v016: 3→5 (자원·동력이 빡빡하다는 피드백)
+        public static int MaxLevelOf(ModuleType t) => IsManned(t) ? MannedMaxLevel : MaxLevel;   // v060 유인 포탑은 3단계까지
+        public const int MannedMaxLevel = 3;
         public const float StartHe3 = 250f;
         // v042 궤도 감소 = 테더 대기 항력(Lv별) + 척추 모듈 수 × 0.14 + 곁가지 포드 수 × 0.08 (%/초, v040 개편안). 예전 고정 1.0
         public static readonly float[] TetherDrag = { 0.55f, 0.65f, 0.80f, 0.95f, 1.10f };
@@ -71,23 +73,23 @@ namespace ProjectN
                 Priority = -1, Fixed = true } },
             // v054 격납고: 주인공 기체 HERO01 (출격하면 정거장 둘레를 돌며 적을 쏨, 에너지가 바닥나면 돌아와 충전). Stat = 기체 초당 피해
             { ModuleType.Hangar, new ModuleDef {
-                Type = ModuleType.Hangar, Name = "격납고", Desc = "주인공 기체 HERO01 격납. 출격하면 정거장 둘레를 돌며 적을 공격 (사령부 바로 옆 자리, 1기)",
+                Type = ModuleType.Hangar, Name = "격납고", Desc = "주인공 기체 HERO01 격납. 즉시 출격 = 오토 파일럿 호위 · 탑승 출격(D) = 직접 조종 (사령부 대각 특수 모듈 자리, 1기)",
                 Build = 380, Upgrade = new[] { 180, 260, 360, 480 }, Hp = new[] { 700f, 800f, 900f, 1000f, 1100f }, Power = new[] { 24f, 28f, 32f, 36f, 40f },
                 Stat = new[] { 40f, 52f, 66f, 82f, 100f }, Range = new[] { 110f, 120f, 130f, 140f, 150f }, Priority = 3 } },
             // v054 유인 포탑 3종 (사령부 윗면 1기). v056 사람이 안 타면 수납(캐노피 열림·포드 접힘, 쏘지 않음) · 탑승해야 전개·사격
             //  미사일: Stat × 0.4 = 한 발 피해 (v058 18발 일제 사격) · Rate = 재장전(초) · Range / 개틀링: Stat = 한 발 · Rate = 초당 / 레일건: Stat = 한 발(관통) · Rate = 간격(초)
             { ModuleType.MannedMissile, new ModuleDef {
                 Type = ModuleType.MannedMissile, Name = "다중 추적 미사일 포탑", Desc = "3×3 포드 두 개. 조준점 둘레 원 안의 표적을 저절로 잠가 18발을 나눠 쏟아부음 (범위 피해)",
-                Build = 420, Upgrade = new[] { 220, 320, 440, 600 }, Hp = new[] { 650f, 750f, 850f, 950f, 1050f }, Power = new[] { 28f, 32f, 36f, 40f, 44f },
-                Stat = new[] { 55f, 65f, 75f, 88f, 100f }, Range = new[] { 150f, 160f, 170f, 180f, 190f }, Rate = new[] { 6f, 5.5f, 5f, 4.5f, 4f }, Priority = 3 } },
+                Build = 420, Upgrade = new[] { 320, 600, 600, 600 }, Hp = new[] { 650f, 850f, 1050f, 1050f, 1050f }, Power = new[] { 28f, 36f, 44f, 44f, 44f },   // v060 3단계 (예전 Lv1·3·5)
+                Stat = new[] { 55f, 75f, 100f, 100f, 100f }, Range = new[] { 150f, 170f, 190f, 190f, 190f }, Rate = new[] { 6f, 5f, 4f, 4f, 4f }, Priority = 3 } },
             { ModuleType.MannedGatling, new ModuleDef {
                 Type = ModuleType.MannedGatling, Name = "실탄 탄막 포탑", Desc = "쌍열 개틀링. 가까운 데브리·적·미사일을 빠르게 쓸어 냄",
-                Build = 380, Upgrade = new[] { 200, 300, 420, 560 }, Hp = new[] { 700f, 800f, 900f, 1000f, 1100f }, Power = new[] { 26f, 30f, 34f, 38f, 42f },
-                Stat = new[] { 8f, 9f, 10f, 11f, 12.5f }, Range = new[] { 95f, 100f, 105f, 110f, 120f }, Rate = new[] { 14f, 16f, 18f, 20f, 22f }, Priority = 3 } },
+                Build = 380, Upgrade = new[] { 300, 560, 560, 560 }, Hp = new[] { 700f, 900f, 1100f, 1100f, 1100f }, Power = new[] { 26f, 34f, 42f, 42f, 42f },   // v060 3단계 · 유효 사거리 150m부터
+                Stat = new[] { 8f, 10f, 12.5f, 12.5f, 12.5f }, Range = new[] { 150f, 160f, 170f, 170f, 170f }, Rate = new[] { 14f, 18f, 22f, 22f, 22f }, Priority = 3 } },
             { ModuleType.MannedRail, new ModuleDef {
                 Type = ModuleType.MannedRail, Name = "대구경 레일건 포탑", Desc = "긴 쌍레일 포신. 1.5초 충전 뒤 일직선 위를 모두 관통 (큰 적·보스 먼저)",
-                Build = 460, Upgrade = new[] { 240, 340, 470, 640 }, Hp = new[] { 600f, 700f, 800f, 900f, 1000f }, Power = new[] { 32f, 36f, 40f, 44f, 48f },
-                Stat = new[] { 380f, 460f, 540f, 620f, 720f }, Range = new[] { 260f, 275f, 290f, 305f, 320f }, Rate = new[] { 5f, 4.6f, 4.2f, 3.8f, 3.5f }, Priority = 3 } },
+                Build = 460, Upgrade = new[] { 340, 640, 640, 640 }, Hp = new[] { 600f, 800f, 1000f, 1000f, 1000f }, Power = new[] { 32f, 40f, 48f, 48f, 48f },   // v060 3단계
+                Stat = new[] { 380f, 540f, 720f, 720f, 720f }, Range = new[] { 260f, 290f, 320f, 320f, 320f }, Rate = new[] { 5f, 4.2f, 3.5f, 3.5f, 3.5f }, Priority = 3 } },
             { ModuleType.RobotArm, new ModuleDef {
                 Type = ModuleType.RobotArm, Name = "로봇팔 모듈", Desc = "가장 많이 다친 모듈을 자동 수리",
                 Build = 90, Upgrade = new[] { 70, 110, 160, 220 }, Hp = new[] { 200f, 240f, 280f, 320f, 360f }, Power = new[] { 8f, 10f, 12f, 14f, 16f },

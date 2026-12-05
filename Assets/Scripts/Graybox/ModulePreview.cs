@@ -8,6 +8,7 @@ namespace ProjectN
     //  - 그 모듈 몸에 붙은 메시만 (자식 자리의 다른 모듈·멀리 뻗은 40m 넘는 채집관은 뺌) · 다친 색(MPB)은 안 옮김 (본래 색)
     //  - 0.5초마다 다시 모음 (업그레이드로 부품이 바뀌면 따라감)
     //  - v057 몸에서 40m 넘게 떨어진 부품도 뺌 (궤도 테더: 480m 아래 흡입구까지 담겨 테더가 점처럼 작아져 안 보이던 문제)
+    //  - v059 회전 제거: 고정 각도(210°) 정지 초상화
     //  - v057 적·데브리도 (전술 뷰에서 눌러 고름): ShowObject — 반투명·발광 효과(경고선·부채꼴 등)는 뺌
     public class ModulePreview : MonoBehaviour
     {
@@ -123,7 +124,7 @@ namespace ProjectN
         {
             if (cam == null || !cam.enabled || parts.Count == 0) return;
             if (shown == null && shownObj == null) { Show(null); return; }
-            yaw += Time.unscaledDeltaTime * 22f;
+            // v059 돌리지 않음 (슈트 강화·포탑 버튼처럼 정지 초상화)
             Matrix4x4 stage = Matrix4x4.TRS(Stage, Quaternion.Euler(0f, yaw, 0f), Vector3.one) * Matrix4x4.Translate(-center);
             foreach (Part p in parts)
             {
