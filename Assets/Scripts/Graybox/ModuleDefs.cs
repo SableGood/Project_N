@@ -3,7 +3,9 @@
 namespace ProjectN
 {
     // v054 Command 사령부(맨 위, 사방 확장 · 탑승) · Hangar 격납고(v059 사령부 대각 특수 자리, 1기) · Manned* 유인 포탑 3종(사령부 윗면, 1기)
-    public enum ModuleType { Core, Tether, Thruster, Interceptor, Defense, RobotArm, Command, Hangar, MannedMissile, MannedGatling, MannedRail }
+    //  v064 대형 모듈 3종 (격납고와 같은 크기 · 같은 특수 자리, 종류마다 1기): Armory 전술 무기고 · DomeShield 궤도 위상 방벽 · DroneBay 무인 드론 출격 베이
+    public enum ModuleType { Core, Tether, Thruster, Interceptor, Defense, RobotArm, Command, Hangar, MannedMissile, MannedGatling, MannedRail, Armory, DomeShield, DroneBay, AuxPower }
+    //  v066 Core = 건설 모듈 (예전 융합로 코어 모델 + 작업용 기계팔, 사령부 아래) · 동력 공급·패배 판정은 사령부가 이어받음 · AuxPower 보조 발전 모듈
 
     // 모듈 한 종류의 수치 (배열은 Lv1~Lv5)
     public class ModuleDef
@@ -26,9 +28,9 @@ namespace ProjectN
     public static class ModuleDefs
     {
         public const int MaxLevel = 5;           // v016: 3→5 (자원·동력이 빡빡하다는 피드백)
-        public static int MaxLevelOf(ModuleType t) => IsManned(t) ? MannedMaxLevel : MaxLevel;   // v060 유인 포탑은 3단계까지
-        public const int MannedMaxLevel = 3;
-        public const float StartHe3 = 250f;
+        public static int MaxLevelOf(ModuleType t) => IsManned(t) ? MannedMaxLevel : IsLarge(t) ? LargeMaxLevel : MaxLevel;   // v060 유인 포탑은 3단계까지 · v066 대형 모듈도 3단계
+        public const int MannedMaxLevel = 3, LargeMaxLevel = 3;
+        public const float StartHe3 = 180f;   // v066 250 → 180
         // v042 궤도 감소 = 테더 대기 항력(Lv별) + 척추 모듈 수 × 0.14 + 곁가지 포드 수 × 0.08 (%/초, v040 개편안). 예전 고정 1.0
         public static readonly float[] TetherDrag = { 0.55f, 0.65f, 0.80f, 0.95f, 1.10f };
         public const float SpineMass = 0.14f, PodMass = 0.08f;
@@ -39,25 +41,44 @@ namespace ProjectN
         public const float ChunkImpact = 75f;      // 트리톤 덩어리가 부딪혀 주는 피해 × 크기 (v015 조정서: 90→75)
         public const float Refund = 0.5f;          // 해체 때 돌려받는 비율 (잔해면 절반)
 
-        public static readonly ModuleType[] Buildable = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };
+        public static readonly ModuleType[] Buildable = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm, ModuleType.AuxPower };   // v066 보조 발전
         public static readonly ModuleType[] Manned = { ModuleType.MannedMissile, ModuleType.MannedGatling, ModuleType.MannedRail };   // v054 사령부 윗면 자리
         public static bool IsManned(ModuleType t) => t == ModuleType.MannedMissile || t == ModuleType.MannedGatling || t == ModuleType.MannedRail;
-        public const float HangarMass = 0.2f, MannedMass = 0.08f;   // v054 궤도 감소 (척추 모듈 0.14 기준) — 시작 추진기 4기(1.40)로 둘 다 지어도 버팀
+        public static readonly ModuleType[] Large = { ModuleType.Hangar, ModuleType.Armory, ModuleType.DomeShield, ModuleType.DroneBay };   // v064 특수 자리 (남서·북동) 대형 모듈
+        public static bool IsLarge(ModuleType t) => t == ModuleType.Hangar || t == ModuleType.Armory || t == ModuleType.DomeShield || t == ModuleType.DroneBay;
+        public const float HangarMass = 0.2f, MannedMass = 0.08f;
+        // v066 대형 모듈 궤도 감소 (종류·레벨별)
+        public static float LargeDrag(ModuleType t, int lv)
+        {
+            int i = UnityEngine.Mathf.Clamp(lv, 1, 3) - 1;
+            switch (t)
+            {
+                case ModuleType.DroneBay: return new[] { 0.35f, 0.40f, 0.45f }[i];
+                case ModuleType.DomeShield: return new[] { 0.38f, 0.43f, 0.48f }[i];
+                case ModuleType.Armory: return new[] { 0.32f, 0.36f, 0.40f }[i];
+                default: return new[] { 0.34f, 0.40f, 0.46f }[i];
+            }
+        }
+        // v066 건설 시간 (초, Lv1 건설 모듈 기준): 건설 · 강화
+        public static float BuildTime(ModuleType t) => IsLarge(t) ? 20f : IsManned(t) ? 14f : 10f;
+        public static float UpgradeTime(ModuleType t) => IsLarge(t) ? 14f : IsManned(t) ? 10f : t == ModuleType.Thruster ? 5f : ModuleDefs.Get(t).Fixed ? 10f : 7f;   // v069 추진기 5초 (급할 때 대응)
+        public const float AuxAttachTime = 6f;   // v054 궤도 감소 (척추 모듈 0.14 기준) — 시작 추진기 4기(1.40)로 둘 다 지어도 버팀
 
         private static readonly Dictionary<ModuleType, ModuleDef> defs = new Dictionary<ModuleType, ModuleDef>
         {
+            // v066 건설 모듈: 예전 융합로 코어 자리·모델 + 작업용 기계팔. 동력을 씀 · Stat = 동시 작업 칸 · Rate = 작업 속도 배율 · 부서지면 잔해로만 남음(모든 공사 정지)
             { ModuleType.Core, new ModuleDef {
-                Type = ModuleType.Core, Name = "융합로 코어", Desc = "정거장 전체에 동력 공급. 다치면 동력도 줄어듦",
-                Upgrade = new[] { 150, 250, 380, 550 }, Hp = new[] { 600f, 750f, 900f, 1050f, 1200f }, Power = new[] { 140f, 220f, 320f, 440f, 580f },   // v042 130/190/260/340/430 →
-                Priority = -1, Fixed = true } },
+                Type = ModuleType.Core, Name = "건설 모듈", Desc = "작업용 기계팔로 모듈 건설·강화. 레벨이 오르면 확장 범위·동시 작업·속도가 늘어남. 잔해가 되면 공사가 멈춤",
+                Upgrade = new[] { 180, 280, 420, 600 }, Hp = new[] { 600f, 800f, 1050f, 1350f, 1700f }, Power = new[] { 15f, 25f, 35f, 50f, 65f },
+                Stat = new[] { 1f, 1f, 1f, 2f, 2f }, Rate = new[] { 1f, 1.2f, 1.4f, 1.5f, 1.8f }, Priority = 0, Fixed = true } },
             { ModuleType.Tether, new ModuleDef {
                 Type = ModuleType.Tether, Name = "궤도 테더", Desc = "해왕성 대기를 빨아들여 He-3 채취",
-                Build = 200, Upgrade = new[] { 120, 200, 300, 450 }, Hp = new[] { 300f, 360f, 420f, 480f, 540f }, Power = new[] { 12f, 14f, 16f, 18f, 20f },
-                Stat = new[] { 2.5f, 4f, 5.5f, 7.5f, 10f }, Priority = 1, Fixed = true } },
+                Build = 200, Upgrade = new[] { 160, 270, 400, 600 }, Hp = new[] { 300f, 360f, 420f, 480f, 540f }, Power = new[] { 12f, 14f, 16f, 18f, 20f },   // v066 비용 ↑ · 채취 ↓
+                Stat = new[] { 2.5f, 3.5f, 5f, 7f, 9.5f }, Priority = 1, Fixed = true } },
             { ModuleType.Thruster, new ModuleDef {
                 Type = ModuleType.Thruster, Name = "궤도 추진기", Desc = "테더 둘레 4개. 아래로 분사해 궤도 고도를 지킴",
                 Build = 60, Upgrade = new[] { 50, 80, 120, 170 }, Hp = new[] { 180f, 220f, 260f, 300f, 340f }, Power = new[] { 4f, 5f, 6f, 7f, 8f },
-                Stat = new[] { 0.35f, 0.50f, 0.68f, 0.86f, 1.05f }, Priority = 0, Fixed = true } },   // v042 개당 추력 (4기 1.40~4.20)
+                Stat = new[] { 0.50f, 0.68f, 0.88f, 1.10f, 1.35f }, Priority = 0, Fixed = true } },   // v042 개당 추력 · v069 상향 (4기 2.0~5.4, 예전 1.4~4.2)
             { ModuleType.Defense, new ModuleDef {
                 Type = ModuleType.Defense, Name = "방어 모듈", Desc = "데브리·적 투사체를 막음. 능동 요격 / 감속장 / 방어막 갈래 (수치는 TechTree)",
                 Build = 100, Upgrade = new[] { 90, 140, 200, 280 }, Hp = new[] { 250f, 300f, 350f, 400f, 450f }, Power = new[] { 18f, 24f, 30f, 36f, 42f },
@@ -65,17 +86,31 @@ namespace ProjectN
             { ModuleType.Interceptor, new ModuleDef {
                 Type = ModuleType.Interceptor, Name = "요격 모듈", Desc = "데브리를 쏘아 부수는 포탑. 소총 → 중화기 / 저격 갈래 (수치는 TechTree)",
                 Build = 120, Upgrade = new[] { 100, 160, 230, 320 }, Hp = new[] { 250f, 300f, 350f, 400f, 450f }, Power = new[] { 20f, 26f, 32f, 38f, 44f },
-                Stat = new[] { 16f, 22f, 28f, 34f, 40f }, Range = new[] { 75f, 85f, 95f, 105f, 115f }, Rate = new[] { 2.5f, 3f, 3.5f, 4f, 4.5f }, Priority = 3 } },
+                Stat = new[] { 22f, 28f, 34f, 40f, 46f }, Range = new[] { 75f, 85f, 95f, 105f, 115f }, Rate = new[] { 2.5f, 3f, 3.5f, 4f, 4.5f }, Priority = 3 } },
             // v054 사령부: 탑승(정거장 운용) · 사방 확장의 뿌리 · 윗면 유인 포탑 자리. 부서지면 잔해로 남음(떨어져 나가지 않음). 강화 = OR-10N·슈트 강화 해금(v055)
             { ModuleType.Command, new ModuleDef {
-                Type = ModuleType.Command, Name = "사령부", Desc = "탑승해 정거장을 운용. 사방 확장 · 윗면 유인 포탑. 강화하면 OR-10N·슈트 강화 해금",
-                Upgrade = new[] { 200, 320, 480, 650 }, Hp = new[] { 900f, 1050f, 1200f, 1350f, 1500f }, Power = new[] { 0f, 0f, 0f, 0f, 0f },
+                Type = ModuleType.Command, Name = "사령부", Desc = "정거장의 심장: 동력 공급 · 탑승해 운용 · 사방 확장 · 윗면 유인 포탑. 부서지면 끝. 강화하면 동력 ↑ · OR-15N·슈트 강화 해금",
+                Upgrade = new[] { 200, 320, 480, 650 }, Hp = new[] { 900f, 1050f, 1200f, 1350f, 1500f }, Power = new[] { 140f, 220f, 320f, 440f, 580f },   // v066 예전 코어의 동력 공급
                 Priority = -1, Fixed = true } },
             // v054 격납고: 주인공 기체 HERO01 (출격하면 정거장 둘레를 돌며 적을 쏨, 에너지가 바닥나면 돌아와 충전). Stat = 기체 초당 피해
             { ModuleType.Hangar, new ModuleDef {
                 Type = ModuleType.Hangar, Name = "격납고", Desc = "주인공 기체 HERO01 격납. 즉시 출격 = 오토 파일럿 호위 · 탑승 출격(D) = 직접 조종 (사령부 대각 특수 모듈 자리, 1기)",
-                Build = 380, Upgrade = new[] { 180, 260, 360, 480 }, Hp = new[] { 700f, 800f, 900f, 1000f, 1100f }, Power = new[] { 24f, 28f, 32f, 36f, 40f },
-                Stat = new[] { 40f, 52f, 66f, 82f, 100f }, Range = new[] { 110f, 120f, 130f, 140f, 150f }, Priority = 3 } },
+                Build = 380, Upgrade = new[] { 300, 450, 450, 450 }, Hp = new[] { 700f, 900f, 1100f, 1100f, 1100f }, Power = new[] { 24f, 32f, 40f, 40f, 40f },   // v066 3단계 (예전 Lv1·3·5) · 강화 비용 ↑
+                Stat = new[] { 40f, 66f, 100f, 100f, 100f }, Range = new[] { 110f, 130f, 150f, 150f, 150f }, Priority = 3 } },
+            // v064 대형 모듈 3종 (특수 자리 2곳에 4종 중 둘, 종류마다 1기)
+            //  무기고: Stat = 보급 재사용 대기(초) · 방벽: Stat = 실드 용량 · Rate = 초당 회복 · 드론 베이: Stat = 드론 레이저 초당 피해 · Range = 출격 반경 · Rate = 드론 하나 수리/초
+            { ModuleType.Armory, new ModuleDef {
+                Type = ModuleType.Armory, Name = "전술 무기고", Desc = "선외 활동 정비 거점. 가까이(20m) 있으면 탄약·절단기 자동 보충 · 겨누고 F = 무기·소모품·강화 상점 (특수 자리, 1기)",
+                Build = 320, Upgrade = new[] { 260, 380, 380, 380 }, Hp = new[] { 750f, 950f, 1150f, 1150f, 1150f }, Power = new[] { 12f, 16f, 20f, 20f, 20f },   // v066 3단계
+                Stat = new[] { 0f, 0.1f, 0.2f, 0.2f, 0.2f }, Range = new[] { 0f, 15f, 30f, 30f, 30f }, Priority = 4 } },   // Stat = 상점 할인 · Range = 생명선 +m
+            { ModuleType.DomeShield, new ModuleDef {
+                Type = ModuleType.DomeShield, Name = "궤도 위상 방벽", Desc = "정거장 위쪽 반구 전체에 돔 실드 전개. 위에서 날아드는 데브리·적 탄·광선을 실드가 대신 받음 · 깨지면 잠시 뒤 다시 전개 (특수 자리, 1기)",
+                Build = 380, Upgrade = new[] { 300, 420, 420, 420 }, Hp = new[] { 1000f, 1375f, 1750f, 1750f, 1750f }, Power = new[] { 65f, 85f, 110f, 110f, 110f },   // v066 3단계 · 반지름 42m 고정
+                Stat = new[] { 1400f, 2200f, 3200f, 3200f, 3200f }, Rate = new[] { 35f, 55f, 80f, 80f, 80f }, Range = new[] { 18f, 15f, 12f, 12f, 12f }, Priority = 2 } },   // Range = 붕괴 뒤 재전개(초)
+            { ModuleType.DroneBay, new ModuleDef {
+                Type = ModuleType.DroneBay, Name = "무인 드론 출격 베이", Desc = "자율 요격 드론 자동 사출. 방공(적 탄·데브리 요격) / 수리(다친 모듈) · 배터리가 닳으면 돌아와 충전, 잃으면 새로 보충 (특수 자리, 1기)",
+                Build = 360, Upgrade = new[] { 280, 400, 400, 400 }, Hp = new[] { 700f, 900f, 1100f, 1100f, 1100f }, Power = new[] { 26f, 34f, 42f, 42f, 42f },   // v066 3단계
+                Stat = new[] { 14f, 22f, 33f, 33f, 33f }, Range = new[] { 110f, 130f, 150f, 150f, 150f }, Rate = new[] { 4f, 6f, 10f, 10f, 10f }, Priority = 3 } },
             // v054 유인 포탑 3종 (사령부 윗면 1기). v056 사람이 안 타면 수납(캐노피 열림·포드 접힘, 쏘지 않음) · 탑승해야 전개·사격
             //  미사일: Stat × 0.4 = 한 발 피해 (v058 18발 일제 사격) · Rate = 재장전(초) · Range / 개틀링: Stat = 한 발 · Rate = 초당 / 레일건: Stat = 한 발(관통) · Rate = 간격(초)
             { ModuleType.MannedMissile, new ModuleDef {
@@ -94,6 +129,11 @@ namespace ProjectN
                 Type = ModuleType.RobotArm, Name = "로봇팔 모듈", Desc = "가장 많이 다친 모듈을 자동 수리",
                 Build = 90, Upgrade = new[] { 70, 110, 160, 220 }, Hp = new[] { 200f, 240f, 280f, 320f, 360f }, Power = new[] { 8f, 10f, 12f, 14f, 16f },
                 Stat = new[] { 8f, 12f, 16f, 21f, 27f }, Priority = 4 } },
+            // v066 보조 발전 모듈: 축전 셀 8기. 동력을 쓰지 않고 정거장 동력 공급을 늘림 (Stat = 공급량)
+            { ModuleType.AuxPower, new ModuleDef {
+                Type = ModuleType.AuxPower, Name = "보조 발전 모듈", Desc = "축전 셀 8기. 정거장 동력 공급을 늘림 (동력을 쓰지 않음)",
+                Build = 140, Upgrade = new[] { 110, 170, 240, 330 }, Hp = new[] { 220f, 260f, 300f, 340f, 380f }, Power = new[] { 0f, 0f, 0f, 0f, 0f },
+                Stat = new[] { 40f, 60f, 85f, 115f, 150f }, Priority = -1 } },
         };
 
         public static ModuleDef Get(ModuleType t) => defs[t];
@@ -143,7 +183,7 @@ namespace ProjectN
         public static readonly List<TechNode> All = new List<TechNode>
         {
             // ── 요격 모듈: Project_D 소총 포탑 트리 + 중화기·저격 포탑으로 바꾸는 트리 (익살 포탑 제외, 데브리에 맞게 고침) ──
-            new TechNode { Code = "TR010", Type = ModuleType.Interceptor, Tier = 1, Name = "소총 포탑", From = "소총 포탑", Desc = "기본 단일 사격", Model = "TR010", PdStage = 1, Branch = "소총", Fire = FireStyle.Rifle, Cost = 120, Hp = 250f, Power = 20f, Range = 75f, Rate = 2.5f, Damage = 16f, Device = DeviceKind.Rifle },
+            new TechNode { Code = "TR010", Type = ModuleType.Interceptor, Tier = 1, Name = "소총 포탑", From = "소총 포탑", Desc = "기본 단일 사격", Model = "TR010", PdStage = 1, Branch = "소총", Fire = FireStyle.Rifle, Cost = 120, Hp = 250f, Power = 20f, Range = 75f, Rate = 2.5f, Damage = 22f, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR011", Parent = "TR010", Type = ModuleType.Interceptor, Tier = 2, Name = "SMG 포탑", From = "SMG 포탑", Desc = "가까이 아주 빠르게 (짧은 쌍포신 + 탄창)", Model = "TR010", PdStage = 2, Branch = "소총", Fire = FireStyle.Smg, Cost = 72, Hp = 250f, Power = 26f, Range = 60f, Rate = 7.5f, Damage = 9.6f, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR0111", Parent = "TR011", Type = ModuleType.Interceptor, Tier = 3, Name = "미니건", From = "미니건", Desc = "계속 쏘면 연사가 빨라짐 (3초에 최대 +65%)", Model = "TR010", PdStage = 3, Branch = "소총", Fire = FireStyle.Minigun, Cost = 120, Hp = 300f, Power = 34f, Range = 60f, Rate = 7.5f, Damage = 10.56f, Gimmick = Gimmick.SpinUp, V1 = 0.65f, V2 = 3f, Device = DeviceKind.Rifle },
             new TechNode { Code = "TR0112", Parent = "TR011", Type = ModuleType.Interceptor, Tier = 3, Name = "산탄 포탑", From = "산탄 포탑", Desc = "한 번에 5발 부채꼴 + 맞은 데브리를 밀어냄", Model = "TR010", PdStage = 3, Branch = "소총", Fire = FireStyle.Shotgun, Cost = 120, Hp = 300f, Power = 32f, Range = 38f, Rate = 3.38f, Damage = 7.68f, Gimmick = Gimmick.Pellets, V1 = 5f, V2 = 28f, V3 = 8f, Device = DeviceKind.Rifle },

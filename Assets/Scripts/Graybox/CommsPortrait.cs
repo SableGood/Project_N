@@ -18,6 +18,7 @@ namespace ProjectN
         private Camera cam;
         private RenderTexture rt;
         private bool collected;
+        private int kitVer = -1;   // v065 OR-15N 갈래 부품이 바뀌면 다시 모음
         private Vector3 headCenter, facing = Vector3.forward;
         private float radius = 0.3f;
         private Material[] lensMats;
@@ -96,7 +97,7 @@ namespace ProjectN
         {
             if (cam == null) return;
             if (!Active) { cam.enabled = false; return; }
-            if (!collected) Collect();
+            if (!collected || kitVer != Companion.KitVersion) { kitVer = Companion.KitVersion; Collect(); }
             if (parts.Count == 0) { cam.enabled = false; return; }
             cam.enabled = true;
             float t = Time.unscaledTime;

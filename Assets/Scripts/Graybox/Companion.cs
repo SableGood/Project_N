@@ -9,7 +9,8 @@ namespace ProjectN
     //  - 대사: 사건마다 건조한 한 줄 (v057 화면 왼쪽 교신 창에서 초상화와 함께 말함 · Comms 대기열)
     public class Companion : MonoBehaviour
     {
-        public const string DisplayName = "OR-10N";
+        public const string DisplayName = "OR-15N";   // v065 OR-10N → OR-15N (갈래 3가지)
+        public static int KitVersion { get; private set; }   // v065 갈래 부품을 바꿀 때마다 +1 (교신 초상화가 다시 모음)
         public static Companion Main { get; private set; }   // v052 경고·추천 (침투병 등이 부름)
 
         // v052 급한 경고 · v057 OR-10N 교신 '경고'로
@@ -50,9 +51,16 @@ namespace ProjectN
         private readonly System.Collections.Generic.HashSet<Debris> announced = new System.Collections.Generic.HashSet<Debris>();   // v057 보스·정예 출현 알림
         private float nextEliteScan;
 
+        // v065 OR-15N 갈래 부품 (머리에 붙임) · 자율 방어 사격
+        private Transform kit;
+        private Debris guardTarget;
+        private float nextGuardShot;
+        private static readonly Color GuardCol = new Color(0.55f, 0.9f, 1f);
+
         void Awake()
         {
             Main = this;
+            Upgrades.OrionChanged += ApplyKit;
             green = GB.Glow(new Color(0.3f, 1f, 0.45f), 2.5f);
             yellow = GB.Glow(new Color(1f, 0.85f, 0.2f), 2.5f);
             red = GB.Glow(new Color(1f, 0.25f, 0.2f), 3f);
@@ -109,6 +117,7 @@ namespace ProjectN
 
         void OnDestroy()
         {
+            Upgrades.OrionChanged -= ApplyKit;
             if (Main == this) Main = null;
             if (station != null) station.SectionChanged -= OnSectionChanged;
         }
@@ -153,30 +162,127 @@ namespace ProjectN
             Material sm = hp01 > 0.6f ? green : hp01 > 0.3f ? yellow : red;
             for (int i = 0; i < spine.Length; i++) spine[i].sharedMaterial = i < lit ? sm : off;
 
+            Guard(Time.time);
             Events();
+        }
+
+        // ── v065 갈래 부품: 광학 = 겹렌즈 망원경 + 옆 보조 렌즈 둘 · 방어 = 머리 아래 쌍열 기관포 + 탄통 · 링크 = 안테나 기둥 + 접시 + 점멸등 ──
+        //  크기는 머리 메시 경계에 맞춤 (머리 로컬 +Z = 렌즈 쪽). 1인칭이면 몸처럼 숨김 (OrbitCamera.ShowBody가 다시 켬)
+        private void ApplyKit(OrionKind k)
+        {
+            if (kit != null) { Destroy(kit.gameObject); kit = null; }
+            KitVersion++;
+            if (arm == null || k == OrionKind.None) return;
+            Bounds hb = new Bounds(Vector3.zero, Vector3.one * 0.14f);
+            bool any = false;
+            foreach (MeshRenderer r in arm.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                MeshFilter f = r.GetComponent<MeshFilter>();
+                if (f == null || f.sharedMesh == null) continue;
+                Matrix4x4 rel = arm.worldToLocalMatrix * r.localToWorldMatrix;
+                Vector3 c = rel.MultiplyPoint3x4(f.sharedMesh.bounds.center), e = rel.MultiplyVector(f.sharedMesh.bounds.extents);
+                var lb = new Bounds(c, new Vector3(Mathf.Abs(e.x), Mathf.Abs(e.y), Mathf.Abs(e.z)) * 2f);
+                if (!any) { hb = lb; any = true; } else hb.Encapsulate(lb);
+            }
+            Vector3 x = hb.extents;
+            float s = Mathf.Clamp(Mathf.Max(x.x, Mathf.Max(x.y, x.z)) * 2f, 0.08f, 0.4f);
+            kit = new GameObject("OR15_Kit").transform;
+            kit.SetParent(arm, false);
+            kit.localPosition = hb.center;
+            Material dark = GB.Lit(new Color(0.2f, 0.21f, 0.23f), 0.4f), metal = GB.Lit(new Color(0.78f, 0.8f, 0.83f), 0.35f);
+            switch (k)
+            {
+                case OrionKind.Optic:
+                {
+                    Material glass = GB.Glow(new Color(0.45f, 0.85f, 1f), 2.6f);
+                    GB.Prim(PrimitiveType.Cylinder, "Scope", kit, new Vector3(0f, x.y * 0.25f, x.z + s * 0.28f), new Vector3(s * 0.5f, s * 0.3f, s * 0.5f), dark, new Vector3(90f, 0f, 0f), false);
+                    GB.Prim(PrimitiveType.Cylinder, "ScopeRing", kit, new Vector3(0f, x.y * 0.25f, x.z + s * 0.5f), new Vector3(s * 0.58f, s * 0.05f, s * 0.58f), metal, new Vector3(90f, 0f, 0f), false);
+                    GB.Prim(PrimitiveType.Cylinder, "ScopeLens", kit, new Vector3(0f, x.y * 0.25f, x.z + s * 0.59f), new Vector3(s * 0.4f, s * 0.02f, s * 0.4f), glass, new Vector3(90f, 0f, 0f), false);
+                    for (int i = -1; i <= 1; i += 2)
+                    {
+                        GB.Prim(PrimitiveType.Cube, "SideEye", kit, new Vector3(i * (x.x + s * 0.08f), x.y * 0.2f, x.z * 0.5f), new Vector3(s * 0.14f, s * 0.2f, s * 0.24f), dark, default, false);
+                        GB.Prim(PrimitiveType.Cube, "SideLens", kit, new Vector3(i * (x.x + s * 0.08f), x.y * 0.2f, x.z * 0.5f + s * 0.125f), new Vector3(s * 0.1f, s * 0.12f, s * 0.02f), glass, default, false);
+                    }
+                    break;
+                }
+                case OrionKind.Guard:
+                {
+                    Material hot = GB.Glow(new Color(1f, 0.55f, 0.25f), 2f);
+                    GB.Prim(PrimitiveType.Cube, "Receiver", kit, new Vector3(0f, -x.y - s * 0.12f, x.z * 0.2f), new Vector3(s * 0.62f, s * 0.22f, s * 0.7f), metal, default, false);
+                    for (int i = -1; i <= 1; i += 2)
+                    {
+                        GB.Prim(PrimitiveType.Cylinder, "Barrel", kit, new Vector3(i * s * 0.16f, -x.y - s * 0.12f, x.z * 0.2f + s * 0.62f), new Vector3(s * 0.09f, s * 0.28f, s * 0.09f), dark, new Vector3(90f, 0f, 0f), false);
+                        GB.Prim(PrimitiveType.Cube, "Muzzle", kit, new Vector3(i * s * 0.16f, -x.y - s * 0.12f, x.z * 0.2f + s * 0.91f), new Vector3(s * 0.07f, s * 0.07f, s * 0.02f), hot, default, false);
+                    }
+                    GB.Prim(PrimitiveType.Cube, "AmmoBox", kit, new Vector3(x.x + s * 0.1f, -x.y * 0.3f, -x.z * 0.2f), new Vector3(s * 0.18f, s * 0.3f, s * 0.4f), dark, default, false);
+                    break;
+                }
+                case OrionKind.Link:
+                {
+                    GB.Prim(PrimitiveType.Cube, "Mast", kit, new Vector3(-x.x * 0.4f, x.y + s * 0.5f, -x.z * 0.3f), new Vector3(s * 0.05f, s * 1.0f, s * 0.05f), metal, default, false);
+                    GB.Prim(PrimitiveType.Cube, "MastTip", kit, new Vector3(-x.x * 0.4f, x.y + s * 1.02f, -x.z * 0.3f), new Vector3(s * 0.09f, s * 0.09f, s * 0.09f), GB.Glow(new Color(0.4f, 1f, 0.55f), 3f), default, false);
+                    GB.Prim(PrimitiveType.Cube, "DishArm", kit, new Vector3(x.x * 0.35f, x.y + s * 0.12f, -x.z * 0.2f), new Vector3(s * 0.05f, s * 0.24f, s * 0.05f), metal, default, false);
+                    GB.Prim(PrimitiveType.Cylinder, "Dish", kit, new Vector3(x.x * 0.35f, x.y + s * 0.26f, -x.z * 0.15f), new Vector3(s * 0.45f, s * 0.02f, s * 0.45f), metal, new Vector3(-35f, 0f, 0f), false);
+                    GB.Prim(PrimitiveType.Cube, "DishFeed", kit, new Vector3(x.x * 0.35f, x.y + s * 0.34f, -x.z * 0.15f + s * 0.08f), new Vector3(s * 0.04f, s * 0.04f, s * 0.14f), dark, new Vector3(-35f, 0f, 0f), false);
+                    break;
+                }
+            }
+            bool show = cam != null && cam.Mode == OrbitCamera.View.Tp;
+            foreach (Renderer r in kit.GetComponentsInChildren<Renderer>(true)) r.enabled = show;
+        }
+
+        // ── v065 자율 방어 보조: 선외 활동 중 사용자 주변 적 탄(먼저)·적을 머리 기관포로 쏨 (데브리는 안 쏨) ──
+        private void Guard(float now)
+        {
+            if (Upgrades.Orion != OrionKind.Guard || !player.Eva || player.Reeling || GrayboxHUD.Paused || station.Dead) { guardTarget = null; return; }
+            if (guardTarget != null && (!guardTarget.Alive || (guardTarget.transform.position - player.transform.position).sqrMagnitude > Upgrades.GuardRange * Upgrades.GuardRange)) guardTarget = null;
+            if (now < nextGuardShot) return;
+            float range = Upgrades.GuardRange;
+            Vector3 pp = player.transform.position;
+            Debris best = null;
+            float bs = float.MaxValue;
+            foreach (Debris d in Debris.All)
+            {
+                if (d == null || !d.Alive || !d.Threat || d.Kind == TargetKind.Debris) continue;
+                float dist = (d.transform.position - pp).magnitude;
+                if (dist > range) continue;
+                float score = dist - (d.Kind == TargetKind.Projectile ? 1000f : 0f);
+                if (score < bs) { bs = score; best = d; }
+            }
+            guardTarget = best;
+            if (best == null) return;
+            nextGuardShot = now + Upgrades.GuardGap;
+            Vector3 from = lens != null ? lens.transform.position : pp + Vector3.up, to = best.transform.position;
+            GrayboxFx.Line(from, to, GuardCol, 0.05f, 0.05f);
+            WeaponFx.HitSpark(to, to - from, 0.4f);
+            Sfx.At("tur.light", from, 0.3f, 1.8f);
+            float dmg = Upgrades.GuardDamage * (best.Kind == TargetKind.Projectile ? 2f : 1f);
+            if (best.HitFrom(dmg, from, null)) { station.AddModuleKill(); guardTarget = null; }
         }
 
         void LateUpdate()
         {
             if (player == null || cam == null) return;
             float k = 1f - Mathf.Exp(-18f * Time.deltaTime);   // 빠르게 꺾임
-            Quaternion threatRot = Look(threatDir);
+            Vector3 aimDir = guardTarget != null && arm != null ? guardTarget.transform.position - arm.position : threatDir;   // v065 방어 사격 중엔 그 표적
+            int lvl = guardTarget != null ? 2 : threatLevel;
+            Quaternion threatRot = Look(aimDir);
             if (orion != null)
             {
                 // 오리온: 평소엔 앞을 천천히 둘러보고(좌우 ±30°, 위아래 살짝), 위협이 있으면 카메라 머리가 그쪽으로 꺾임 · 팔 마디도 조금 따라 기움
                 float tt = Time.time;
                 Quaternion idle = player.transform.rotation * Quaternion.Euler(8f + Mathf.Sin(tt * 0.37f) * 6f, Mathf.Sin(tt * 0.23f) * 30f, 0f);
-                arm.rotation = Quaternion.Slerp(arm.rotation, threatLevel > 0 ? threatRot : idle, threatLevel > 0 ? k : k * 0.25f);
+                arm.rotation = Quaternion.Slerp(arm.rotation, lvl > 0 ? threatRot : idle, lvl > 0 ? k : k * 0.25f);
                 if (orion.Arm2 != null)
                 {
-                    Vector3 local = player.transform.InverseTransformDirection(threatLevel > 0 ? threatDir : player.transform.forward);
+                    Vector3 local = player.transform.InverseTransformDirection(lvl > 0 ? aimDir : player.transform.forward);
                     Quaternion lean = Quaternion.Euler(Mathf.Clamp(-local.y, -0.4f, 0.4f) * 20f, 0f, Mathf.Clamp(-local.x, -0.6f, 0.6f) * 15f);
                     orion.Arm2.localRotation = Quaternion.Slerp(orion.Arm2.localRotation, lean, k * 0.5f);
                 }
                 return;
             }
             Quaternion rest = player.transform.rotation * Quaternion.Euler(-25f, 25f, 0f);
-            arm.rotation = Quaternion.Slerp(arm.rotation, threatLevel > 0 ? threatRot : rest, k);
+            arm.rotation = Quaternion.Slerp(arm.rotation, lvl > 0 ? threatRot : rest, k);
         }
 
         private static Quaternion Look(Vector3 dir)
@@ -304,7 +410,7 @@ namespace ProjectN
                 Say(spawner.EventIsEnemy ? $"경고: {spawner.EventLabel} 접근. 센서 암이 방향을 가리킵니다." : "경고: 데브리 밀집 접근. 센서 암이 방향을 가리킵니다.");
             }
             if (now >= nextEliteScan) { nextEliteScan = now + 0.5f; AnnounceElites(); }
-            if (!saidHalf && station.Core.Hp < station.Core.MaxHp * 0.5f) { saidHalf = true; Say("융합로 코어 내구도 50% 미만. 소유주 생존 확률 계산은 생략합니다."); }
+            if (!saidHalf && station.Core.Hp < station.Core.MaxHp * 0.5f) { saidHalf = true; Say("사령부 내구도 50% 미만. 소유주 생존 확률 계산은 생략합니다."); }
             if (player.Kills >= (killStep + 1) * 15) { killStep++; Say("적대 개체 소멸. 보건 매뉴얼 4조에 따라 규정 칭찬을 출력합니다. ...수고하셨습니다. [출력 종료]", 6f); }
             if (!station.Dead && station.Overloaded && now - lastOverloadLine > 25f)
             {

@@ -469,17 +469,25 @@ namespace ProjectN
             if (sec != null && sec.Station != null) sec.RefreshParts();
         }
 
-        void OnDisable() { if (beam != null) beam.enabled = false; }
+        void OnDisable() { if (beam != null) beam.enabled = false; arms.Remove(this); }
         void OnDestroy() { if (beam != null) Destroy(beam.gameObject); }
 
         void Update()
         {
             Station st = sec != null ? sec.Station : null;
             if (st == null || st.Dead || !sec.Operational) { beam.enabled = false; target = null; return; }
-            if (target == null || Time.time >= nextScan || target.State == SectionState.Lost || !target.Damaged)
+            // v069 한번 고른 모듈은 다 고칠 때까지 붙잡음 (예전: 0.5초마다 내구도 비율 최저로 갈아타 여러 모듈 사이를 오감)
+            //  - 다른 로봇팔이 맡은 모듈은 덜 고름 → 여러 팔이 나눠서 고침 · 지금 것이 60% 넘었고 잔해가 생기면 그쪽으로 넘어감
+            bool lostT = target == null || target.State == SectionState.Lost || !target.Damaged;
+            if (lostT || Time.time >= nextScan)
             {
                 nextScan = Time.time + 0.5f;
-                target = FindTarget(st);
+                if (lostT) target = FindTarget(st, this);
+                else if (target.State != SectionState.Wrecked && target.Hp01 > 0.6f)
+                {
+                    StationSection urgent = FindTarget(st, this);
+                    if (urgent != null && urgent != target && urgent.State == SectionState.Wrecked) target = urgent;
+                }
             }
             float dt = Time.deltaTime;
             if (target == null)
@@ -541,14 +549,20 @@ namespace ProjectN
             elbow.localRotation = Quaternion.Euler(shoulderAng - elbowAng, 0f, 0f);
         }
 
-        private static StationSection FindTarget(Station st)
+        private static readonly List<RobotArmModule> arms = new List<RobotArmModule>();
+        void OnEnable() { if (!arms.Contains(this)) arms.Add(this); }
+
+        // 잔해 먼저 → 내구도 비율 낮은 것 · 다른 팔이 이미 맡은 모듈은 +0.5 · 먼 모듈은 조금 뒤로
+        private static StationSection FindTarget(Station st, RobotArmModule me)
         {
             StationSection best = null;
             float bestScore = float.MaxValue;
+            arms.RemoveAll(x => x == null);
             foreach (StationSection m in st.Sections)
             {
                 if (m == null || m.State == SectionState.Lost || !m.Damaged) continue;
-                float score = m.Hp01 - (m.State == SectionState.Wrecked ? 1f : 0f);
+                float score = m.Hp01 - (m.State == SectionState.Wrecked ? 1f : 0f) + (m.Center - me.transform.position).magnitude * 0.004f;
+                foreach (RobotArmModule a in arms) if (a != me && a.target == m) score += 0.5f;
                 if (score < bestScore) { bestScore = score; best = m; }
             }
             return best;

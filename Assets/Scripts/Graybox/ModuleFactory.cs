@@ -32,6 +32,7 @@ namespace ProjectN
 
             TurretModule device = null;   // 요격·방어: 장치는 테크 트리 단계에 맞춰 TurretModule이 만듦
             HangarRig hangarRig = default;
+            LargeRig largeRig = default;   // v064 무기고 · 위상 방벽 · 드론 베이
             MannedRig mannedRig = default;
 
             switch (type)
@@ -52,6 +53,10 @@ namespace ProjectN
                 case ModuleType.Hangar:
                     hangarRig = HangarBody(t, slot);   // v054 격납고 + 주인공 기체
                     break;
+
+                case ModuleType.Armory: largeRig = ArmoryBody(t, slot); break;       // v064
+                case ModuleType.DomeShield: largeRig = DomeBody(t, slot); break;
+                case ModuleType.DroneBay: largeRig = DroneBayBody(t, slot); break;
 
                 case ModuleType.MannedMissile:
                 case ModuleType.MannedGatling:
@@ -101,6 +106,11 @@ namespace ProjectN
                     break;
                 }
 
+                case ModuleType.AuxPower:   // v066 보조 발전 모듈: 잘린 몸체 갑판 위 축전 셀 8기
+                    mount = CutBody(t, slot);
+                    CapacitorBank(t, mount, up, restFwd);
+                    break;
+
                 case ModuleType.RobotArm:
                 {
                     // v027 포탑 모듈처럼: 잘린 몸체 갑판 위에 회전대 + 기중기 팔 (아래 팔은 늘 위로 들고, 위 팔만 표적 쪽으로 숙임 → 모듈을 뚫지 않음)
@@ -113,11 +123,57 @@ namespace ProjectN
             sec.Init(slot.Station, slot, type);
             if (device != null) { device.Rebuild(); sec.RefreshParts(); }   // 1단계 장치 (Init에서 정한 노드)
             if (hangarRig.root != null) go.AddComponent<HangarModule>().Init(sec, hangarRig);
+            if (largeRig.root != null)
+            {
+                if (type == ModuleType.Armory) go.AddComponent<ArmoryModule>().Init(sec, largeRig);
+                else if (type == ModuleType.DomeShield) go.AddComponent<DomeShieldModule>().Init(sec, largeRig);
+                else go.AddComponent<DroneBayModule>().Init(sec, largeRig);
+            }
             if (mannedRig.yaw != null) go.AddComponent<MannedTurret>().Init(sec, mannedRig, type);
             sec.ApplyTier();   // v017: 업그레이드 단계 텍스처 (처음엔 주황)
             slot.Station.Register(sec);
             slot.SetModule(sec);
             return sec;
+        }
+
+        // v066 축전 셀 8기 (2줄 × 4) · v069 로우폴리
+        // v071 단순하게: 텍스처 없는 원통 셀(무광 흰 몸통 + 짙은 띠·뚜껑·단자) + 바깥쪽 작은 청록 표시등 · 낮은 받침 하나 · 노란 모선 뺌
+        //       받침이 두 겹(마름모 판 + 사각 판)으로 윗면이 같은 높이라 깜빡이던 것 → 판 하나, 셀은 받침에 살짝 묻음
+        private static Material capGlow, cellBody, cellDark, capDeckMat;
+        public static void CapacitorBank(Transform t, Vector3 mount, Vector3 up, Vector3 fwd)
+        {
+            if (capGlow == null) capGlow = GB.Glow(new Color(0.35f, 0.95f, 1f), 2.2f);
+            if (cellBody == null) { cellBody = GB.Lit(new Color(0.8f, 0.81f, 0.82f), 0.32f); cellBody.SetFloat("_Metallic", 0.15f); }
+            if (cellDark == null) cellDark = GB.Lit(new Color(0.27f, 0.29f, 0.32f), 0.25f);
+            if (capDeckMat == null) capDeckMat = GB.Lit(new Color(0.36f, 0.38f, 0.41f), 0.15f);
+            Vector3 right = Vector3.Cross(up, fwd).normalized;
+            Quaternion rot = Quaternion.LookRotation(fwd, up);
+            const float deckH = 0.32f;
+            GB.Prim(PrimitiveType.Cube, "CapDeck", t, mount + up * (deckH * 0.5f), new Vector3(2.5f, deckH, 5.3f), capDeckMat, rot.eulerAngles, false);
+            const float cellA = 0.34f, cellL = 1.45f;
+            PrismSpec cell = PrismSpec.Make(10, cellA, cellL);
+            PrismSpec band = PrismSpec.Make(10, cellA + 0.035f, 0.16f);
+            PrismSpec term = PrismSpec.Make(6, 0.11f, 0.16f);
+            Material[] cellM = Mats(10, cellBody, cellDark), bandM = Mats(10, cellDark, cellDark), termM = Mats(6, cellDark, cellDark);
+            for (int i = 0; i < 8; i++)
+            {
+                int row = i / 4, col = i % 4;
+                Vector3 side = right * (row == 0 ? 1f : -1f);
+                Vector3 p = mount + up * (deckH - 0.03f + cellL * 0.5f) + fwd * (-1.8f + col * 1.2f) + side * 0.6f;
+                Hull.Body("Cell" + i, t, p, rot, cell, cellM, false);
+                Hull.Body("CellBand" + i, t, p + up * (cellL * 0.5f - 0.3f), rot, band, bandM, false);
+                Hull.Body("CellTerm" + i, t, p + up * (cellL * 0.5f + 0.06f), rot, term, termM, false);
+                GB.Prim(PrimitiveType.Cube, "CellLamp" + i, t, p + up * 0.05f + side * (cellA + 0.02f), new Vector3(0.12f, 0.24f, 0.06f), capGlow, Quaternion.LookRotation(side, up).eulerAngles, false);
+            }
+            GB.Prim(PrimitiveType.Cube, "BusBar", t, mount + up * (deckH + 0.06f), new Vector3(0.22f, 0.2f, 4.8f), cellDark, rot.eulerAngles, false);
+        }
+
+        private static Material[] Mats(int sides, Material side, Material cap)
+        {
+            var m = new Material[sides + 2];
+            for (int i = 0; i < sides; i++) m[i] = side;
+            m[sides] = m[sides + 1] = cap;
+            return m;
         }
 
         // 기능 모듈 몸체: 옆면 8개에 벽 텍스처 무작위, 안쪽 뚜껑 radial · 바깥 뚜껑 cargo

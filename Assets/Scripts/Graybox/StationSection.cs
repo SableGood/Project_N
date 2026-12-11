@@ -22,8 +22,12 @@ namespace ProjectN
         public string DisplayName => Def != null ? Def.Name : name;
         public float MaxHp { get; private set; }
         public float Hp { get; private set; }
-        public bool IsCore => Type == ModuleType.Core;
-        public bool IsHub => Type == ModuleType.Command;   // v054 사령부: 동력 안 씀 · 부서지면 잔해로만 (떨어져 나가지 않음)
+        public bool IsCore => Type == ModuleType.Command;   // v066 사령부가 코어 역할 (동력 공급 · 0이 되면 패배)
+        public bool IsHub => Type == ModuleType.Command;   // v054 사령부: 탑승·해금
+        public bool IsBuilder => Type == ModuleType.Core;   // v066 건설 모듈 (예전 융합로 코어 자리): 부서지면 잔해로만
+        // v066 공사 중: 지는 중(Building)이면 작동 안 함 · 강화 중(Upgrading)이면 다시 강화·해체 못 함
+        public bool Building { get; set; }
+        public bool Upgrading { get; set; }
         public SectionState State { get; private set; } = SectionState.Intact;
         public float LastHitTime { get; private set; } = -99f;
         public float ThrustMul => Time.time < chillUntil ? 1f - chillCut : 1f;   // 냉각 제압정 빔: 추력 감소
@@ -35,15 +39,16 @@ namespace ProjectN
             chillCut = Mathf.Clamp01(cut);
             chillUntil = Mathf.Max(chillUntil, Time.time + time);
         }
-        public bool Damaged => State == SectionState.Wrecked || Hp < MaxHp - 0.5f;
+        public bool Damaged => !Building && (State == SectionState.Wrecked || Hp < MaxHp - 0.5f);   // v066 공사 중은 수리 대상 아님
         public float Hp01 => MaxHp > 0f ? Mathf.Clamp01(Hp / MaxHp) : 0f;
         public TechNode Node { get; private set; }   // 요격·방어: 테크 트리 단계 (수치는 여기서). 나머지는 null → Def 레벨 수치
-        public float PowerNeed => Node != null ? Node.Power : Def.Power[Level - 1];
+        public float PowerNeed => Type == ModuleType.AuxPower || IsCore ? 0f : (Node != null ? Node.Power : Def.Power[Level - 1]) + PowerExtra;
+        public float PowerExtra { get; set; }   // v066 위상 방벽 과충전 +60 (사령부·보조 발전은 공급만이라 0)
 
         public bool Powered { get; set; }      // Station이 매 프레임 정함
         public bool ManualOff { get; set; }    // 플레이어가 꺼 둠
         public int Invested { get; set; }      // 쓴 He-3 (해체 환급 계산)
-        public bool Operational => State == SectionState.Intact && (IsCore || IsHub || Powered);
+        public bool Operational => State == SectionState.Intact && !Building && (IsCore || Type == ModuleType.AuxPower || Powered);
 
         private Renderer[] renderers;
         private Color[] baseColors;
@@ -61,6 +66,7 @@ namespace ProjectN
         private static readonly Color Scorch = new Color(0.22f, 0.17f, 0.14f);
         private static readonly Color SmokeTint = new Color(0.42f, 0.4f, 0.4f);   // v042 도트 연기 그림에 곱하는 색 (그을린 회색)
         private static readonly Color FireB = new Color(1f, 0.85f, 0.3f);
+        public static readonly Color HoloCol = new Color(0.4f, 0.9f, 1f);   // v066 공사 중
 
         public void Init(Station s, ModuleSlot slot, ModuleType type)
         {
@@ -160,7 +166,8 @@ namespace ProjectN
                 Station.Notify(this);
                 return;
             }
-            if (IsHub && State == SectionState.Wrecked) { Hp = 0f; return; }   // v054 사령부는 잔해에서 더 안 부서짐 (사방 모듈이 다 떨어져 나가지 않게)
+            if (Building) { Hp = 0f; Station.Construction?.BuildDestroyed(this); return; }   // v066 짓던 모듈이 부서짐 → 일부 환급하고 사라짐
+            if (IsBuilder && State == SectionState.Wrecked) { Hp = 0f; return; }   // v066 건설 모듈은 잔해에서 더 안 부서짐 (예전 사령부 규칙)
             if (State == SectionState.Intact)
             {
                 State = SectionState.Wrecked;
@@ -177,10 +184,19 @@ namespace ProjectN
             Station.Notify(this);
         }
 
+        // v066 공사 진행: 내구도 20% → 100%
+        public void BuildHp(float frac)
+        {
+            Hp = Mathf.Max(Hp, MaxHp * Mathf.Lerp(0.2f, 1f, Mathf.Clamp01(frac)));
+            tintDirty = true;
+        }
+        public void StartBuilding() { Building = true; Hp = MaxHp * 0.2f; tintDirty = true; }
+        public void FinishBuilding() { Building = false; Hp = MaxHp; tintDirty = true; }
+
         // 수리할 게 있으면 true
         public bool Repair(float amount)
         {
-            if (State == SectionState.Lost || Station.Dead) return false;
+            if (State == SectionState.Lost || Station.Dead || Building) return false;   // v066 공사 중엔 수리 대신 공사 가속 (Construction.Boost)
             if (State == SectionState.Intact && Hp >= MaxHp) return false;
             Hp = Mathf.Min(MaxHp, Hp + amount);
             tintDirty = true;
@@ -365,6 +381,20 @@ namespace ProjectN
             float amt = wrecked ? 0f : Mathf.Clamp01((0.95f - h) / 0.7f) * 0.6f;   // 95%부터 물들기 시작, 25%에서 가장 진함
             Color tc = DamageColor(h);
             float dim = !wrecked && !IsCore && !Operational ? 0.45f : 1f;
+            if (Building)   // v066 공사 중: 청록 홀로그램 빛 (맥동)
+            {
+                tintDirty = true;
+                float pu = 0.55f + 0.2f * Mathf.Sin(Time.time * 4f);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    if (renderers[i] == null) continue;
+                    Color c = Color.Lerp(baseColors[i], HoloCol, 0.65f) * pu;
+                    c.a = 1f;
+                    mpb.SetColor("_BaseColor", c);
+                    renderers[i].SetPropertyBlock(mpb);
+                }
+                return;
+            }
             for (int i = 0; i < renderers.Length; i++)
             {
                 Renderer r = renderers[i];
@@ -383,7 +413,7 @@ namespace ProjectN
             if (Operational != lastOperational) { lastOperational = Operational; tintDirty = true; }
             if (tintDirty) ApplyTint();
 
-            float h = State == SectionState.Wrecked ? 0f : Hp01;
+            float h = State == SectionState.Wrecked ? 0f : Building ? 1f : Hp01;   // v066 공사 중엔 손상 연출 없음
             int stage = h >= 0.8f ? 0 : h >= 0.6f ? 1 : h >= 0.4f ? 2 : h >= 0.2f ? 3 : 4;
             if (State == SectionState.Wrecked) stage = 5;
 

@@ -179,8 +179,12 @@ namespace ProjectN
             return true;
         }
 
+        public const float He3Small = 1f, He3Chunk = 6f;   // v066 부순 데브리 He-3 (바로 지갑으로, 부딪혀 사라진 건 없음)
+        public void Toughen(float mul) { if (mul > 1f) { hp *= mul; maxHp *= mul; } }   // v069 무한 모드 내구도 배율
+
         protected virtual void Die()
         {
+            if (Kind == TargetKind.Debris && station != null && !station.Dead) station.AddHe3(IsChunk ? He3Chunk : He3Small);
             GrayboxFx.Burst(transform.position, Size, burstColor);
             Sfx.At("debris.break", transform.position, Mathf.Clamp(Size * 0.6f, 0.5f, 1.5f), IsChunk ? 0.75f : 1f);   // v052
             Destroy(gameObject);

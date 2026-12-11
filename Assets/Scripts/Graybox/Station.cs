@@ -13,8 +13,11 @@ namespace ProjectN
     {
         public readonly List<ModuleSlot> Slots = new List<ModuleSlot>();
         public readonly List<StationSection> Sections = new List<StationSection>();   // 붙어 있는 모듈 (코어 포함)
-        public StationSection Core { get; private set; }
+        public StationSection Core { get; private set; }      // v066 = 사령부 (동력 공급 · 0이 되면 패배)
         public StationSection Command { get; private set; }   // v054 사령부 (맨 위, 정거장 원점)
+        public StationSection Builder { get; private set; }   // v066 건설 모듈 (예전 융합로 코어 자리, 사령부 아래)
+        public Construction Construction { get; private set; }
+        public int BuilderLevel => Builder != null ? Builder.Level : 1;
         public bool Has(ModuleType t) { foreach (StationSection s in Sections) if (s != null && s.Type == t && s.State != SectionState.Lost) return true; return false; }
         public Transform TetherAnchor { get; private set; }
         // v055 사령부 레벨 = 해금 (OR-10N·우주복). 사령부가 잔해면 그대로 (부서져도 떨어져 나가지 않음)
@@ -51,7 +54,11 @@ namespace ProjectN
         private float nextBurnTick;
         private bool shaking;
         private readonly List<StationSection> tmp = new List<StationSection>();
-        public bool Dead => (Core != null && Core.Hp <= 0f) || OrbitLost;
+        public bool Dead => (Core != null && Core.Hp <= 0f) || OrbitLost || Ended;
+        // v066 스테이지 클리어 뒤 '작전 종료'를 고름 (결과 창) · 무한 모드 추가 궤도 감소 (%/초)
+        public bool Ended { get; private set; }
+        public void EndOperation() { Ended = true; }
+        public float ExtraDecay { get; set; }
 
         // 모듈 상태가 바뀌면 (잔해·분리·복구·코어 파괴)
         public event System.Action<StationSection> SectionChanged;
@@ -62,7 +69,7 @@ namespace ProjectN
         public void AddModuleKill() { ModuleKills++; }
         // v052 결과 창 집계
         public int EnemyKills { get; private set; }
-        public int Builds { get; private set; }
+        public int Builds { get; set; }
         public int Upgrades { get; private set; }
         public void AddEnemyKill() { EnemyKills++; }
         public void AddHe3(float amount) { He3 += amount; }   // 시험용 (F2)
@@ -93,12 +100,14 @@ namespace ProjectN
             float dt = Time.deltaTime;
 
             // 동력 배분: 우선순위(추진기 → 테더 → 방어 → 요격 → 로봇팔) 순서로 남는 동력이 있으면 켬
-            PowerOut = Core.Def.Power[Core.Level - 1] * ModuleDefs.CorePowerMul(Core.Hp01);   // v042 60% 이상 다쳐도 그대로 (예전: 다친 만큼 최대 절반까지)
+            PowerOut = Core.Def.Power[Core.Level - 1] * ModuleDefs.CorePowerMul(Core.Hp01);   // v042 60% 이상 다쳐도 그대로 (예전: 다친 만큼 최대 절반까지) · v066 사령부가 공급
+            foreach (StationSection m in Sections)   // v066 보조 발전 모듈
+                if (m != null && m.Type == ModuleType.AuxPower && m.Operational) PowerOut += m.Def.Stat[m.Level - 1];
             // 교란 드론: 붙은 기당 수요 +15 → 남는 동력이 줄어 우선순위 낮은 모듈(로봇팔 → 요격 …)부터 꺼짐
             float ext = 14f;
             foreach (ModuleSlot s in Slots)
                 if (s != null && !s.Fixed && s.Module != null)
-                    ext = Mathf.Max(ext, s.Module.Type == ModuleType.Hangar ? s.InnerEnd.magnitude + ModuleFactory.HangarReach + ModuleFactory.HangarW * 0.3f   // v054 격납고는 자리보다 훨씬 김
+                    ext = Mathf.Max(ext, ModuleDefs.IsLarge(s.Module.Type) ? new Vector2(s.InnerEnd.magnitude + ModuleFactory.LargeOut, ModuleFactory.HangarW * 0.5f).magnitude   // v054 격납고는 자리보다 훨씬 김 · v069 세운 모양
                                                                          : s.Center.magnitude + s.Shape.Length * 0.5f + s.Shape.Radius);
             Extent = ext;
             Latched = 0;
@@ -111,7 +120,7 @@ namespace ProjectN
             order.Sort((a, b) => a.Def.Priority != b.Def.Priority ? a.Def.Priority.CompareTo(b.Def.Priority) : a.Slot.Order.CompareTo(b.Slot.Order));
             foreach (StationSection m in order)
             {
-                if (m.IsCore || m.IsHub) continue;   // v054 사령부는 동력을 쓰지 않음
+                if (m.IsCore || m.Type == ModuleType.AuxPower) continue;   // 사령부·보조 발전은 동력을 쓰지 않음 (v066 건설 모듈은 씀)
                 if (m.State != SectionState.Intact || m.ManualOff) { m.Powered = false; continue; }
                 float need = m.PowerNeed;
                 PowerDemand += need;
@@ -127,7 +136,7 @@ namespace ProjectN
                 if (m.State == SectionState.Lost) continue;
                 // v042 궤도 감소: 테더 대기 항력(Lv별, 잔해여도 관은 대기에 걸림) + 정거장 질량(척추 모듈·곁가지 포드 수, 잔해 포함)
                 if (m.Type == ModuleType.Tether) decay += ModuleDefs.TetherDrag[m.Level - 1];
-                else if (m.Type == ModuleType.Hangar) decay += ModuleDefs.HangarMass;   // v054
+                else if (ModuleDefs.IsLarge(m.Type)) decay += ModuleDefs.LargeDrag(m.Type, m.Level);   // v054 · v064 대형 모듈 모두 · v066 종류·레벨별
                 else if (ModuleDefs.IsManned(m.Type)) decay += ModuleDefs.MannedMass;
                 else if (!m.Def.Fixed && m.Slot != null) decay += m.Slot.Pod ? ModuleDefs.PodMass : ModuleDefs.SpineMass;
                 if (!m.Operational) continue;
@@ -135,6 +144,7 @@ namespace ProjectN
                 else if (m.Type == ModuleType.Thruster) push += m.Def.Stat[m.Level - 1] * m.ThrustMul;
             }
             He3 += He3Rate * dt;
+            decay += ExtraDecay;   // v066 무한 모드
             OrbitDecay = decay;
             OrbitRate = push - decay;
             // v042 잉여 추력 보너스: 고도 100%에서 남는 추력만큼 데브리 충돌 피해 감소
@@ -258,19 +268,43 @@ namespace ProjectN
         }
 
         // ── 건설·업그레이드·해체 (전술 뷰 선택 창에서 부름) ──
+        // v066 지을 수 없는 이유 (null이면 지을 수 있음): 자리 · 확장 단계(건설 모듈 레벨) · 작업 칸 · He-3
+        public string BuildBlock(ModuleSlot slot, ModuleType type)
+        {
+            if (Dead) return "정거장 없음";
+            if (slot == null || !slot.CanBuild(type)) return ModuleDefs.IsLarge(type) && Has(type) ? "이미 있음" : "지을 수 없음";
+            string why = Construction != null ? Construction.ReachBlock(slot) ?? Construction.Block() : null;
+            if (why != null) return why;
+            int cost = BuildCost(type);
+            if (He3 < cost) return $"He-3 {cost} 필요";
+            return null;
+        }
+
         public bool BuildModule(ModuleSlot slot, ModuleType type)
         {
-            if (Dead || slot == null || !slot.CanBuild(type)) return false;
+            if (BuildBlock(slot, type) != null) return false;
             int cost = BuildCost(type);
             if (cost <= 0 || He3 < cost) return false;
             He3 -= cost;
             StationSection m = ModuleFactory.Create(slot, type);
             m.Invested = cost;
-            GrayboxFx.Burst(m.Center, 2f, new Color(0.45f, 0.9f, 1f));
-            Sfx.At("st.build", m.Center);   // v052
-            Builds++;
-            Expand(slot);
+            m.StartBuilding();   // v066 건설 모듈이 시간을 들여 지음 (끝나면 Expand)
+            Construction.Add(Construction.Kind.Build, m, ModuleDefs.BuildTime(type), cost, m.Def.Name);
+            GrayboxFx.Burst(m.Center, 1.2f, new Color(0.45f, 0.9f, 1f));
             return true;
+        }
+
+        // v066 강화를 못 하는 이유 (null이면 됨)
+        public string UpgradeBlock(StationSection m, int cost)
+        {
+            if (Dead || m == null) return "없음";
+            if (m.Building) return "공사 중";
+            if (m.Upgrading) return "강화 중";
+            if (m.State != SectionState.Intact) return "수리 먼저";
+            string why = Construction != null && !m.IsBuilder ? Construction.Block() : null;   // v069 건설 모듈 자신은 공사 없이 바로
+            if (why != null) return why;
+            if (He3 < cost) return $"He-3 {cost} 필요";
+            return null;
         }
 
         // ── 확장 (v016 → v028 규칙 A: 척추 + 곁가지, ISS 트러스처럼) ──
@@ -278,10 +312,10 @@ namespace ProjectN
         //  - 곁가지(포드): 척추 2번째 칸부터 연결부 양옆 (세운 척추는 사방)에 하나씩. 곁가지는 더 안 뻗음
         //  → 십자 줄기에 같은 간격 빗살로 달려 대칭·정돈. 1번째 칸엔 곁가지가 없어 코어 옆 대각 공간에서 이웃 줄기 곁가지끼리 부딪히지 않음
         //  다른 자리와 겹치거나 MaxReach 밖이면 안 만듦 (예전처럼 먼저 생긴 자리가 차지하지만, 이 규칙에선 겹치는 일이 거의 없음)
-        private void Expand(ModuleSlot p)
+        public void Expand(ModuleSlot p)
         {
             if (p == null || p.Fixed || p.Expanded || p.Top || p.Special) return;
-            if (p.Module != null && (p.Module.Type == ModuleType.Hangar || ModuleDefs.IsManned(p.Module.Type))) return;   // v054 격납고·유인 포탑은 더 안 뻗음 (해체 뒤 다른 모듈이면 그때)
+            if (p.Module != null && (ModuleDefs.IsLarge(p.Module.Type) || ModuleDefs.IsManned(p.Module.Type))) return;   // v054 격납고·유인 포탑은 더 안 뻗음 (해체 뒤 다른 모듈이면 그때)
             p.Expanded = true;
             if (p.Pod) return;
             var dirs = new List<Vector3> { p.Axis };
@@ -366,8 +400,8 @@ namespace ProjectN
         }
 
         // 레벨 모듈(코어·테더·추진기·로봇팔)
-        public int UpgradeCost(StationSection m) => m != null && m.Node == null && m.Level < m.MaxLevel ? m.Def.Upgrade[m.Level - 1] : 0;
-        public bool CanUpgrade(StationSection m) => !Dead && m != null && m.Node == null && m.State == SectionState.Intact && m.Level < m.MaxLevel && He3 >= UpgradeCost(m);
+        public int UpgradeCost(StationSection m) => m != null && m.Node == null && m.Level < m.MaxLevel ? ProjectN.Upgrades.Price(m.Def.Upgrade[m.Level - 1]) : 0;   // v063 정비형 '현장 건설' 할인
+        public bool CanUpgrade(StationSection m) => m != null && m.Node == null && m.Level < m.MaxLevel && UpgradeBlock(m, UpgradeCost(m)) == null;
 
         public bool Upgrade(StationSection m)
         {
@@ -375,27 +409,35 @@ namespace ProjectN
             int cost = UpgradeCost(m);
             He3 -= cost;
             m.Invested += cost;
-            m.SetLevel(m.Level + 1);
-            GrayboxFx.Burst(m.Center, 2f, new Color(1f, 0.62f, 0.2f));
-            Sfx.At("st.upgrade", m.Center);   // v052
-            Upgrades++;
-            if (m.IsHub) Comms.Say("사령부 강화 완료. 해금: " + CommandPerk(m.Level), CommsKind.Info, 5f);   // v055 · v057 OR-10N 교신
+            int to = m.Level + 1;
+            if (m.IsBuilder)   // v069 건설 모듈 강화는 즉시
+            {
+                m.SetLevel(to);
+                Upgrades++;
+                GrayboxFx.Burst(m.Center, 2f, new Color(1f, 0.62f, 0.2f));
+                Sfx.At("st.upgrade", m.Center);
+                return true;
+            }
+            Construction.Add(Construction.Kind.Upgrade, m, ModuleDefs.UpgradeTime(m.Type), cost, $"{m.Def.Name} Lv{to}", () =>   // v066 건설 모듈이 시간을 들여 강화
+            {
+                m.SetLevel(to);
+                Upgrades++;
+                if (m.IsHub) Comms.Say("사령부 강화 완료. 동력 ↑ · 해금: " + CommandPerk(m.Level), CommsKind.Info, 5f);   // v055 · v057 OR-10N 교신
+            });
             return true;
         }
 
         // 테크 트리 모듈(요격·방어): 다음 갈래 중 하나로
         public bool CanUpgradeTo(StationSection m, TechNode n) =>
-            !Dead && m != null && n != null && m.Node != null && n.Parent == m.Node.Code && m.State == SectionState.Intact && He3 >= n.Cost;
+            m != null && n != null && m.Node != null && n.Parent == m.Node.Code && UpgradeBlock(m, ProjectN.Upgrades.Price(n.Cost)) == null;
 
         public bool UpgradeTo(StationSection m, TechNode n)
         {
             if (!CanUpgradeTo(m, n)) return false;
-            He3 -= n.Cost;
-            m.Invested += n.Cost;
-            m.SetNode(n);
-            GrayboxFx.Burst(m.Center, 2f, new Color(1f, 0.62f, 0.2f));
-            Sfx.At("st.upgrade", m.Center);   // v052
-            Upgrades++;
+            int cost = ProjectN.Upgrades.Price(n.Cost);
+            He3 -= cost;
+            m.Invested += cost;
+            Construction.Add(Construction.Kind.Upgrade, m, ModuleDefs.UpgradeTime(m.Type), cost, n.Name, () => { m.SetNode(n); Upgrades++; });   // v066
             return true;
         }
 
@@ -429,7 +471,7 @@ namespace ProjectN
 
         public int RefundOf(StationSection m) => m == null ? 0 : Mathf.FloorToInt(m.Invested * ModuleDefs.Refund * (m.State == SectionState.Wrecked ? 0.5f : 1f));
 
-        public bool CanDismantle(StationSection m) => !Dead && m != null && !m.Def.Fixed && m.State != SectionState.Lost && (m.Slot == null || !m.Slot.HasBuiltChildren);
+        public bool CanDismantle(StationSection m) => !Dead && m != null && !m.Def.Fixed && !m.Upgrading && m.State != SectionState.Lost && (m.Slot == null || !m.Slot.HasBuiltChildren);   // v066 강화 중엔 못 함
 
         public bool Dismantle(StationSection m)
         {
@@ -456,9 +498,12 @@ namespace ProjectN
             st.TetherAnchor.SetParent(root.transform, false);
             st.TetherAnchor.localPosition = new Vector3(1f, 0f, -1f).normalized * (ModuleSlot.CmdApothem + 1.5f) + Vector3.down * 0.6f;   // 에어록 앞
 
+            st.Core = st.Command;   // v066 사령부가 코어 역할
             SlotGeom cg = ModuleSlot.CoreGeom();
             ModuleSlot coreSlot = st.AddSlot("Core", cg, true, ModuleType.Core, ghost);
-            st.Core = ModuleFactory.Create(coreSlot, ModuleType.Core);
+            st.Builder = ModuleFactory.Create(coreSlot, ModuleType.Core);   // v066 건설 모듈 (예전 융합로 코어 모델 + 작업용 기계팔)
+            st.Construction = root.AddComponent<Construction>();
+            st.Construction.Init(st);
             st.Place(st.AddSlot("Tether", ModuleSlot.TetherGeom(), true, ModuleType.Tether, ghost), ModuleType.Tether);
 
             // 코어 대각선 궤도 추진기 4개 (v054 테더 → 코어, 버팀대를 길게)
@@ -501,7 +546,7 @@ namespace ProjectN
         public static int BuildCost(ModuleType type)
         {
             TechNode root = TechTree.Root(type);
-            return root != null ? root.Cost : ModuleDefs.Get(type).Build;
+            return ProjectN.Upgrades.Price(root != null ? root.Cost : ModuleDefs.Get(type).Build);   // v063 정비형 '현장 건설' 할인
         }
     }
 }

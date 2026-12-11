@@ -188,8 +188,7 @@ namespace ProjectN
             var r = new HangarRig();
             r.root = new GameObject("HangarRoot").transform;
             r.root.SetParent(t, false);
-            r.root.localPosition = slot.InnerEnd;
-            r.root.localRotation = Quaternion.LookRotation(slot.Axis, Vector3.up);
+            PlaceUpright(r.root, slot);   // v069 세움 (입구가 하늘을 봄)
             Transform h = r.root;
             Color white = new Color(0.9f, 0.92f, 0.94f), grey = new Color(0.56f, 0.6f, 0.66f), ringTint = new Color(0.36f, 0.39f, 0.41f);
             if (hangarStripe == null) hangarStripe = StripeMat(new Color32(211, 158, 66, 255), "HangarStripes");   // 정거장 경고 띠 황토색
@@ -199,8 +198,7 @@ namespace ProjectN
             var pm = new Material[10];
             for (int k = 0; k < 8; k++) pm[k] = Hull.Mat(k % 2 == 0 ? Hull.Skin.PanelJunction : Hull.Skin.Bolted);
             pm[8] = pm[9] = Hull.Mat(Hull.Skin.Radial);
-            Hull.Body("Pillar", h, new Vector3(0f, 0f, HangarPillar * 0.5f), Quaternion.Euler(90f, 0f, 0f), PrismSpec.Make(8, 1.4f, HangarPillar, 1f), pm, true);
-            Hull.Band("PillarBand", h, new Vector3(0f, 0f, HangarPillar * 0.6f), Quaternion.Euler(90f, 0f, 0f), PrismSpec.Make(8, 1.46f, 0.14f), whiteBand, false);
+            UprightPillar(h, pm);
 
             float z0 = HangarPillar, zc = z0 + HangarLen * 0.5f, z1 = z0 + HangarLen, seg = HangarLen / 3f;
             float hw = HangarW * 0.5f, hh = HangarH * 0.5f, wall = 0.6f, ch = HangarChamfer, inH = HangarH - ch * 2f, cl = ch * 1.4142f;
@@ -346,6 +344,9 @@ namespace ProjectN
                 case ModuleType.MannedGatling:
                 case ModuleType.MannedRail:
                     MannedBodyAt(parent, Vector3.zero, type);
+                    return true;
+                case ModuleType.AuxPower:   // v066
+                    CapacitorBank(parent, Vector3.zero, Vector3.up, Vector3.forward);
                     return true;
             }
             return false;

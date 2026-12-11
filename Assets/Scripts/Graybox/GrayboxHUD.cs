@@ -18,7 +18,8 @@ namespace ProjectN
     public partial class GrayboxHUD : MonoBehaviour   // v043 1인칭 바이저는 GrayboxHUD.Visor.cs
     {
         public static bool PointerOverUi { get; private set; }   // 창·도식 위 → 월드 클릭 막음
-        public static bool Paused { get; private set; }          // Esc 메뉴 (시간 멈춤)
+        private static bool paused;
+        public static bool Paused { get => paused || RocheCinematic.Active; private set => paused = value; }   // Esc 메뉴 (시간 멈춤) · v070 시네마틱 동안도 (입력 막음)
         public static bool TestOpen { get; private set; }        // v025 시험 창 (F1): 열려 있으면 1인칭에서도 커서가 풀림
         private bool testNear = true;
         private Rect testRect;
@@ -35,6 +36,7 @@ namespace ProjectN
         private Companion companion;
 
         private float startTime, deadTime = -1f;
+        private bool choiceUnlocked;   // v066
         private int menuTab;              // v057 0 조작키 · 1 게임 방법 · 2 정보 분석 · 3 설정
         private ModuleSlot hoverSlot;      // 모듈 목록에서 마우스를 올린 자리 (화면에서 짚어 줌)
         private ModuleSlot worldHover;     // v056 탑승 화면에서 마우스를 올린 자리
@@ -86,6 +88,7 @@ namespace ProjectN
 
         void Update()
         {
+            if (RocheCinematic.Active) return;   // v070 시네마틱 동안 Esc·시험 키 막음 (Esc·스페이스 = 건너뛰기는 RocheCinematic)
             bool boarded = orbit != null && orbit.Boarded;
             if (wire != null) wire.Show(boarded && !Paused && station != null);   // v055 탑승 콘솔에서만
             if (preview != null && (!boarded || Paused)) preview.Show(null);
@@ -107,10 +110,12 @@ namespace ProjectN
             {
                 if (GB.Pressed(Key.F3)) { spawner.TestNextEvent(); Toast("시험: 5초 뒤 " + spawner.EventLabel); }
                 if (GB.Pressed(Key.F4)) Toast("시험: " + spawner.TestSpawn() + " 출현");
+                if (GB.Pressed(Key.F8)) Toast(spawner.TestInfinite() ? "시험: 무한 모드 시작 (로슈 한계 연출)" : "이미 무한 모드");   // v068
             }
             if (GB.Pressed(Key.Escape))
             {
                 if (Paused) SetPaused(false);
+                else if (TetherPlayer.PanelOpen) TetherPlayer.ClosePanels();   // v069 무기고·원격 건설 창 먼저 닫음
                 else if (orbit != null && orbit.Gunner) player.ExitTurret();   // v055 사수석에서 나감 · v057 포탑 옆 선외 활동으로
                 else if (orbit != null && orbit.Boarded && CmdPageOpen) CmdPageBack();   // v057 강화 창 → 사령부 명령
                 else if (orbit != null && orbit.Boarded && player != null && player.Selected != null) player.Selected = null;
@@ -134,6 +139,13 @@ namespace ProjectN
             {
                 UpdateLock();   // v055 선외 활동 락온
                 if (!Paused && !TestOpen && boarded && !station.Dead && !orbit.Switching) ConsoleHotkeys();   // v055 명령판 단축키
+            }
+            // v066 스테이지 클리어: 고를 수 있게 커서를 풀고 Enter = 무한 모드 · Backspace = 작전 종료
+            if (station != null && !station.Dead && spawner != null && spawner.AwaitChoice && !Paused)
+            {
+                if (!choiceUnlocked) { choiceUnlocked = true; OrbitCamera.SetLock(false); }
+                if (GB.Pressed(Key.Enter) || GB.Pressed(Key.NumpadEnter)) ChooseInfinite();
+                else if (GB.Pressed(Key.Backspace)) station.EndOperation();
             }
             if (station != null && station.Dead)
             {
@@ -178,6 +190,7 @@ namespace ProjectN
                 GUI.DrawTexture(full, pixel.Output, ScaleMode.StretchToFill, bd != null);
             }
             if (cam == null || player == null || station == null) { PointerOverUi = false; return; }
+            if (RocheCinematic.Active) { PointerOverUi = false; return; }   // v070 시네마틱: 게임 화면만 (띠·페이드는 RocheCinematic)
             EnsureStyles();
             HoverSound();
             float k = Screen.height / 1080f;
@@ -203,6 +216,7 @@ namespace ProjectN
                 DrawRadar(k);
                 DrawInfo(k);
                 DrawOverviewMarks(k);
+                DrawOrionBoard(k);   // v065 OR-15N 링크: 전술 표지 · 적 진로
                 DrawConsole(k);
                 DrawResources(k);
             }
@@ -234,6 +248,7 @@ namespace ProjectN
                 DrawSuitHit(k);
                 DrawVisorInfo(k);   // v043 바이저에 비친 정보 (나침반·슈트/탄창 호·속도·표적)
                 DrawCrosshair(k);
+                DrawOrionEva(k);   // v065 OR-15N 광학: 조준 보정 표적
                 DrawInteract(k);   // v057 F 탑승 (유인 포탑)
                 DrawEvaStation(k);
                 DrawWeapon(k);
@@ -250,6 +265,7 @@ namespace ProjectN
             if (orbit.Boarded) foreach (Rect ur in uiRects) if (ur.Contains(mg)) { over = true; break; }
             PointerOverUi = over;
 
+            if (spawner != null && spawner.AwaitChoice && !station.Dead) DrawStageClear(k);
             if (station.Dead) DrawResult(k);
             DrawSwitchCover(k);   // v044 즉시 시점 전환 가림막 (맨 위)
         }
@@ -289,12 +305,42 @@ namespace ProjectN
             return r.yMax;
         }
 
+        // ── v066 스테이지 클리어: 무한 모드 계속 / 작전 종료 ──
+        private void DrawStageClear(float k)
+        {
+            float u = uL, pad = u * 1.2f, bh = u * 1.9f, lh = u * 1.5f;
+            float w = Mathf.Min(Screen.width - 80f * k, Mathf.Max(640f * k, u * 30f));
+            float h = pad * 2f + uB * 1.5f + lh * 3f + u + bh;
+            Rect r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.4f, w, h);
+            Fill(r, MenuBg);
+            Corners(r, Good, Mathf.Max(1f, 2f * k), u * 0.9f);
+            float x = r.x + pad, cw = r.width - pad * 2f, y = r.y + pad;
+            Text(new Rect(x, y, cw, uB * 1.5f), "스테이지 클리어 · 배틀크루저 격파", big, Good, TextAnchor.MiddleLeft);
+            y += uB * 1.5f;
+            Text(new Rect(x, y, cw, lh), $"버틴 시간 {Clock(Survived)} · 적 격추 {station.EnemyKills} · 건설 {station.Builds} · 강화 {station.Upgrades}", label, MenuText, TextAnchor.MiddleLeft);
+            y += lh;
+            Text(new Rect(x, y, cw, lh), "무한 모드: 트리톤이 로슈 한계를 넘어 부서지며 파편이 끝없이 쏟아짐 (얼마나 버티나)", label, Dim, TextAnchor.MiddleLeft);
+            y += lh;
+            Text(new Rect(x, y, cw, lh), "작전 종료: 여기서 결과 창으로", label, Dim, TextAnchor.MiddleLeft);
+            y += lh + u;
+            float bw = u * 12f;
+            if (Btn(new Rect(r.xMax - pad - bw * 2f - 10f * k, y, bw, bh), "무한 모드 계속 (Enter)", !Paused, out _, TextAnchor.MiddleCenter)) ChooseInfinite();
+            if (Btn(new Rect(r.xMax - pad - bw, y, bw, bh), "작전 종료 (Backspace)", !Paused, out _, TextAnchor.MiddleCenter)) station.EndOperation();
+        }
+
+        private void ChooseInfinite()
+        {
+            spawner.ContinueInfinite();
+            if (orbit != null && !orbit.Boarded) OrbitCamera.SetLock(true);
+        }
+
         // ── v052 결과 창 (알파 검토 Q06): 어두운 바탕 + 버틴 시간 · 격추 · 건설 · 원인 · 다시 시작 ──
         private void DrawResult(float k)
         {
             if (station.OrbitLost && Time.time - deadTime < 2.5f) return;   // 화이트아웃 먼저
-            string why = station.OrbitLost ? "궤도 이탈 · 해왕성 대기권 진입" : "융합로 코어 파괴";
-            string cause = station.OrbitLost ? "추진기를 잃어 궤도를 지키지 못함" : "코어 내구도 0";
+            string why = station.Ended ? "작전 종료 · 스테이지 클리어" : station.OrbitLost ? "궤도 이탈 · 해왕성 대기권 진입" : "사령부 파괴";
+            string cause = station.Ended ? "배틀크루저 격파" : station.OrbitLost ? "추진기를 잃어 궤도를 지키지 못함" : "사령부 내구도 0";
+            if (spawner != null && spawner.Infinite) cause += $" · 무한 모드 {Clock(spawner.InfiniteTime)}";
             string[,] rows =
             {
                 { "버틴 시간", Clock(Survived) },
@@ -311,7 +357,7 @@ namespace ProjectN
             Fill(r, MenuBg);
             Corners(r, Accent, Mathf.Max(1f, 2f * k), u * 0.9f);
             float x = r.x + pad, cw = r.width - pad * 2f, y = r.y + pad;
-            Text(new Rect(x, y, cw, uB * 1.5f), why, big, Threat, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, cw, uB * 1.5f), why, big, station.Ended ? Good : Threat, TextAnchor.MiddleLeft);
             y += uB * 1.5f;
             Fill(new Rect(x, y - 4f * k, cw, Mathf.Max(1f, 2f * k)), new Color(Accent.r, Accent.g, Accent.b, 0.5f));
             for (int i = 0; i < rows.GetLength(0); i++)
@@ -453,10 +499,13 @@ namespace ProjectN
 
             if (spawner != null && spawner.StormWarning)
             {
-                Vector3 sp = stPos + spawner.StormDir * spawner.spawnRadius;
-                Vector3 vp = cam.WorldToViewportPoint(sp);
                 Color ec = spawner.EventIsEnemy ? EnemyCol : ChunkCol;
-                EdgeMark(vp, vp.z < 0f, ec, spawner.EventIsEnemy ? "적" : "폭풍", k, 22f);   // v056 글씨는 위 가운데 팝업 (DrawAlerts)
+                foreach (int wd in spawner.WarnDirs)   // v066 동서남북 (여러 방향이면 모두)
+                {
+                    Vector3 dv = wd >= 0 ? DebrisSpawner.DirVec(wd) : TritonApproach.WorldDir;
+                    Vector3 vp = cam.WorldToViewportPoint(stPos + dv * spawner.spawnRadius);
+                    EdgeMark(vp, vp.z < 0f, ec, wd >= 0 ? DebrisSpawner.DirNames[wd] : "트리톤", k, 22f);   // v056 글씨는 위 가운데 팝업 (DrawAlerts)
+                }
             }
         }
 
@@ -737,7 +786,7 @@ namespace ProjectN
                 case "Tether": return "맨 아래";
                 case "Top": return "사령부 윗면";
             }
-            if (n.StartsWith("Thruster")) return $"코어 {DirName(n.Substring(8))} 대각";
+            if (n.StartsWith("Thruster")) return $"건설 모듈 {DirName(n.Substring(8))} 대각";
             string[] parts = n.Split('>');
             int depth = 1, pods = 0;
             for (int i = 1; i < parts.Length; i++) { if (parts[i] == "L" || parts[i] == "R") pods++; else depth++; }
@@ -865,12 +914,25 @@ namespace ProjectN
         private string StateText(StationSection m, out Color c)
         {
             float pct = m.Hp01 * 100f;
+            Construction.Job job = station.Construction != null ? station.Construction.JobOf(m) : null;   // v066 공사
+            if (job != null)
+            {
+                c = job.Kind == Construction.Kind.Build ? StationSection.HoloCol : UpCol;
+                string halt = station.Construction.Halted ? " · 멈춤 (건설 모듈)" : Time.time < job.BoostUntil ? " · 절단기 가속" : "";
+                return $"{(job.Kind == Construction.Kind.Build ? "건설" : job.Kind == Construction.Kind.Aux ? "장착" : "강화")} 중 {job.Frac * 100f:0}% · {station.Construction.Left(job):0}초{halt} · C 취소";
+            }
             if (m.State == SectionState.Wrecked) { c = Threat; return $"잔해 · 기능 멈춤 · 수리 필요 {pct:0}%"; }
             if (!m.IsCore && m.ManualOff) { c = OffCol; return "꺼 둠"; }
-            if (!m.IsCore && !m.Powered) { c = ChunkCol; return "동력 부족으로 꺼짐"; }
+            if (!m.IsCore && m.Type != ModuleType.AuxPower && !m.Powered) { c = ChunkCol; return "동력 부족으로 꺼짐"; }
             c = m.Hp01 > 0.95f ? Good : StationSection.DamageColor(m.Hp01);
             HangarModule hg = m.GetComponent<HangarModule>();
             if (hg != null) return $"{hg.StatusText} · 내구도 {pct:0}%";   // v054
+            ArmoryModule am = m.GetComponent<ArmoryModule>();   // v064 대형 모듈
+            if (am != null) return $"{am.StatusText} · 내구도 {pct:0}%";
+            DomeShieldModule dm = m.GetComponent<DomeShieldModule>();
+            if (dm != null) return $"{dm.StatusText} · 내구도 {pct:0}%";
+            DroneBayModule db = m.GetComponent<DroneBayModule>();
+            if (db != null) return $"{db.StatusText} · 내구도 {pct:0}%";
             if (ModuleDefs.IsManned(m.Type))   // v056 사람이 안 타면 수납 (쏘지 않음)
             {
                 MannedTurret mt = m.GetComponent<MannedTurret>();
@@ -878,6 +940,7 @@ namespace ProjectN
                 if (!on) c = Dim;
                 return (on ? (mt.Deploy01 < 1f ? "전개 중" : "사수 탑승 · 사격") : "수납 · 밖에서 F로 탑승") + $" · 내구도 {pct:0}%";
             }
+            if (m.IsBuilder) { Construction cn = station.Construction; return $"작업 {cn.Active}/{cn.SlotsMax}칸 · 속도 ×{cn.Speed:0.0#} · 내구도 {pct:0}%{(cn.Active > 0 ? " · C 마지막 공사 취소" : "")}"; }   // v066 · v069
             return $"작동 중 · 내구도 {pct:0}%";
         }
 
@@ -886,12 +949,16 @@ namespace ProjectN
             int i = Mathf.Clamp(lv, 1, ModuleDefs.MaxLevel) - 1;
             switch (t)
             {
-                case ModuleType.Core: return $"최대 동력 {d.Power[i]:0} · 내구도 {d.Hp[i]:0}";
+                case ModuleType.Core: return $"동시 작업 {d.Stat[i]:0}칸 · 속도 ×{d.Rate[i]:0.0#} · 확장 {(lv >= 5 ? "무제한" : $"{lv}칸")}{(lv >= 2 ? " · 특수 자리" : "")}{(lv >= 5 ? " · 환급 70%" : "")} · 동력 {d.Power[i]:0}";   // v066 건설 모듈
+                case ModuleType.AuxPower: return $"동력 공급 +{d.Stat[i]:0} · 내구도 {d.Hp[i]:0}";   // v066
                 case ModuleType.Tether: return $"He-3 +{d.Stat[i]:0}/초 · 동력 {d.Power[i]:0}";
                 case ModuleType.Thruster: return $"궤도 유지 +{d.Stat[i]:0.00}%/초 · 동력 {d.Power[i]:0}";   // v042 0.35~1.05
                 case ModuleType.RobotArm: return $"수리 {d.Stat[i]:0}/초 · 동력 {d.Power[i]:0}";
-                case ModuleType.Command: return $"내구도 {d.Hp[i]:0} · 동력 안 씀";   // v054
+                case ModuleType.Command: return $"동력 공급 {d.Power[i]:0} · 내구도 {d.Hp[i]:0}";   // v054 · v066 코어 역할
                 case ModuleType.Hangar: return $"기체 초당 피해 {d.Stat[i]:0} · 사거리 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
+                case ModuleType.Armory: return $"20m 안 탄약·절단기 자동 보충{(d.Stat[i] > 0f ? $" · 상점 -{d.Stat[i] * 100f:0}%" : "")}{(d.Range[i] > 0f ? $" · 생명선 +{d.Range[i]:0}m" : "")}{(i >= 2 ? " · 과부하 탄창" : "")} · 동력 {d.Power[i]:0}";   // v064 · v066
+                case ModuleType.DomeShield: return $"실드 {d.Stat[i]:0} · 초당 회복 {d.Rate[i]:0} · 붕괴 뒤 {d.Range[i]:0}초 · 동력 {d.Power[i]:0}";
+                case ModuleType.DroneBay: return $"드론 {DroneBayModule.DroneCount[i]}기 · 레이저 초당 {d.Stat[i]:0} · 수리 {d.Rate[i]:0}/초 · 반경 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
                 case ModuleType.MannedMissile: return $"미사일 {MannedTurret.SalvoSize}발 × {d.Stat[i] * MannedTurret.MissileDmgMul:0} · 표적 {5 + i * 2}개까지 · 재장전 {d.Rate[i]:0.#}초 · 동력 {d.Power[i]:0}";   // v058
                 case ModuleType.MannedGatling: return $"초당 {d.Rate[i]:0}발 × {d.Stat[i]:0.#} · 사거리 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
                 case ModuleType.MannedRail: return $"관통 {d.Stat[i]:0} · {d.Rate[i]:0.#}초마다 · 사거리 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
@@ -1136,17 +1203,18 @@ namespace ProjectN
                 "#탑승 (사령부 운용)",
                 "화살표 · 끌기|정거장 둘레로 카메라 · 휠 확대·축소",
                 "좌클릭|모듈·확장 가능한 모듈·적 선택 (누르고 있으면 다친 모듈 원격 수리)",
-                "Q W E / A S D / Z X|명령판 (건설·강화·전원·해체) · 사령부: W 슈트 강화 · E OR-10N 강화",
+                "Q W E / A S D / Z X|명령판 (건설·강화·전원·해체) · 사령부: W 슈트 강화 · E OR-15N 강화",
                 "Tab|다음 모듈 (명령판 위 탭)",
+                "C|공사 중인 모듈(또는 건설 모듈)을 고르고 = 공사 취소 (He-3 전액)",
                 "F|선외 활동 (에어록으로 나감)",
                 "유인 포탑 고르고 W|사수석 탑승 · A · S = 보조 모듈 Q · E 자리 (Lv3) · Z 동력 · X 해체",
                 "Esc|강화 창 닫기 → 선택 해제 → 메뉴",
                 "#사수석 (유인 포탑)",
                 "마우스 · 좌클릭|조준 · 사격 (개틀링은 과열 주의 · 아래로 30°, 개틀링 22°)",
-                "미사일 포탑|원 안에 적을 넣으면 저절로 잠금 → 조준 완료 → 18발 (좌클릭 = 바로 발사)",
+                "미사일 포탑|원 안에 적을 넣으면 저절로 타겟팅 → 조준 완료 → 18발 (좌클릭 = 바로 발사)",
                 "우클릭|개틀링 집중 사격 · 레일건 급속 3연사 (재사용 12초) · 미사일 무유도 로켓 연사",
                 "휠|사수 카메라 거리 (끝까지 당기면 조종석 시점)",
-                "보조 모듈 VLS·마이크로|키를 누르고 있으면 ( ) 안 적 잠금 → 떼면 발사",
+                "보조 모듈 VLS·마이크로|키를 누르고 있으면 ( ) 안 적 타겟팅 → 떼면 발사",
                 "Q · E|보조 모듈 (Lv3, 주무기와 동시에)",
                 "F|내리기 (선외 활동에서 탔으면 포탑 옆 · 콘솔에서 탔으면 콘솔)",
             });
@@ -1155,14 +1223,17 @@ namespace ProjectN
                 "#선외 활동 (전투)",
                 "WASD · Space · Ctrl|이동 · 위 · 아래",
                 "마우스 · 좌클릭|시점 · 사격",
-                "1~6 · R|무장 바꾸기 · 재장전",
+                "1~6 · R|무장 바꾸기 · 재장전 (카빈·절단기 말고는 무기고에서 삼)",
+                "7 · 8 · 9|소모품: 나노 수리 키트 · 관통 탄창 · 비상 실드 셀",
+                "F (정비형 슈트)|겨눈 빈 자리·모듈 원격 건설·강화 (하늘색 테두리 · 숫자 키)",
                 "Q|다음 락온 표적",
-                "F|탑승·상호작용: 겨눈 사령부·유인 포탑에 타기 (테두리가 뜨면)",
+                "F|탑승·상호작용: 겨눈 사령부·유인 포탑에 타기 · 무기고 = 상점 (Tab 탭)",
                 "B|생명선 회수 (에어록으로 끌려가 탑승)",
                 "V|1인칭 ↔ 3인칭",
                 "#시험·화면",
                 "F1|시험 창 (적·데브리 소환)",
                 "F2 · F3 · F4|He-3 +500 · 다음 이벤트 5초 뒤 · 적 차례로 출현",
+                "F8|무한 모드 바로 시작 (로슈 한계 연출부터)",
                 "P · [ ] · N|픽셀화 · 해상도 · 배경 해상도",
             });
         }
@@ -1174,14 +1245,15 @@ namespace ProjectN
             DrawHelpColumn(new Rect(area.x, area.y, colW, area.height), k, new[]
             {
                 "#목표",
-                "버티기|해왕성 궤도 정거장을 지킴. 궤도 유지가 0%가 되거나 융합로 코어가 부서지면 끝",
+                "버티기|해왕성 궤도 정거장을 지킴. 궤도 유지가 0%가 되거나 사령부가 부서지면 끝",
                 "#운영",
                 "He-3|궤도 테더가 채취. 건설·강화에 씀 (해체하면 절반 돌려받음)",
-                "동력|융합로 코어가 만듦. 모자라면 우선순위 낮은 모듈부터 꺼짐",
+                "동력|사령부가 만듦 (+ 보조 발전 모듈). 모자라면 우선순위 낮은 모듈부터 꺼짐",
+                "건설|건설 모듈의 기계팔이 시간을 들여 짓고 강화함. 레벨 = 확장 범위·동시 작업·속도 · 짓는 모듈을 절단기로 쏘면 2배",
                 "궤도|궤도 추진기가 지킴. 추진기가 다치면 궤도가 내려감",
                 "확장|사령부 사방과 위·아래로 모듈을 붙임 · 윗면엔 유인 포탑 1기",
                 "강화|요격·방어 모듈은 갈래를 골라 올림 (되돌릴 수 없음) · 그 밖은 레벨",
-                "사령부|사령부 강화 = 슈트·OR-10N 강화 단계 해금 (명령판 E·R 창에서 삼)",
+                "사령부|사령부 강화 = 슈트·OR-15N 강화 단계 해금 (명령판 E·R 창에서 삼)",
             });
             DrawHelpColumn(new Rect(area.x + colW + 40 * k, area.y, colW, area.height), k, new[]
             {
@@ -1190,9 +1262,10 @@ namespace ProjectN
                 "사거리|무장마다 유효 사거리. 넘어도 쏠 수 있지만 피해가 줄어듦",
                 "유인 포탑|탑승 전엔 수납. 선외 활동 중 겨누고 F로 타면 전개",
                 "슈트|적 탄에 깎임. 0이면 생명선 강제 회수 → 잠깐 선외 활동 불가",
-                "#OR-10N 교신",
-                "왼쪽 창|경고·알림을 OR-10N이 초상화로 말함 (초록 알림 · 노랑 주의 · 빨강 경고)",
-                "다가오는 습격|교신 창 머리에 남은 초 · 화면 가장자리에 방향",
+                "#OR-15N 교신",
+                "왼쪽 창|경고·알림을 OR-15N이 초상화로 말함 (초록 알림 · 노랑 주의 · 빨강 경고)",
+                "다가오는 습격|15초 전: 교신 창 머리에 방향(동서남북)·남은 초 · 화면 가장자리에 방향",
+                "스테이지|13분 배틀크루저를 잡으면 클리어 → 무한 모드 계속 / 작전 종료",
                 "#화면 보기",
                 "색|모듈 노랑→주황→빨강 = 다침 · 어두움 = 꺼짐 · 분홍 = 적 · 주황 = 데브리",
             });
@@ -1217,14 +1290,15 @@ namespace ProjectN
 
         private static readonly ModuleType[] MainTypes =
         {
-            ModuleType.Command, ModuleType.Core, ModuleType.Tether, ModuleType.Thruster, ModuleType.RobotArm, ModuleType.Hangar,
+            ModuleType.Command, ModuleType.Core, ModuleType.Tether, ModuleType.Thruster, ModuleType.RobotArm, ModuleType.AuxPower, ModuleType.Hangar,
             ModuleType.MannedMissile, ModuleType.MannedGatling, ModuleType.MannedRail,
+            ModuleType.Armory, ModuleType.DomeShield, ModuleType.DroneBay,   // v064
         };
 
         // 주요 모듈: 3×3 카드 (그림 · 이름 · 설명 · Lv1 수치)
         private void DrawMainModules(Rect area, float k)
         {
-            int cols = 3, rows = 3;
+            int cols = 3, rows = (MainTypes.Length + cols - 1) / cols;   // v064 대형 모듈 3종 → 4줄
             float gap = 12f * k;
             float cw = (area.width - gap * (cols - 1)) / cols, ch = Mathf.Min((area.height - gap * (rows - 1)) / rows, 190f * k);
             for (int i = 0; i < MainTypes.Length; i++)

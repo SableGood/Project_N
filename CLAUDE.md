@@ -183,6 +183,19 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 메시 선 여러 개는 MeshTopology.Lines 메시 하나로 — LineRenderer를 여러 개 만들지 말 것.
 - 사용자 그림 아틀라스(HERO01 등)를 정거장에 맞출 땐 다시 그리지 말고 색만 정거장 팔레트로 (원본은 ArtSource에 두고 도구로 다시 만듦).
 - 연출 세기를 줄여 달라면 '지금의 몇 % 지점을 최대로' 식으로 곡선의 시작·끝을 옮길 것 (v062 개틀링 달아오름).
+- 사용자가 모델을 다시 만들어 주면(로우폴리판 등) 오브젝트 이름이 바뀌었을 수 있음 → 내보낸 JSON의 미사일 자리·총구·축을 예전 것과 비교하고 미리보기로 확인 (v063).
+- 같은 뼈대의 다른 외형(슈트 3종)은 모델을 새로 짓지 말고 같은 이름 부위의 메시·재질만 바꿔 끼울 것 — 관절·애니메이션·다른 컴포넌트 참조가 안 깨짐 (PlayerModel.ApplySuit).
+- Station 안에서는 'Upgrades'가 정수 속성이라 강화 클래스는 ProjectN.Upgrades로 부를 것.
+- 대형 모듈(특수 자리)은 ModuleDefs.IsLarge로 묶어 처리 (Extent·궤도 질량·선 모양·건설 1기 제한). 돔 실드는 PhaseBarrier.Cross/Test에 같이 걸려 있음.
+- OR-15N 갈래는 Upgrades.Orion (슈트 Upgrades.Suit와 같은 방식, OKind로 갈래 전용 강화 구분). 전술 표지 우선순위는 TacticalLink.Is를 각 표적 점수에 더함.
+- v066 Station.Core = 사령부(패배·동력), Station.Builder = ModuleType.Core(건설 모듈). 건설·강화는 Station.BuildModule/Upgrade → Construction 작업(시간), 막히는 이유는 BuildBlock/UpgradeBlock 문자열. 스테이지 대본은 DebrisSpawner.Waves.
+- v069 대형 모듈은 세워 붙임 (ModuleFactory.PlaceUpright: 로컬 +Z = 세상 위, +Y 지붕 = 정거장 쪽) — 몸체 코드는 로컬 틀 그대로, 위로 향할 장치는 앞면(z1)에. 패널(무기고·원격 건설)은 TetherPlayer.PanelOpen/ClosePanels로 함께 다룸.
+- 적은 키네마틱(MovePosition)이라 물리가 모듈을 막지 않음 → 정거장에 붙는 적은 Enemy.AvoidRadius(>0)로 Unblock(구 훑기 + 겹침 밀어내기). 시네마틱은 RocheCinematic (timeScale 0 · 실제 시간 · OrbitCamera 뒤에 카메라 덮어씀 · GrayboxHUD.Paused에 포함).
+- 하늘상자가 없어 기본 반사가 밋밋함 → 금속·광택 재질은 바탕색만 보임. 비쳐야 하는 건 GlossProbe(실시간 반사 프로브, 배경+정거장 레이어)를 곁에 둠. 트리톤은 로슈 컷씬부터 TritonBreak(BaseScale×2 · 핵 · 깎은 메시)로 남음.
+- 트리톤 대륙판 = TritonBreak.MakePlates (원래 구 삼각형을 씨앗 방향별로 나눈 두꺼운 껍데기, 바깥 = 트리톤 재질 · 옆벽/안쪽 = 핵 재질) + TritonPlate.SetProgress. 경계 판정은 이음매·극 꼭짓점을 위치로 합쳐서.
+- 배경(Backdrop 레이어)은 정거장보다 먼저 따로 그려져 정거장이 늘 위에 보임 → 배경이 정거장을 가려야 할 땐 같은 메시를 정거장 레이어에 '깊이만'(URP Unlit · Blend Zero/One · ZWrite · 큐 1990) 그림 (TritonBreak.SetOccluder).
+- 트리톤 텍스처 = Resources/Triton (색·높이·법선) → TritonArt (높이 맵은 가림 맵으로 · 속 3종은 언릿). 새 텍스처는 .meta를 같이 만들어 넣음 (법선 맵 textureType 1 · 높이/법선 sRGB 0).
+- 죽은 적은 그 프레임에 Destroy됨 → 참조로 생사를 볼 땐 `x != null && x.Alive`가 거짓인지(살아 있음 아님)로 판정, `x != null && !x.Alive`는 영영 참이 안 됨.
 
 ## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)
 - 큰 파일 나누기: GrayboxHUD(1.4천 줄) → 1인칭·전술·메뉴·시험 창 partial class, Enemies(1.2천 줄) → 적 종류별 파일

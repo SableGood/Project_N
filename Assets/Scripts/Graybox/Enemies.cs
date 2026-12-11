@@ -21,13 +21,13 @@ namespace ProjectN
     public static class EnemyDefs
     {
         // v042 체력 보정 (v040 개편안 2장): EN01 45→50 · EN02 140→160 · EN03 320→360 · EN04 480→640, 6.5→7.5 m/s, 정면 -20→-30% · EN05 1100→1350, 부위 240→280, 보상 60→80
-        public static readonly EnemyDef Drone = new EnemyDef { Id = 1, Code = "EN01", Name = "교란 드론", WeakName = "렌즈", Hp = 50f, Speed = 11f, Reward = 4f, UnlockAt = 60f, WeakMul = 1.5f, Size = 0.9f, Light = true, Color = new Color(0.95f, 0.8f, 0.3f) };
-        public static readonly EnemyDef Boarder = new EnemyDef { Id = 2, Code = "EN02", Name = "외벽 침투병", WeakName = "추진팩", Hp = 160f, Speed = 8f, Reward = 10f, UnlockAt = 100f, WeakMul = 2.2f, Size = 1.3f, Color = new Color(0.95f, 0.45f, 0.3f) };
-        public static readonly EnemyDef Cryo = new EnemyDef { Id = 3, Code = "EN03", Name = "냉각 제압정", WeakName = "질소 탱크", Hp = 360f, Speed = 6f, Reward = 18f, UnlockAt = 140f, WeakMul = 2.2f, FrontReduce = 0.6f, Size = 5.2f, Color = new Color(0.55f, 0.85f, 1f) };   // v046 크기 두 배 (모델 ~12m)
-        public static readonly EnemyDef Carrier = new EnemyDef { Id = 4, Code = "EN04", Name = "강습 수송선", WeakName = "엔진", Hp = 640f, Speed = 7.5f, Reward = 25f, UnlockAt = 180f, WeakMul = 2f, FrontReduce = 0.3f, Size = 6.4f, Color = new Color(0.78f, 0.78f, 0.82f) };   // v046 크기 두 배 (모델 ~11.8m)
-        public static readonly EnemyDef Gunship = new EnemyDef { Id = 5, Code = "EN05", Name = "궤도 포격함", WeakName = "부위", Hp = 1350f, Speed = 3.5f, Reward = 80f, UnlockAt = 240f, PartHp = 280f, Elite = true, Size = 20f, Color = new Color(1f, 0.38f, 0.35f) };   // v046 크기 두 배 (모델 ~32m)
+        public static readonly EnemyDef Drone = new EnemyDef { Id = 1, Code = "EN01", Name = "교란 드론", WeakName = "렌즈", Hp = 30f, Speed = 11f, Reward = 8f, UnlockAt = 60f, WeakMul = 1.5f, Size = 0.9f, Light = true, Color = new Color(0.95f, 0.8f, 0.3f) };
+        public static readonly EnemyDef Boarder = new EnemyDef { Id = 2, Code = "EN02", Name = "외벽 침투병", WeakName = "추진팩", Hp = 80f, Speed = 8f, Reward = 20f, UnlockAt = 100f, WeakMul = 2.2f, Size = 1.3f, Color = new Color(0.95f, 0.45f, 0.3f) };
+        public static readonly EnemyDef Cryo = new EnemyDef { Id = 3, Code = "EN03", Name = "냉각 제압정", WeakName = "질소 탱크", Hp = 360f, Speed = 6f, Reward = 36f, UnlockAt = 140f, WeakMul = 2.2f, FrontReduce = 0.6f, Size = 5.2f, Color = new Color(0.55f, 0.85f, 1f) };   // v046 크기 두 배 (모델 ~12m)
+        public static readonly EnemyDef Carrier = new EnemyDef { Id = 4, Code = "EN04", Name = "강습 수송선", WeakName = "엔진", Hp = 640f, Speed = 7.5f, Reward = 50f, UnlockAt = 180f, WeakMul = 2f, FrontReduce = 0.3f, Size = 6.4f, Color = new Color(0.78f, 0.78f, 0.82f) };   // v046 크기 두 배 (모델 ~11.8m)
+        public static readonly EnemyDef Gunship = new EnemyDef { Id = 5, Code = "EN05", Name = "궤도 포격함", WeakName = "부위", Hp = 1350f, Speed = 3.5f, Reward = 160f, UnlockAt = 240f, PartHp = 280f, Elite = true, Size = 20f, Color = new Color(1f, 0.38f, 0.35f) };   // v046 크기 두 배 (모델 ~32m)
         // v042 EN06 배틀크루저 (중간 보스) · EN06-A 함재 요격기 (v043 배틀크루저 캐터펄트에서만 나옴, 보상 없음)
-        public static readonly EnemyDef Battlecruiser = new EnemyDef { Id = 6, Code = "EN06", Name = "배틀크루저", WeakName = "반응로", Hp = 2800f, Speed = 1.6f, Reward = 200f, UnlockAt = 450f, WeakMul = 2.5f, Elite = true, Size = 58f, Color = new Color(0.95f, 0.62f, 0.64f) };   // v043 크기 두 배 · v047 새 모델 ~114m (48 → 58)
+        public static readonly EnemyDef Battlecruiser = new EnemyDef { Id = 6, Code = "EN06", Name = "배틀크루저", WeakName = "반응로", Hp = 2800f, Speed = 1.6f, Reward = 400f, UnlockAt = 450f, WeakMul = 2.5f, Elite = true, Size = 58f, Color = new Color(0.95f, 0.62f, 0.64f) };   // v043 크기 두 배 · v047 새 모델 ~114m (48 → 58)
         public static readonly EnemyDef Fighter = new EnemyDef { Id = 7, Code = "EN06A", Name = "함재 요격기", WeakName = "", Hp = 55f, Speed = 15f, Reward = 0f, UnlockAt = 9999f, Size = 4.4f, Light = true, Color = new Color(0.95f, 0.62f, 0.64f) };   // v047 모델 두 배 (~8.3m) → 크기 4.4
         public static readonly EnemyDef[] All = { Drone, Boarder, Cryo, Carrier, Gunship, Battlecruiser };
 
@@ -36,7 +36,8 @@ namespace ProjectN
         public const float CutDps = 22f, WallSpeed = 4f, EngageRange = 20f, BurstRange = 18f, BurstEvery = 2f;
         public const float BoltDamage = 8f, BoltSpeed = 55f;                         // PR01
         public const float PackBlastR = 4f, PackBlastDmg = 60f;                      // 침투병 약점 처치 폭발
-        public const float BoarderGrace = 9f;                                        // v052 처음 붙은 뒤 절단 준비 (피해 없음, OR-10N 경고)
+        public const float BoarderGrace = 9f;
+        public const float DroneStandoff = 1.8f, BoarderStandoff = 1.1f;             // v069 겉면에서 떨어지는 거리                                        // v052 처음 붙은 뒤 절단 준비 (피해 없음, OR-10N 경고)
         public const float CryoDps = 15f, CryoCut = 0.5f, CryoTime = 3f, CryoStand = 28f, CryoRing = 50f;
         public const float DropHeight = 9f;   // v046 수송선이 두 배라 6 → 9m (선체가 모듈에 묻히지 않게)
         public const float OrbitR = 85f, PatternA = 10f, PatternB = 18f, AimTime = 3.5f, RailDamage = 140f, PartBonus = 200f, ThrusterBrokenMul = 1.4f;
@@ -404,7 +405,7 @@ namespace ProjectN
             {
                 knock = Vector3.MoveTowards(knock, Vector3.zero, 8f * dt);
                 vel = Vector3.Lerp(vel, knock, 2f * dt);
-                rb.MovePosition(rb.position + vel * dt);
+                rb.MovePosition(AvoidRadius > 0f ? Unblock(rb.position, ref vel, dt) : rb.position + vel * dt);
                 if (Time.time >= nextStunFx)
                 {
                     nextStunFx = Time.time + 0.12f;
@@ -418,8 +419,45 @@ namespace ProjectN
             if (this == null || hp <= 0f) return;
             knock = Vector3.MoveTowards(knock, Vector3.zero, 8f * dt);
             vel = want * (1f - SlowNow) + knock;
-            rb.MovePosition(rb.position + vel * dt);
+            rb.MovePosition(AvoidRadius > 0f ? Unblock(rb.position, ref vel, dt) : rb.position + vel * dt);
             if ((rb.position - station.transform.position).sqrMagnitude > 260f * 260f) Destroy(gameObject);
+        }
+
+        // ── v070 정거장 모듈을 뚫지 않음 (교란 드론·외벽 침투병) ──
+        //  움직임은 키네마틱(MovePosition)이라 물리가 막지 않음 → 직접: 앞을 구로 훑어 벽이면 벽을 따라 미끄러지고,
+        //  다음 자리가 모듈과 겹치면 바깥으로 밀어냄 (겹친 모듈의 가장 가까운 점에서 반지름만큼 · 속에 들어갔으면 모듈 가운데 반대쪽으로)
+        protected virtual float AvoidRadius => 0f;
+        private static readonly Collider[] avoidBuf = new Collider[24];
+        protected Vector3 Unblock(Vector3 from, ref Vector3 v, float dt)
+        {
+            float r = AvoidRadius, sp = v.magnitude;
+            if (sp > 0.01f && Physics.SphereCast(from, r, v / sp, out RaycastHit h, sp * dt + 0.3f, GB.StationMask, QueryTriggerInteraction.Ignore))
+            {
+                float into = Vector3.Dot(v, h.normal);
+                if (into < 0f) v -= h.normal * into;   // 벽 따라 미끄러짐
+                if (v.sqrMagnitude < sp * sp * 0.04f)    // 정면으로 막힘 → 옆·위로 비켜 감
+                {
+                    Vector3 side = Vector3.Cross(h.normal, Vector3.up);
+                    if (side.sqrMagnitude < 0.01f) side = Vector3.Cross(h.normal, Vector3.right);
+                    v = (side.normalized + Vector3.up * 0.4f).normalized * sp;
+                }
+            }
+            Vector3 next = from + v * dt;
+            int n = Physics.OverlapSphereNonAlloc(next, r, avoidBuf, GB.StationMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                Collider c = avoidBuf[i];
+                if (c == null) continue;
+                Vector3 cp = c.ClosestPoint(next), d = next - cp;
+                float m = d.magnitude;
+                if (m > 1e-4f) { if (m < r) next += d / m * (r - m); }
+                else
+                {
+                    Vector3 o = next - c.bounds.center;
+                    next += (o.sqrMagnitude > 1e-4f ? o.normalized : Vector3.up) * (r * 0.5f + 0.15f);   // 속에 있음: 몇 프레임에 걸쳐 밖으로
+                }
+            }
+            return next;
         }
 
         protected override void OnCollisionEnter(Collision c) { }
@@ -490,7 +528,7 @@ namespace ProjectN
 
         // ── 정거장 표적 ──
         // order 순서로 가장 가까운 멀쩡한(잃지 않은) 모듈. 없으면 코어
-        protected StationSection Pick(ModuleType a, ModuleType b = ModuleType.Core, ModuleType c = ModuleType.Core)
+        protected StationSection Pick(ModuleType a, ModuleType b = ModuleType.Command, ModuleType c = ModuleType.Command)
         {
             ModuleType[] order = { a, b, c };
             Vector3 p = Pos;
@@ -516,16 +554,19 @@ namespace ProjectN
             for (int i = 0; i < 6; i++)
             {
                 Vector3 d = (i == 0 ? dir : dir + Random.insideUnitSphere * 0.6f).normalized;
-                if (Physics.Raycast(c + d * 20f, -d, out RaycastHit h, 20f, GB.StationMask, QueryTriggerInteraction.Ignore)
-                    && h.collider.GetComponentInParent<StationSection>() == s)
+                if (Physics.Raycast(c + d * 30f, -d, out RaycastHit h, 30f, GB.StationMask, QueryTriggerInteraction.Ignore)
+                    && h.collider.GetComponentInParent<StationSection>() == s
+                    && !Physics.CheckSphere(h.point + h.normal * 1.6f, 0.9f, GB.StationMask, QueryTriggerInteraction.Ignore))   // v069 틈새(다른 모듈에 가린 자리)는 뺌 → 밖에서 쏠 수 있게
                 {
                     p = h.point;
                     n = h.normal;
                     return true;
                 }
             }
-            p = c + dir.normalized * 2f;
-            n = dir.normalized;
+            // v069 못 찾으면 모듈 범위 상자 겉면 (예전: 가운데에서 2m = 모듈 속에 박힘)
+            n = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.up;
+            Bounds b = s.WorldBounds;
+            p = b.ClosestPoint(c + n * 100f);
             return false;
         }
 
@@ -573,8 +614,8 @@ namespace ProjectN
                 }
                 return Vector3.zero;
             }
-            if (target == null || target.State == SectionState.Lost) Choose();
-            Vector3 to = spot + normal * 0.4f - Pos;
+            if (target == null || target.State == SectionState.Lost || Time.time - chosenAt > 12f) Choose();   // v070 12초 안에 못 붙으면(막힘) 다른 자리
+            Vector3 to = spot + normal * EnemyDefs.DroneStandoff - Pos;   // v069 겉면에서 1.8m 떠서 광선으로 갉음 (예전 0.4m: 모듈에 박혀 밖에서 못 맞힘)
             float dist = to.magnitude;
             if (dist < 0.5f)
             {
@@ -592,14 +633,17 @@ namespace ProjectN
         }
 
         // 요격 → 방어 → 로봇팔 순서로 가장 가까운 모듈, 드론 쪽 겉면
+        private float chosenAt;
         private void Choose()
         {
+            chosenAt = Time.time;
             target = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm);
             Vector3 d = Pos - target.Center + Random.insideUnitSphere * 3f;
             Surface(target, d, out spot, out normal);
         }
 
         protected override void Dislodge() { if (state == 1) state = 0; }
+        protected override float AvoidRadius => 0.75f;   // v070
     }
 
     // EN02 외벽 침투병: 진입 → 추진기 아래 착지 → 절단 22/s. 플레이어가 20m 안이면 PR01 3점사(2초마다, 18m). 추진팩 약점 ×2.2 → 약점 처치 시 반경 4m 60 폭발
@@ -629,6 +673,8 @@ namespace ProjectN
             muzzle.localPosition = new Vector3(0f, 0f, 0.55f);
             MakeWeak(Box(PrimitiveType.Cube, "JetPack", new Vector3(0f, 0.15f, -0.42f), new Vector3(0.6f, 0.7f, 0.36f), Def.Color));
         }
+
+        protected override float AvoidRadius => 0.6f;   // v070 정거장 모듈을 뚫지 않음
 
         protected override Vector3 Think(float dt)
         {
@@ -669,7 +715,7 @@ namespace ProjectN
             }
             // 비행 진입: 외벽 6m 앞까지 (정거장에 가리면 같은 높이로 바깥을 돌아서) → 외벽 이동(4 m/s)으로 붙음
             Vector3 c = station.transform.position;
-            Vector3 goal = state == 0 ? spot + normal * 6f : spot + normal * 0.7f;
+            Vector3 goal = state == 0 ? spot + normal * 6f : spot + normal * EnemyDefs.BoarderStandoff;   // v069 0.7 → 1.1m (몸이 모듈에 안 박히게)
             if (state == 0 && Time.time >= nextLos)
             {
                 nextLos = Time.time + 0.4f;
@@ -1161,14 +1207,14 @@ namespace ProjectN
             {
                 rocketsLeft--;
                 nextRocket = now + 0.3f;
-                StationSection t = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Core);
+                StationSection t = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Command);
                 Vector3 from = parts[0].transform.position + transform.up * 0.6f + transform.right * Random.Range(-0.8f, 0.8f);
                 EnemyShot.LaunchRocket(station, from, t, EnemyDefs.RocketDamage * DmgMul, transform.up);
             }
             // B: 레일건 조준 3.5초 → 즉발 140 (막을 수 없음, 방어막·탄막 소거장 감쇄만)
             if (partHp[1] > 0f && aimEnd < 0f && now >= nextB)
             {
-                aimTarget = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Core);
+                aimTarget = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Command);
                 Surface(aimTarget, Pos - aimTarget.Center, out aimPoint, out _);
                 aimEnd = now + EnemyDefs.AimTime;
             }
@@ -1664,7 +1710,7 @@ namespace ProjectN
                 if (pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < 110f * 110f && Random.value < 0.3f) secAim[k] = pl.transform.position;
                 else
                 {
-                    StationSection t = Pick(ModuleType.Defense, ModuleType.Interceptor, ModuleType.Core);
+                    StationSection t = Pick(ModuleType.Defense, ModuleType.Interceptor, ModuleType.Command);
                     secAim[k] = t != null ? t.Center : station.transform.position;
                 }
                 secLeft[k] = EnemyDefs.SecShots;
@@ -1679,7 +1725,7 @@ namespace ProjectN
                 {
                     podLeft[k]--;
                     podNext[k] = now + 0.25f;
-                    StationSection t = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Core);
+                    StationSection t = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Command);
                     Vector3 from = transform.TransformPoint(podFront[k]) + transform.up * podUp[k] + transform.right * Random.Range(-1.6f, 1.6f);
                     EnemyShot.LaunchRocket(station, from, t, EnemyDefs.RocketDamage * DmgMul, transform.up);
                 }
@@ -2203,7 +2249,7 @@ namespace ProjectN
         {
             TetherPlayer pl = TetherPlayer.Main;
             if (hunting && pl != null) return pl.transform.position;
-            if (target == null || target.State == SectionState.Lost) target = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Core);
+            if (target == null || target.State == SectionState.Lost) target = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Command);
             return target != null ? target.Center : station.transform.position;
         }
 

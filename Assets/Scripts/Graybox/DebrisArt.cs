@@ -36,6 +36,8 @@ namespace ProjectN
         // 트리톤 표면: 데브리 텍스처(분홍 지각)를 반구에 한 장씩 (가로 2 × 세로 1). 이음매는 옆 가장자리로 돌려 둠 (GrayboxGame)
         public static Material Triton()
         {
+            Material t = TritonArt.Surface();   // v074 사용자 텍스처가 있으면 그걸로
+            if (t != null) return t;
             Material m = Make(Resources.Load<Texture2D>("Debris/ice_cracks_pixel"), 0.18f, 0.95f, new Color(1f, 0.86f, 0.84f), 0.05f);
             m.SetTextureScale("_BaseMap", new Vector2(2f, 1f));
             return m;

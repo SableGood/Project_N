@@ -226,6 +226,7 @@ namespace ProjectN
             nextFire = Time.time + 2f;
             Bind();
             Animate(0f);   // 처음엔 수납
+            GlossProbe.Attach(transform, rig.canopy != null ? rig.canopy.position : transform.position + transform.up * 1.6f);   // v071 캐노피가 주변을 비추게
         }
 
         // 모델에 맞춰 기억해 둘 것 (처음 · 강화판으로 바꾼 뒤)

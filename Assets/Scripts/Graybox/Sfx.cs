@@ -88,7 +88,7 @@ namespace ProjectN
             D("en.warp", 0.35f, 0.70f, 0.1f, 3, "Gun/ALA_Deploy");
             D("en.warpbig", 0.70f, 0.40f, 0.5f, 1, "Gun/ALA_Deploy");
             // v054 유인 포탑 · 주인공 기체 (3D)
-            D("mt.missile", 0.26f, 1.15f, 0.06f, 4, "Gun/RPG_Fire");
+            D("mt.missile", 0.22f, 1.15f, 0f, 6, "Gun/RPG_Fire");   // v069 일제 사격 18발(0.05초 간격)과 맞게: 간격 제한 없앰 · 꽉 차면 오래된 것을 끊음 (예전: 4발 뒤로 소리가 없어 발사와 어긋남)
             D("mt.charge", 0.35f, 0.75f, 0.5f, 1, "UI/Machine_1");
             D("mt.gatling", 0.22f, 1.25f, 0f, 6, "Gun/Suppress_Light_Auto_1");
             D("mt.hatch", 0.40f, 0.90f, 0.3f, 1, "Tower/Turret_Deploy");
@@ -103,7 +103,7 @@ namespace ProjectN
             D("ui.deny", 0.35f, 0.7f, 0.1f, 1, "UI/UI_Click");
             D("alarm", 0.22f, 1f, 1.5f, 1, "UI/Buzzers");
             defs["alarm"].Jitter = 0f;
-            foreach (KeyValuePair<string, Def> kv in defs) if (kv.Key.StartsWith("fp.") || kv.Key == "mt.gatling" || kv.Key.StartsWith("hit.") || kv.Key.StartsWith("mt.hit")) kv.Value.Steal = true;   // v060 명중음도 빠지지 않게
+            foreach (KeyValuePair<string, Def> kv in defs) if (kv.Key.StartsWith("fp.") || kv.Key == "mt.gatling" || kv.Key == "mt.missile" || kv.Key.StartsWith("hit.") || kv.Key.StartsWith("mt.hit")) kv.Value.Steal = true;   // v060 명중음도 빠지지 않게
             foreach (string k in new[] { "exp.boss", "en.warpbig", "exp.big", "st.wreck" }) defs[k].MaxDist = 400f;
         }
 

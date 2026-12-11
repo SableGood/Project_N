@@ -64,7 +64,7 @@ namespace ProjectN
         }
         // v056 모듈 종류 그림 (탑승 콘솔 명령판의 건설 버튼): 로봇팔 · 유인 포탑 3종
         public static Texture ForType(ModuleType t) => Get("TYPE_" + t);
-        private static readonly ModuleType[] TypeIcons = { ModuleType.RobotArm, ModuleType.MannedMissile, ModuleType.MannedGatling, ModuleType.MannedRail };
+        private static readonly ModuleType[] TypeIcons = { ModuleType.RobotArm, ModuleType.MannedMissile, ModuleType.MannedGatling, ModuleType.MannedRail, ModuleType.AuxPower };   // v066 보조 발전
         private int typeIndex;
 
         void Awake()

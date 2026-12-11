@@ -173,7 +173,7 @@ namespace ProjectN
             StationSection core = station.Core;
             float hp01 = core.Hp01;
             Color cc = Time.time - core.LastHitTime < 0.15f ? Color.white : Color.Lerp(Threat, Accent, hp01);
-            Text(new Rect(x, y, labW, lh), "코어", label, HelmDim, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, labW, lh), "사령부", label, HelmDim, TextAnchor.MiddleLeft);   // v066
             Bar(new Rect(x + labW, y + (lh - bh) * 0.5f, barW, bh), hp01, cc);
             Text(new Rect(x + labW + barW, y, valW, lh), $"{hp01 * 100f:0}%", label, cc, TextAnchor.MiddleRight);
             y += lh;
@@ -264,12 +264,22 @@ namespace ProjectN
             {
                 WeaponDef wi = WeaponDefs.All[i];
                 Rect cr = new Rect(x + i * (cellW + gap), y, cellW, cellH);
-                bool cur = i == player.WeaponIndex;
-                Fill(cr, cur ? new Color(0.47f, 0.86f, 1f, 0.22f) : new Color(0.04f, 0.12f, 0.16f, 0.5f));
-                Frame(cr, cur ? HelmCol : new Color(HelmCol.r, HelmCol.g, HelmCol.b, 0.22f), 1f);
-                Text(new Rect(cr.x + 5f * k, cr.y + 2f * k, cr.width, cellH * 0.5f), $"{i + 1}", small, Accent, TextAnchor.MiddleLeft, false);
-                Text(new Rect(cr.x, cr.y + cellH * 0.45f, cr.width, cellH * 0.5f), wi.Short, small, cur ? Color.white : HelmDim, TextAnchor.MiddleCenter, false);
+                bool cur = i == player.WeaponIndex, own = Upgrades.Owns(i);   // v066 무기고에서 사야 쓸 수 있음
+                Fill(cr, cur ? new Color(0.47f, 0.86f, 1f, 0.22f) : new Color(0.04f, 0.12f, 0.16f, own ? 0.5f : 0.25f));
+                Frame(cr, cur ? HelmCol : new Color(HelmCol.r, HelmCol.g, HelmCol.b, own ? 0.22f : 0.08f), 1f);
+                Text(new Rect(cr.x + 5f * k, cr.y + 2f * k, cr.width, cellH * 0.5f), $"{i + 1}", small, own ? Accent : HelmDim, TextAnchor.MiddleLeft, false);
+                Text(new Rect(cr.x, cr.y + cellH * 0.45f, cr.width, cellH * 0.5f), own ? wi.Short : "잠김", small, cur ? Color.white : own ? HelmDim : new Color(HelmDim.r, HelmDim.g, HelmDim.b, 0.5f), TextAnchor.MiddleCenter, false);
             }
+            // v066 소모품 7·8·9 (가진 것만) · 관통 탄창·실드 셀 남은 시간
+            string cs = "";
+            for (int i = 0; i < 3; i++)
+            {
+                if (Upgrades.ConsCount(i) <= 0) continue;
+                cs += $"{7 + i} {Upgrades.ConsShort[i]}×{Upgrades.ConsCount(i)}   ";
+            }
+            if (Time.time < Upgrades.ApUntil) cs += $"관통 {Upgrades.ApUntil - Time.time:0}초  ";
+            if (Time.time < Upgrades.CellUntil) cs += $"실드 셀 {Upgrades.CellUntil - Time.time:0}초";
+            if (cs.Length > 0) Text(new Rect(r.x, r.y - uS * 1.5f, r.width, uS * 1.4f), cs.TrimEnd(), small, UpCol, TextAnchor.MiddleRight);
             // 레일건 차지는 조준점 아래에도
             if (w.Kind == WeaponKind.Rail && player.Charge01 > 0f)
             {
@@ -376,7 +386,7 @@ namespace ProjectN
                 MannedTurret.Salvo ms = t.MissileState;
                 f01 = ms == MannedTurret.Salvo.Reload ? t.Cooldown01 : t.PodLeft / (float)MannedTurret.SalvoSize;
                 st = ms == MannedTurret.Salvo.Reload ? "재장전 중" : ms == MannedTurret.Salvo.Firing ? $"일제 사격 · 남은 {t.SalvoLeft}발"
-                    : ms == MannedTurret.Salvo.Complete ? "조준 완료" : ms == MannedTurret.Salvo.Locking ? $"잠금 {t.Locked.Count}/{t.MaxLocks} · 좌클릭 = 바로 발사" : "원 안에 적을 넣으면 저절로 잠금";
+                    : ms == MannedTurret.Salvo.Complete ? "조준 완료" : ms == MannedTurret.Salvo.Locking ? $"타겟팅 {t.Locked.Count}/{t.MaxLocks} · 좌클릭 = 바로 발사" : "원 안에 적을 넣으면 저절로 타겟팅";
             }
             else
             {
@@ -540,7 +550,7 @@ namespace ProjectN
                 Rect br = new Rect(cx - bw * 0.5f, cy - rl - 14f * k, bw, bh);
                 Fill(br, new Color(1f, 1f, 1f, 0.15f));
                 Fill(new Rect(br.x, br.y, bw * t.LockWindow01, bh), GunCol);
-                Text(new Rect(cx - 140f * k, br.y - uS * 1.6f, 280f * k, uS * 1.5f), $"잠금 {t.Locked.Count}/{t.MaxLocks}", small, GunCol, TextAnchor.MiddleCenter);
+                Text(new Rect(cx - 140f * k, br.y - uS * 1.6f, 280f * k, uS * 1.5f), $"타겟팅 {t.Locked.Count}/{t.MaxLocks}", small, GunCol, TextAnchor.MiddleCenter);
             }
             foreach (KeyValuePair<Debris, float> kv in t.Acquiring)
             {
@@ -582,9 +592,15 @@ namespace ProjectN
             MannedTurret t = player.AimTurret;
             StationSection hub = player.AimHub;   // v058 사령부도
             HangarModule hg = player.AimHangar;   // v061 격납고 = 탑승 출격
-            if ((t == null && hub == null && hg == null) || player.Reeling) return;
+            ArmoryModule am = player.AimArmory;   // v064 무기고 = 보급·상점
+            if (ArmoryModule.Open != null) { DrawArmoryShop(k); return; }
+            if (RemoteBuild.Open != null) { DrawRemoteBuild(k); return; }   // v066
+            ModuleSlot ab = player.AimBuild;   // v069 정비형 원격 건설
+            if ((t == null && hub == null && hg == null && am == null && ab == null) || player.Reeling) return;
             float cx = Mathf.Round(Screen.width * 0.5f), y = Mathf.Round(Screen.height * 0.5f + 70f * k);
-            string key = "F", tx = t != null ? $"탑승 · {t.Name}" : hg != null ? (hg.BoardBlock == null ? "탑승 출격 · HERO01" : hg.BoardBlock) : $"탑승 · {hub.Def.Name}";
+            string key = "F", tx = t != null ? $"탑승 · {t.Name}" : hg != null ? (hg.BoardBlock == null ? "탑승 출격 · HERO01" : hg.BoardBlock)
+                : am != null ? (!am.Usable ? "무기고 작동 불가 (손상·동력)" : "무기고 상점 (무기·소모품·강화)")
+                : hub != null ? $"탑승 · {hub.Def.Name}" : ab.Module != null ? $"원격 강화 · {ModuleName(ab.Module)}" : "원격 건설 · " + SlotLabel(ab);
             float kw = Mathf.Round(uL * 1.5f), tw = label.CalcSize(new GUIContent(tx)).x;
             float w = kw + 10f * k + tw, x = Mathf.Round(cx - w * 0.5f), h = Mathf.Round(uL * 1.5f);
             Rect kr = new Rect(x, y, kw, h);
@@ -592,6 +608,128 @@ namespace ProjectN
             Text(kr, key, title, new Color(0.03f, 0.05f, 0.06f), TextAnchor.MiddleCenter, false);
             Fill(new Rect(kr.xMax + 4f * k, y, tw + 12f * k, h), HelmBg);
             Text(new Rect(kr.xMax + 10f * k, y, tw, h), tx, label, Color.white, TextAnchor.MiddleLeft);
+        }
+
+        // v066 정비형 원격 건설 창 (선외 활동 · v069 F로 열고 닫음 · 우클릭·Esc도 닫음): 겨눈 자리에 지을 모듈 / 겨눈 모듈 강화 (숫자 키)
+        private void DrawRemoteBuild(float k)
+        {
+            ModuleSlot s = RemoteBuild.Open;
+            if (s == null) return;
+            List<RemoteBuild.Option> opts = RemoteBuild.Options(station);
+            float w = Mathf.Round(430f * k), rowH = Mathf.Round(uL * 1.9f), pad = Mathf.Round(12f * k);
+            float h = pad * 2f + uL * 1.6f + uS * 1.6f + rowH * Mathf.Max(1, opts.Count) + uS * 1.8f;
+            Rect r = new Rect(Mathf.Round(Screen.width * 0.5f + 90f * k), Mathf.Round(Screen.height * 0.5f - h * 0.5f), w, Mathf.Round(h));
+            Color g = StationSection.HoloCol;
+            Fill(r, new Color(0.02f, 0.06f, 0.09f, 0.82f));
+            Frame(r, new Color(g.r, g.g, g.b, 0.7f), Mathf.Max(1f, Mathf.Round(k)));
+            float x = r.x + pad, y = r.y + pad, iw = w - pad * 2f;
+            Text(new Rect(x, y, iw, uL * 1.5f), s.Module != null ? $"원격 강화 · {ModuleName(s.Module)}" : "원격 건설 · " + SlotLabel(s), title, g, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, iw, uL * 1.5f), $"He-3 {station.He3:0}", label, Color.white, TextAnchor.MiddleRight);
+            y += uL * 1.6f;
+            Construction cn = station.Construction;
+            Text(new Rect(x, y, iw, uS * 1.5f), $"건설 모듈 Lv{cn.Level} · 작업 {cn.Active}/{cn.SlotsMax}칸{(cn.Halted ? " · 멈춤" : "")}", small, cn.Halted ? Threat : Dim, TextAnchor.MiddleLeft);
+            y += uS * 1.6f;
+            if (opts.Count == 0) { Text(new Rect(x, y, iw, rowH), "할 수 있는 일 없음 (최고 단계)", label, Dim, TextAnchor.MiddleLeft); y += rowH; }
+            for (int i = 0; i < opts.Count; i++)
+            {
+                RemoteBuild.Option o = opts[i];
+                Rect row = new Rect(x, y, iw, rowH - 4f * k);
+                Fill(row, o.Can ? new Color(g.r * 0.2f, g.g * 0.2f, g.b * 0.2f, 0.7f) : new Color(0f, 0f, 0f, 0.35f));
+                float kw = Mathf.Round(uL * 1.4f);
+                Rect kr = new Rect(row.x + 6f * k, row.y + (row.height - kw) * 0.5f, kw, kw);
+                Fill(kr, o.Can ? g : new Color(0.4f, 0.45f, 0.42f));
+                Text(kr, (i + 1).ToString(), title, new Color(0.03f, 0.05f, 0.06f), TextAnchor.MiddleCenter, false);
+                float tx = kr.xMax + 10f * k, tw = row.xMax - tx - 6f * k;
+                Text(new Rect(tx, row.y, tw, row.height), o.Label, label, o.Can ? Color.white : Dim, TextAnchor.MiddleLeft);
+                Text(new Rect(tx, row.y, tw, row.height), o.Sub, small, o.Can ? UpCol : Threat, TextAnchor.MiddleRight);
+                y += rowH;
+            }
+            Text(new Rect(x, y + 2f * k, iw, uS * 1.5f), "숫자 키 = 명령 · F · 우클릭 · Esc = 닫기 · 공사는 건설 모듈 기계팔이 함", small, Dim, TextAnchor.MiddleLeft);
+        }
+
+        // v064 무기고 상점 · v066 Tab = 장비 / 강화 · v069 넓은 창 (마우스로 고르고 구매 · 그동안 캐릭터 멈춤) + 무기 모델 미리보기
+        private void DrawArmoryShop(float k)
+        {
+            ArmoryModule am = ArmoryModule.Open;
+            if (am == null) return;
+            List<ArmoryModule.Entry> items = ArmoryModule.Entries(station);
+            if (ArmoryModule.Focus >= items.Count) ArmoryModule.Focus = -1;
+            Color g = ModuleFactory.ArmoryCol;
+            float pad = Mathf.Round(16f * k), rowH = Mathf.Round(uL * 2.9f);
+            float w = Mathf.Min(Screen.width - 80f * k, Mathf.Round(1040f * k)), h = Mathf.Min(Screen.height - 120f * k, Mathf.Round(620f * k));
+            Rect r = new Rect(Mathf.Round((Screen.width - w) * 0.5f), Mathf.Round((Screen.height - h) * 0.45f), w, h);
+            Fill(r, new Color(0.02f, 0.07f, 0.045f, 0.92f));
+            Frame(r, new Color(g.r, g.g, g.b, 0.75f), Mathf.Max(1f, Mathf.Round(k)));
+            uiRects.Add(r);
+            float x = r.x + pad, y = r.y + pad, iw = w - pad * 2f;
+            Text(new Rect(x, y, iw, uL * 1.7f), $"전술 무기고 · Lv{am.Level}", title, g, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, iw, uL * 1.7f), $"He-3 {station.He3:0}", title, Color.white, TextAnchor.MiddleRight);
+            y += uL * 1.8f;
+            string perk = am.Level >= 3 ? "상점 -20% · 생명선 +30m" : am.Level >= 2 ? "상점 -10% · 생명선 +15m" : "Lv2부터 할인 · 생명선 연장";
+            Text(new Rect(x, y, iw, uS * 1.5f), (am.Near ? "탄약·절단기 자동 보충 중 · " : "20m 안 = 탄약·절단기 자동 보충 · ") + perk, small, am.Near ? Good : Dim, TextAnchor.MiddleLeft);
+            y += uS * 1.9f;
+
+            // 왼쪽: 탭 + 목록 · 오른쪽: 미리보기·설명·구매
+            float lw = Mathf.Round(iw * 0.5f), gap = Mathf.Round(14f * k), rw = iw - lw - gap;
+            string[] tabs = { "장비 (무기·소모품)", "강화" };
+            float tw0 = Mathf.Round(lw * 0.5f - 3f * k), th = Mathf.Round(uL * 1.6f);
+            for (int i = 0; i < 2; i++)
+            {
+                Rect tr = new Rect(x + i * (tw0 + 6f * k), y, tw0, th);
+                bool on = ArmoryModule.Tab == i, hv = tr.Contains(Event.current.mousePosition);
+                Fill(tr, on ? new Color(g.r * 0.45f, g.g * 0.45f, g.b * 0.45f, 0.9f) : hv ? new Color(1f, 1f, 1f, 0.08f) : new Color(0f, 0f, 0f, 0.35f));
+                Text(tr, tabs[i], label, on ? Color.white : Dim, TextAnchor.MiddleCenter);
+                if (GUI.Button(tr, GUIContent.none, GUIStyle.none) && !on) { ArmoryModule.Tab = i; ArmoryModule.Focus = -1; Sfx.Play("ui.click"); }
+            }
+            float ly = y + th + 8f * k;
+            for (int i = 0; i < items.Count; i++)
+            {
+                ArmoryModule.Entry e = items[i];
+                bool can = e.Can, owned = e.Why == "보유" || e.Why == "최고" || e.Why == "가득", foc = i == ArmoryModule.Focus;
+                Rect row = new Rect(x, ly, lw, rowH - 4f * k);
+                bool hv = row.Contains(Event.current.mousePosition);
+                Fill(row, foc ? new Color(g.r * 0.35f, g.g * 0.35f, g.b * 0.35f, 0.85f) : hv ? new Color(1f, 1f, 1f, 0.07f) : can ? new Color(g.r * 0.18f, g.g * 0.18f, g.b * 0.18f, 0.7f) : new Color(0f, 0f, 0f, 0.35f));
+                if (foc) Frame(row, g, 1f);
+                float kw = Mathf.Round(uL * 1.5f);
+                Rect kr = new Rect(row.x + 6f * k, row.y + (row.height - kw) * 0.5f, kw, kw);
+                Fill(kr, can ? g : new Color(0.4f, 0.45f, 0.42f));
+                Text(kr, (i + 1).ToString(), title, new Color(0.03f, 0.05f, 0.04f), TextAnchor.MiddleCenter, false);
+                float tx = kr.xMax + 10f * k, tw = row.xMax - tx - 8f * k;
+                Text(new Rect(tx, row.y + 2f * k, tw, uL * 1.4f), e.Name, label, can || owned ? Color.white : Dim, TextAnchor.MiddleLeft);
+                Text(new Rect(tx, row.y + 2f * k, tw, uL * 1.4f), can ? e.Price : e.Why, small, owned ? Good : can ? UpCol : Threat, TextAnchor.MiddleRight);
+                Text(new Rect(tx, row.y + uL * 1.4f, tw, uS * 1.4f), e.Info, small, Dim, TextAnchor.MiddleLeft);
+                if (GUI.Button(row, GUIContent.none, GUIStyle.none)) { ArmoryModule.Focus = i; Sfx.Play("ui.click"); }
+                ly += rowH;
+            }
+
+            // 오른쪽
+            Rect pr = new Rect(x + lw + gap, y, rw, r.yMax - pad - y - uS * 1.8f);
+            Fill(pr, new Color(0f, 0f, 0f, 0.35f));
+            ArmoryModule.Entry fe = ArmoryModule.Focus >= 0 ? items[ArmoryModule.Focus] : null;
+            if (fe == null)
+            {
+                WeaponPreview.Hide();
+                Text(pr, "왼쪽에서 상품을 고르세요 (숫자 키 = 바로 구매)", label, Dim, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                float py = pr.y + pad * 0.6f;
+                Rect img = new Rect(pr.x + pad * 0.6f, py, pr.width - pad * 1.2f, Mathf.Round((pr.width - pad * 1.2f) * 0.6f));
+                Texture tex = fe.Model != null ? WeaponPreview.Show(fe.Model) : null;
+                if (fe.Model == null) WeaponPreview.Hide();
+                if (tex != null) GUI.DrawTexture(img, tex, ScaleMode.ScaleToFit, true);
+                else Text(img, fe.Model != null ? "모델 불러오는 중" : "", small, Dim, TextAnchor.MiddleCenter);
+                py = img.yMax + 8f * k;
+                Text(new Rect(pr.x + pad * 0.6f, py, pr.width - pad * 1.2f, uL * 1.6f), fe.Name, title, Color.white, TextAnchor.MiddleLeft);
+                py += uL * 1.7f;
+                Text(new Rect(pr.x + pad * 0.6f, py, pr.width - pad * 1.2f, uL * 2.6f), fe.Info, label, MenuText, TextAnchor.UpperLeft);
+                float bh = Mathf.Round(uL * 2.2f), bw = Mathf.Round(uL * 11f);
+                Rect br = new Rect(pr.xMax - pad * 0.6f - bw, pr.yMax - pad * 0.6f - bh, bw, bh);
+                bool owned = fe.Why == "보유" || fe.Why == "최고" || fe.Why == "가득";
+                Text(new Rect(pr.x + pad * 0.6f, br.y, br.x - pr.x - pad, bh), fe.Can ? fe.Price : fe.Why, label, owned ? Good : fe.Can ? UpCol : Threat, TextAnchor.MiddleLeft);
+                if (Btn(br, owned ? fe.Why : "구매", fe.Can && !Paused, out _, TextAnchor.MiddleCenter)) ArmoryModule.TryBuy(fe);
+            }
+            Text(new Rect(x, r.yMax - pad - uS * 1.5f, iw, uS * 1.5f), "클릭 = 고르기 · 숫자 키 = 바로 구매 · Tab = 탭 · F · 우클릭 · Esc = 닫기", small, Dim, TextAnchor.MiddleLeft);
         }
     }
 }

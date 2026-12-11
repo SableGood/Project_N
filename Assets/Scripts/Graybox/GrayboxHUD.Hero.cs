@@ -152,7 +152,7 @@ namespace ProjectN
             StationSection core = station.Core;
             float hp01 = core != null ? core.Hp01 : 1f;
             Color sc = core != null && Time.time - core.LastHitTime < 0.15f ? Color.white : Color.Lerp(Threat, Accent, hp01);
-            Text(new Rect(x, y, cw, lh), $"정거장 코어 {hp01 * 100f:0}% · 궤도 {station.Orbit:0}%", small, sc, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, cw, lh), $"사령부 {hp01 * 100f:0}% · 궤도 {station.Orbit:0}%", small, sc, TextAnchor.MiddleLeft);
         }
 
         // 오른쪽 아래: 무장·조작

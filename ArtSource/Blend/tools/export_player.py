@@ -7,6 +7,7 @@
 #  - UV: 상자 투영, 한 장 = 0.5m (64px 심리스 우주복 텍스처)
 #  - 법선: 매끈한 면은 같은 오브젝트 안 같은 정점끼리 평균, 각진 면은 면 법선
 # 사용: python3 export_player.py ../Player_2.blend ../../../Assets/Resources/Player/player.json
+#  v063 슈트 3종: ../Player_2_Engineer.blend → suit_engineer.json · _Heavy → suit_heavy.json · _Mobility → suit_mobility.json (부위 이름이 같아 게임에서 메시만 바꿔 끼움)
 import sys, json, math
 import numpy as np
 sys.path.insert(0, __file__.rsplit('/', 1)[0] if '/' in __file__ else '.')
@@ -40,6 +41,7 @@ def part_of(n):
 def mat_key(obj, mat):
     m = mat['name'] if mat else ''
     if 'GoldVisor' in m: return 'gold'
+    if 'WorkLight' in m: return 'lamp'   # v063 정비형 헬멧 작업등
     if 'Gunmetal' in m: return 'dark'
     if 'CamScreen' in m: return 'screen'
     if 'ArmorGrey' in m:
@@ -47,6 +49,9 @@ def mat_key(obj, mat):
     # SuitWhite
     if any(k in obj for k in ('JointBall', 'Gusset', 'DeltoidBase', 'NeckSealCore')): return 'silicone'
     if any(k in obj for k in ('Helmet_Shell', 'Helmet_EarPod', 'Helmet_ChinRim', 'Backpack_', 'ChestArmorPlate', 'PelvisShield', 'AbPad', 'Boot_Upper', 'ScannerHead_Body', 'WristGauntlet')): return 'shell'
+    # v063 슈트 3종의 단단한 부품 (전투형 장갑판 · 기동형 부스터 덮개 · 정비형 작업 팔·장비)
+    if any(k in obj for k in ('Heavy', 'Pauldron', 'Vambrace', 'Greave', 'Cuisse', 'Gorget', 'Carapace', 'Tasset', 'ChestPlate', 'SternumPlate',
+                              'Fairing', 'BoosterPod', 'Claw', 'Canister', 'CenterModule', 'WorkLightBody', 'Holster')): return 'shell'
     return 'fabric'
 
 def box_uv(p, n):

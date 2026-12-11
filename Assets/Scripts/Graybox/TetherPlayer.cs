@@ -80,14 +80,25 @@ namespace ProjectN
         public const float HubBoardRange = 22f;
         public HangarModule AimHangar { get; private set; }   // v061 F = 탑승 출격 (격납고를 가까이에서 겨눔)
         public const float HangarBoardRange = 32f;
+        public ArmoryModule AimArmory { get; private set; }   // v064 F = 무기고 보급·상점 (가까이에서 겨눔)
+        public ModuleSlot AimBuild { get; private set; }      // v069 정비형 슈트: F = 원격 건설·강화 (겨눈 빈 자리·모듈, 하늘색 테두리)
+        public static readonly Color BuildOutline = new Color(0.45f, 0.82f, 1f);
+        public static bool PanelOpen => ArmoryModule.Open != null || RemoteBuild.Open != null;
+        public static void ClosePanels() { ArmoryModule.Close(); RemoteBuild.Close(); }
+        private bool rmbBlock;   // 패널을 우클릭으로 닫은 뒤 버튼을 뗄 때까지 보조 사격 막음
+        // v065 OR-15N 광학 센서 증강: 조준점에서 AssistCone° 안의 표적 (직접 겨누고 있으면 없음) → 개인 화기 사격이 그쪽으로 휨
+        public Debris AssistTarget { get; private set; }
         public float AimDist { get; private set; } = 999f;
         public Vector3 Velocity => tanVel;
         // ── 슈트 ──
-        public const float SuitMax = 100f;
-        public float SuitHp { get; private set; } = SuitMax;
+        public static float SuitMax => 100f * Upgrades.SuitHpMul;   // v063 전투형 슈트 +40%
+        public float SuitHp { get; private set; } = 100f;
         public float LastSuitHitTime { get; private set; } = -99f;
         public Vector3 LastSuitHitFrom { get; private set; }
         public int Recalls { get; private set; }
+        // v064 무기고 개인 방어막: 슈트보다 먼저 피해를 받음 · 5초 안 맞으면 초당 10 회복
+        public static float ShieldMax => Upgrades.PersonalShield;
+        public float Shield { get; private set; }
 
         private int weaponIndex;
         private readonly int[] ammo = new int[WeaponDefs.All.Length];
@@ -318,8 +329,20 @@ namespace ProjectN
             radius = (rb.position - station.transform.position).magnitude;
         }
 
+        // v063 슈트 종류를 고르면: 모델을 그 슈트로 바꾸고 체력 최대치가 바뀌면 같은 비율로
+        private void OnSuitChanged(SuitKind k)
+        {
+            float before = SuitHp;
+            SuitHp = Mathf.Min(SuitMax, before * Upgrades.SuitHpMul);
+            SuitDef d = Upgrades.SuitOf(k);
+            if (d != null) PlayerModel.ApplySuit(d.Model);
+        }
+
+        void OnDestroy() { Upgrades.SuitChanged -= OnSuitChanged; }
+
         void Awake()
         {
+            Upgrades.SuitChanged += OnSuitChanged;
             rb = GetComponent<Rigidbody>();
             // v047 단색 선 → 꼬인 케이블 무늬(생명줄) · 앞으로 흐르는 빔(수리)
             rope = NewLine("Lifeline", 0.1f, null);
@@ -355,9 +378,12 @@ namespace ProjectN
             AimTurret = null;
             AimHub = null;
             AimHangar = null;
+            AimArmory = null;
+            AimBuild = null;
             AimDist = 999f;
             if (station.Dead || GrayboxHUD.Paused) return;
             if (Time.time - LastSuitHitTime > 4f) SuitHp = Mathf.Min(SuitMax, SuitHp + suitRegen * Upgrades.SuitRegenMul * Time.deltaTime);
+            Shield = ShieldMax > 0f && Time.time - LastSuitHitTime > 5f ? Mathf.Min(ShieldMax, Shield + 10f * Time.deltaTime) : Mathf.Min(Shield, ShieldMax);
             UpdateWeapon(cam.Eva && !Reeling && !cam.Switching);
             if (cam.Eva)
             {
@@ -371,21 +397,31 @@ namespace ProjectN
                     if (AimDebris == null) AimSection = SectionOf(ah.collider);
                     MannedTurret mt = AimSection != null ? AimSection.GetComponent<MannedTurret>() : null;   // v057 F 탑승
                     HangarModule hgm = AimSection != null ? AimSection.GetComponent<HangarModule>() : null;   // v061 격납고
+                    ArmoryModule arm = AimSection != null ? AimSection.GetComponent<ArmoryModule>() : null;   // v064 무기고
                     if (mt != null && mt.Live && ah.distance <= TurretBoardRange) AimTurret = mt;
                     else if (hgm != null && AimSection.State != SectionState.Lost && ah.distance <= HangarBoardRange) AimHangar = hgm;
+                    else if (arm != null && AimSection.State != SectionState.Lost && ah.distance <= ArmoryModule.UseRange) AimArmory = arm;
                     else if (AimSection != null && AimSection.IsHub && AimSection.State != SectionState.Lost && ah.distance <= HubBoardRange) AimHub = AimSection;
                 }
                 else FpAim = ao + ct.forward * 100f;
                 FpAimValid = true;
+                if (Upgrades.Suit == SuitKind.Engineer && AimTurret == null && AimHangar == null && AimArmory == null && AimHub == null) AimBuild = AimSlot(ao, ct.forward);   // v069
+                FindAssist(ao, ct.forward);
                 // v058 F = 탑승·상호작용: 겨눈 유인 포탑 → 사수석 · 겨눈 사령부 → 탑승 (아무것도 안 겨누면 안내만) · B = 생명선 회수
+                if (!GB.RMB) rmbBlock = false;
+                if (PanelOpen && GB.RMBDown) { ClosePanels(); rmbBlock = true; }   // v069 우클릭 = 패널 닫기
                 if (!Reeling && !cam.Switching && GB.Pressed(Key.F))
                 {
-                    if (AimTurret != null) TryGunner(AimTurret);
+                    if (PanelOpen) ClosePanels();   // v064 무기고 상점 · v069 원격 건설 창: 무엇이 열려 있든 F = 닫기 (다른 창이 겹쳐 안 열림)
+                    else if (AimTurret != null) TryGunner(AimTurret);
                     else if (AimHangar != null) BoardHero(AimHangar);
+                    else if (AimArmory != null) AimArmory.Use(this);
                     else if (AimHub != null) cam.RequestMode(OrbitCamera.View.Board);
-                    else { Alerts.Push("F 탑승: 사령부·유인 포탑·격납고를 가까이에서 겨눔 · B = 생명선 회수", new Color(0.45f, 0.9f, 1f), 1.8f); Sfx.Play("ui.deny"); }
+                    else if (AimBuild != null) RemoteBuild.Toggle(AimBuild);   // v069 정비형 원격 건설 (C → F)
+                    else { Alerts.Push("F 탑승: 사령부·유인 포탑·격납고를 가까이에서 겨눔 · 무기고 = 보급·상점 · B = 생명선 회수", new Color(0.45f, 0.9f, 1f), 1.8f); Sfx.Play("ui.deny"); }
                 }
                 else if (!Reeling && !cam.Switching && GB.Pressed(Key.B)) RequestBoard();
+                RemoteBuild.Tick(this, station);
             }
             else if (cam.Gunner)
             {
@@ -443,6 +479,7 @@ namespace ProjectN
 
             float ix = (GB.Held(Key.D) ? 1f : 0f) - (GB.Held(Key.A) ? 1f : 0f);
             float iz = (GB.Held(Key.W) ? 1f : 0f) - (GB.Held(Key.S) ? 1f : 0f);
+            if (ArmoryModule.Open != null) ix = iz = 0f;   // v069 무기고 상점(넓은 창·마우스) 동안 못 움직임
             if (!cam.Eva)
             {
                 // v059 탑승 카메라 이동 = 화살표 (WASD는 명령판 단축키 Q W E / A S D / Z X F)
@@ -476,7 +513,7 @@ namespace ProjectN
         // 1인칭 자유 이동: 보는 방향 기준 수평 WASD + Space/Ctrl 위·아래, 관성 없음
         private void FreeMove(float dt, Vector3 c, float ix, float iz)
         {
-            float iy = (GB.Held(Key.Space) ? 1f : 0f) - (GB.Held(Key.LeftCtrl) || GB.Held(Key.RightCtrl) ? 1f : 0f);
+            float iy = ArmoryModule.Open != null ? 0f : (GB.Held(Key.Space) ? 1f : 0f) - (GB.Held(Key.LeftCtrl) || GB.Held(Key.RightCtrl) ? 1f : 0f);
             Vector3 fwd = Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up);
             if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.ProjectOnPlane(cam.transform.up, Vector3.up);   // 똑바로 위·아래를 볼 때
             fwd.Normalize();
@@ -562,10 +599,20 @@ namespace ProjectN
                 SelectOutline.WidthPx = 2.1f;
                 SelectOutline.Draw(AimHangar.Section.Slot, cam.Cam);   // v061 F로 탈 수 있는 격납고
             }
+            else if (cam.Eva && AimArmory != null && AimArmory.Section != null && AimArmory.Section.Slot != null)
+            {
+                SelectOutline.WidthPx = 2.1f;
+                SelectOutline.Draw(AimArmory.Section.Slot, cam.Cam);   // v064 F로 쓰는 무기고
+            }
             else if (cam.Eva && AimHub != null && AimHub.Slot != null)
             {
                 SelectOutline.WidthPx = 2.1f;
                 SelectOutline.Draw(AimHub.Slot, cam.Cam);   // v058 F로 탈 수 있는 사령부
+            }
+            else if (cam.Eva && (RemoteBuild.Open != null || AimBuild != null))
+            {
+                SelectOutline.WidthPx = 2.1f;
+                SelectOutline.Draw(RemoteBuild.Open ?? AimBuild, cam.Cam, BuildOutline);   // v069 정비형 원격 건설 (하늘색)
             }
         }
 
@@ -732,6 +779,15 @@ namespace ProjectN
             return true;
         }
 
+        // v066 겨눈 자리 (빈 자리 뼈대 포함, 원격 건설 사거리 안)
+        private static ModuleSlot AimSlot(Vector3 o, Vector3 dir)
+        {
+            if (!Physics.Raycast(o, dir, out RaycastHit h, RemoteBuild.Range, GB.StationMask, QueryTriggerInteraction.Collide)) return null;
+            StationSection s = h.collider.GetComponentInParent<StationSection>();
+            if (s != null) return s.State != SectionState.Lost ? s.Slot : null;
+            return h.collider.GetComponentInParent<ModuleSlot>();
+        }
+
         private void TryRepair()
         {
             if (!MouseRay(out Ray ray)) return;
@@ -739,7 +795,7 @@ namespace ProjectN
             StationSection sec = hit.collider.GetComponentInParent<StationSection>();
             if (sec == null || sec.State == SectionState.Lost || !sec.Damaged) return;   // 멀쩡한 모듈은 선택만
             RepairTarget = sec;
-            if (!sec.Repair(repairRate * Time.deltaTime)) return;   // v055 사령부에서 원격 수리 (거리 제한 없음)
+            if (!sec.Repair(repairRate * Upgrades.RepairMul * Time.deltaTime)) return;   // v055 사령부에서 원격 수리 (거리 제한 없음) · v063 정비형 슈트
             Repairing = true;
             RepairPoint = hit.point;
             Vector3 up = station.transform.up;
@@ -747,11 +803,57 @@ namespace ProjectN
             beam.SetPosition(1, hit.point);
         }
 
+        // v066 무기고 20m 안 자동 보충: 탄창·절단기 게이지 (뭔가 채웠으면 true)
+        public bool RefillAmmo()
+        {
+            bool any = gauge < WeaponDefs.Cutter.Gauge - 0.5f;
+            for (int i = 0; i < ammo.Length && i < WeaponDefs.All.Length; i++)
+            {
+                if (ammo[i] < WeaponDefs.All[i].Mag) any = true;
+                if (!(reloading && i == weaponIndex)) ammo[i] = WeaponDefs.All[i].Mag;
+            }
+            gauge = WeaponDefs.Cutter.Gauge;
+            overheat = false;
+            return any;
+        }
+
+        // v066 소모품: 0 나노 수리 키트 · 1 관통 탄창 · 2 비상 실드 셀
+        private void UseConsumable(int i)
+        {
+            if (Upgrades.ConsCount(i) <= 0) { Alerts.Push($"{Upgrades.ConsName[i]} 없음 · 무기고에서 삼", new Color(1f, 0.6f, 0.4f), 1.6f); Sfx.Play("ui.deny"); return; }
+            Upgrades.UseCons(i);
+            Sfx.Play("st.upgrade");
+            Color c = i == 0 ? new Color(0.4f, 1f, 0.55f) : i == 1 ? new Color(1f, 0.7f, 0.3f) : new Color(0.5f, 0.85f, 1f);
+            if (i == 0)
+            {
+                SuitHp = SuitMax;
+                foreach (StationSection s in station.Sections)
+                    if (s != null && s.State != SectionState.Lost && (s.Center - transform.position).sqrMagnitude < 30f * 30f) s.Repair(150f);
+            }
+            GrayboxFx.Burst(transform.position, 1.2f, c);
+            Alerts.Push($"{Upgrades.ConsName[i]} 사용 · {Upgrades.ConsDesc[i]}", c, 2.5f);
+        }
+
+        // v064 무기고 보급: 슈트 체력·방어막 가득 (+ 모든 무기 탄창·절단기 게이지)
+        public void Resupply(bool ammoToo = true)
+        {
+            SuitHp = SuitMax;
+            Shield = ShieldMax;
+            if (!ammoToo) return;
+            for (int i = 0; i < ammo.Length && i < WeaponDefs.All.Length; i++) ammo[i] = WeaponDefs.All[i].Mag;
+            reloading = false;
+            gauge = WeaponDefs.Cutter.Gauge;
+            overheat = false;
+        }
+
         // ── 슈트 피격 (침투병 소총탄 PR01, 미사일 PR02 폭발) ──
         public void TakeHit(float dmg, Vector3 from)
         {
             if (station == null || station.Dead || GrayboxHUD.Paused || !Eva || Reeling) return;   // v055 사령부 안·회수 중엔 안 맞음
-            SuitHp -= dmg * ArmorMul;
+            float evade = tanVel.magnitude > MoveSpeedMax * 0.5f ? Upgrades.EvadeMul : 1f;   // v063 기동형: 빠르게 움직이는 중
+            float take = dmg * ArmorMul * evade;
+            if (Shield > 0f) { float a = Mathf.Min(Shield, take); Shield -= a; take -= a; }   // v064 개인 방어막 먼저
+            SuitHp -= take;
             LastSuitHitTime = Time.time;
             LastSuitHitFrom = from;
             if (SuitHp > 0f) return;
@@ -764,6 +866,7 @@ namespace ProjectN
         // ── 무장: 교체·재장전·발사 (게이지는 늘 회복) ──
         private void UpdateWeapon(bool fp)
         {
+            if (!Eva && RemoteBuild.Open != null) RemoteBuild.Close();   // v066
             float now = Time.time;
             WeaponDef cutter = WeaponDefs.Cutter;
             if (now >= gaugeIdleAt) gauge = Mathf.Min(cutter.Gauge, gauge + cutter.GaugeRegen * Time.deltaTime);
@@ -774,11 +877,20 @@ namespace ProjectN
             if (reloading && now >= reloadEnd) { reloading = false; ammo[weaponIndex] = w.Mag; Sfx.Reload(w, 2); }
             if (!fp) { charging = false; return; }
 
-            for (int i = 0; i < WeaponDefs.All.Length && i < 9; i++)
-                if (i != weaponIndex && GB.Pressed((Key)((int)Key.Digit1 + i))) { Switch(i); w = Weapon; }
+            if (ArmoryModule.Open == null && RemoteBuild.Open == null)   // v064 무기고 상점·v066 원격 건설 창이 열려 있으면 숫자 키 = 구매·건설
+            {
+                for (int i = 0; i < WeaponDefs.All.Length && i < 6; i++)
+                {
+                    if (i == weaponIndex || !GB.Pressed((Key)((int)Key.Digit1 + i))) continue;
+                    if (Upgrades.Owns(i)) { Switch(i); w = Weapon; }   // v066 카빈·절단기 말고는 무기고에서 삼
+                    else { Alerts.Push($"{WeaponDefs.All[i].Name}: 무기고에서 구입", new Color(1f, 0.6f, 0.4f), 1.6f); Sfx.Play("ui.deny"); }
+                }
+                for (int i = 0; i < 3; i++)   // v066 소모품 7·8·9
+                    if (GB.Pressed((Key)((int)Key.Digit7 + i))) UseConsumable(i);
+            }
             if (GB.Pressed(Key.R)) StartReload();
             // v039 우클릭 보조 사격 (WP06 공중 폭발탄): 누르고 있으면 AltRate로 연사, 한 발에 탄 AltCost발
-            if (w.AltRate > 0f && GB.Locked && GB.RMB && !GB.LMB)
+            if (w.AltRate > 0f && GB.Locked && GB.RMB && !GB.LMB && !rmbBlock && !PanelOpen)
             {
                 charging = false;
                 if (reloading || now < nextFire) return;
@@ -826,7 +938,7 @@ namespace ProjectN
                 default:
                     if (reloading || now < nextFire) break;
                     if (ammo[weaponIndex] <= 0) { StartReload(); break; }
-                    nextFire = now + w.Interval;
+                    nextFire = now + w.Interval / Upgrades.FireRateMul;   // v066 과부하 탄창
                     if (w.Kind == WeaponKind.Pellets) FirePellets(w);
                     else FireHitscan(w);
                     Sfx.Fire(w);   // v052
@@ -871,13 +983,37 @@ namespace ProjectN
             if (ammo[weaponIndex] == 0) StartReload();
         }
 
-        // v024: 지금 퍼짐(원뿔 반각) 안에서 방향 하나 — 실제 탄과 조준점이 같은 값을 씀
+        // v024: 지금 퍼짐(원뿔 반각) 안에서 방향 하나 — 실제 탄과 조준점이 같은 값을 씀 · v065 조준 보정이면 가운데를 표적 쪽으로
         private Vector3 SpreadDir(float half)
         {
             Transform c = cam.transform;
-            if (half <= 0f) return c.forward;
+            Vector3 f = AimFwd;
+            if (half <= 0f) return f;
             Vector2 r = Random.insideUnitCircle * half;
-            return Quaternion.AngleAxis(r.x, c.up) * Quaternion.AngleAxis(r.y, c.right) * c.forward;
+            return Quaternion.FromToRotation(c.forward, f) * (Quaternion.AngleAxis(r.x, c.up) * Quaternion.AngleAxis(r.y, c.right) * c.forward);
+        }
+
+        // v065 OR-15N 조준 보정 방향 (표적이 없으면 카메라 앞)
+        private Vector3 AimFwd => AssistTarget != null && AssistTarget.Alive ? (AssistTarget.transform.position - cam.AimOrigin).normalized : cam.transform.forward;
+
+        private void FindAssist(Vector3 o, Vector3 f)
+        {
+            AssistTarget = null;
+            float cone = Upgrades.AssistCone;
+            if (cone <= 0f || AimDebris != null || Reeling || Weapon.Kind == WeaponKind.Cutter) return;
+            float range = Mathf.Max(60f, Weapon.MaxRange), best = cone;
+            foreach (Debris d in Debris.All)
+            {
+                if (d == null || !d.Alive) continue;
+                Vector3 to = d.transform.position - o;
+                float dist = to.magnitude;
+                if (dist < 2f || dist > range) continue;
+                float a = Vector3.Angle(f, to) - Mathf.Atan2(d.Size * 0.5f, dist) * Mathf.Rad2Deg;   // 표적 크기만큼 빼고
+                if (a >= best) continue;
+                if (Physics.Linecast(o, d.transform.position, GB.StationMask, QueryTriggerInteraction.Ignore)) continue;
+                best = a;
+                AssistTarget = d;
+            }
         }
 
         // 한 발 쏜 뒤 퍼짐이 늘어남 (SpreadLateFrom발째부터 크게). 잠깐 멈추면 연사 수는 처음부터
@@ -922,7 +1058,7 @@ namespace ProjectN
         private void FireRail(WeaponDef w)
         {
             Transform c = cam.transform;
-            Vector3 from = cam.AimOrigin, dir = c.forward, end = from + dir * w.MaxRange;   // v057 사거리 넘어도 (피해 감소)
+            Vector3 from = cam.AimOrigin, dir = AimFwd, end = from + dir * w.MaxRange;   // v057 사거리 넘어도 (피해 감소) · v065 조준 보정
             RaycastHit[] hits = Physics.RaycastAll(from, dir, w.MaxRange, GB.ShootMask, QueryTriggerInteraction.Ignore);
             System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             float dmg = w.Damage;
@@ -1022,6 +1158,7 @@ namespace ProjectN
                 Debris.FpHitting = true;   // v042 표식 보너스 1인칭 몫(+20%)
                 if (weakHit) dmg *= Upgrades.WeakBonus;                       // v057 OR-10N 표적 분석 2단계
                 if (d == GrayboxHUD.Locked) dmg *= Upgrades.LockDamageMul;   // v057 OR-10N 락온 보조 2단계
+                dmg *= Upgrades.ArmoryDmgMul;                                 // v064 무기고 고급 탄약
                 bool killed = d.HitFp(dmg, hit.collider, cam.AimOrigin, w);
                 Debris.FpHitting = false;
                 if (killed) { Kills++; LastKillTime = Time.time; return; }
@@ -1029,6 +1166,7 @@ namespace ProjectN
                 if (w.SuppressSlow > 0f) d.SlowFor(w.SuppressSlow, w.SuppressTime);
                 if (w.BurnDps > 0f && d.Kind == TargetKind.Enemy) d.Burn(w.BurnDps, w.BurnTime);
                 if (w.MarkBonus > 0f) d.Mark(w.MarkBonus, w.MarkTime);
+                if (d == AssistTarget && Upgrades.TrackMark > 0f) d.Mark(Upgrades.TrackMark, 4f);   // v065 OR-15N 추적 표식
                 return;
             }
             // v028 큰 잔해: 맞으면 밀림 (물리 몸체) · v043 판재 잔해는 깎여 부서짐
@@ -1046,7 +1184,9 @@ namespace ProjectN
             if (sec == null || sec.State == SectionState.Lost) return;
             if (w.RepairHps > 0f)
             {
-                if (sec.Repair(w.RepairHps * w.Interval)) LastRepairShotTime = Time.time;
+                if (station.Construction != null && station.Construction.Boost(sec)) LastRepairShotTime = Time.time;   // v066 공사 중인 모듈 = 공사 2배
+                if (sec.Building) return;
+                if (sec.Repair(w.RepairHps * w.Interval * Upgrades.RepairMul)) LastRepairShotTime = Time.time;   // v063 정비형 슈트
                 return;
             }
             if (w.FriendlyMul <= 0f) return;
@@ -1082,7 +1222,9 @@ namespace ProjectN
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { tried = false; mask = edge = null; lastSlot = null; lastModule = null; rs.Clear(); ms.Clear(); }
 
-        public static void Draw(ModuleSlot slot, Camera cam)
+        public static void Draw(ModuleSlot slot, Camera cam) => Draw(slot, cam, Color);
+
+        public static void Draw(ModuleSlot slot, Camera cam, Color col)
         {
             if (slot == null || cam == null) return;
             if (!tried)
@@ -1108,7 +1250,7 @@ namespace ProjectN
                 if (!any) { b = rs[i].bounds; any = true; } else b.Encapsulate(rs[i].bounds);
             }
             if (!any) return;
-            edge.SetColor("_Color", Color);
+            edge.SetColor("_Color", col);
             edge.SetFloat("_Width", WidthPx);
             edge.SetVector("_Center", b.center);
             var pm = new RenderParams(mask) { camera = cam, layer = GB.StationLayer, shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off, receiveShadows = false };

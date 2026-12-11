@@ -100,6 +100,22 @@ namespace ProjectN
         public const float FullTime = 1200f, FarDist = 3500f, NearDist = 480f;
         private Vector3 dir0, dir1;
         private DebrisSpawner spawner;
+        public static Vector3 WorldDir { get; private set; } = Vector3.up;   // v066 정거장에서 본 트리톤 쪽 (무한 모드 출현 방향)
+        public static TritonApproach Inst { get; private set; }
+        public static bool Hold;   // v070 로슈 한계 시네마틱이 직접 옮기는 동안
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { Inst = null; Hold = false; }
+
+        void Awake() { Inst = this; }
+
+        // 접근 정도 t(0~1)의 자리 (배경 루트 기준 = 세상, 루트가 원점)
+        public Vector3 PosAt(float t)
+        {
+            float d = 1f / Mathf.Lerp(1f / FarDist, 1f / NearDist, t);
+            Vector3 dir = Vector3.Slerp(dir0, dir1, Mathf.SmoothStep(0f, 1f, t)).normalized;
+            return transform.parent != null ? transform.parent.TransformPoint(dir * d) : dir * d;
+        }
 
         public void Init(Vector3 startDir)
         {
@@ -110,12 +126,16 @@ namespace ProjectN
 
         void Update()
         {
+            if (Hold) return;
             if (spawner == null) { spawner = FindFirstObjectByType<DebrisSpawner>(); if (spawner == null) return; }
-            float t = Mathf.Clamp01(spawner.Elapsed / FullTime);
+            float t = spawner.TritonT;   // v066 스테이지 = 버틴 시간 · 무한 모드 = 로슈 한계 연출로 코앞까지
             float d = 1f / Mathf.Lerp(1f / FarDist, 1f / NearDist, t);
             Vector3 dir = Vector3.Slerp(dir0, dir1, Mathf.SmoothStep(0f, 1f, t)).normalized;
             transform.localPosition = dir * d;
             transform.localRotation = Quaternion.LookRotation(-dir, Vector3.up);
+            Vector3 wd = transform.parent != null ? transform.parent.TransformDirection(dir) : dir;
+            wd.y = Mathf.Abs(wd.y);
+            WorldDir = wd.sqrMagnitude > 1e-6f ? wd.normalized : Vector3.up;
         }
     }
 

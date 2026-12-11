@@ -313,6 +313,6 @@ namespace ProjectN
                 if (ClearPd(line[i])) pdTargets.Add(line[i]);
         }
 
-        private static float Score(Debris d, TechNode n, Vector3 c) => (d.transform.position - c).magnitude - (n.ChunksFirst && d.IsChunk ? 1000f : 0f);
+        private static float Score(Debris d, TechNode n, Vector3 c) => (d.transform.position - c).magnitude - (n.ChunksFirst && d.IsChunk ? 1000f : 0f) - (TacticalLink.Is(d) ? 5000f : 0f);   // v065 OR-15N 전술 표지 먼저
     }
 }

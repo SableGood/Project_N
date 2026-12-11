@@ -15,6 +15,7 @@ namespace ProjectN
         private static Mesh sleeve, band, glove;
         private readonly Transform[] model = new Transform[2];   // v057 우주복 팔 복사본 (어깨 관절 축)
         private bool modelTried, useModel;
+        private int modelVer = -1;   // v063 슈트를 바꾸면 다시 복사
         // 팔 관절 기준 장갑 가운데 (PlayerAnim.HandLocal과 같음) · 왼팔은 거울
         private static readonly Vector3[] HandAt = { new Vector3(0.31f, -0.53f, 0.09f), new Vector3(-0.31f, -0.53f, 0.09f) };
 
@@ -42,10 +43,13 @@ namespace ProjectN
         // v057 우주복 팔 복사 (처음 쓸 때 한 번, 플레이어 모델이 만들어진 뒤)
         private void TryModel()
         {
-            if (modelTried) return;
+            if (modelTried && modelVer == PlayerModel.Version) return;
             PlayerModel.Rig rig = PlayerModel.Last;
             if (rig == null) return;
+            if (modelTried)
+                for (int i = 0; i < 2; i++) if (model[i] != null) { Object.Destroy(model[i].gameObject); model[i] = null; }
             modelTried = true;
+            modelVer = PlayerModel.Version;
             Transform[] src = { rig.ArmR, rig.ArmL };
             if (src[0] == null || src[1] == null) return;
             for (int i = 0; i < 2; i++)

@@ -159,10 +159,12 @@ def main(src, code, dst, texdir):
             if n in GROUP_OF: return GROUP_OF[n]
             n = parent_of.get(n, '')
         return 'Base'
+    import re
+    LOW_MISSILE = re.compile(r'^Missile_[LR]_R\d+_C\d+$')   # v063 로우폴리판: 미사일 한 발 = 오브젝트 하나 (예전엔 _Root 아래 부품들)
     def missile_root(name):
         n = name
         while n:
-            if n.startswith('Missile_') and n.endswith('_Root'): return n
+            if (n.startswith('Missile_') and n.endswith('_Root')) or LOW_MISSILE.match(n): return n
             n = parent_of.get(n, '')
         return None
     world = {v[0]: r.world(ptr) for ptr, v in r.objs.items()}
@@ -172,8 +174,9 @@ def main(src, code, dst, texdir):
         return U(world[o][:3, 3]) if o in world else None
     pivots = {g: piv(g) for g in ORDER}
     # v058 레일건: 포신 축을 약실 상자 가운데로 (예전엔 동체 속 0.8m 뒤라 포신이 오르내릴 때 약실이 동체 앞면을 따라 미끄러져 보였음)
-    if pivots.get('Barrel') is not None and 'Railgun_BreechCore' in r.last_faces:
-        P = np.array([U(p) for p in r.last_faces['Railgun_BreechCore'][0]])
+    breech = next((n for n in ('Railgun_BreechCore', 'Railgun_BreechBlock') if n in r.last_faces), None)   # v063 로우폴리판 = BreechBlock
+    if pivots.get('Barrel') is not None and breech:
+        P = np.array([U(p) for p in r.last_faces[breech][0]])
         pivots['Pitch'] = (P.min(0) + P.max(0)) * 0.5
     groups = [g for g in ORDER if pivots[g] is not None]
     # v060 보조 모듈: 블렌더에서 피치 축이 아래로 8~32° 기울어 있고, 덮개·날개는 열린 자세로 놓여 있음
@@ -256,7 +259,7 @@ def main(src, code, dst, texdir):
                     lst.extend([(tv[0][0], -tv[0][1], tv[0][2]), (tv[2][0], -tv[2][1], tv[2][2]), (tv[1][0], -tv[1][1], tv[1][2])])
                 t += 1
     for ptr, (name, o) in r.objs.items():
-        if name.startswith('Missile_') and name.endswith('_Root'):
+        if (name.startswith('Missile_') and name.endswith('_Root')) or LOW_MISSILE.match(name):
             side = 'PodL' if '_L_' in name else 'PodR'
             p = U(world[name][:3, 3]) - pivots[side]
             missile_slots.append({'group': side, 'pos': [round(float(x), 4) for x in p]})
@@ -296,7 +299,8 @@ def main(src, code, dst, texdir):
                 c = (P.min(0) + P.max(0)) * 0.5; c[2] = P[:, 2].max() + 0.05
                 muz.append({'group': g, 'pos': [round(float(x), 4) for x in (c - pivots[g])]})
     # v057 레일건: 위아래 방출 끝 사이, 앞끝 조금 앞 (포신 기준)
-    tips = [n for n in ('Railgun_EmitterTip_Upper', 'Railgun_EmitterTip_Lower') if n in r.last_faces]
+    tips = [n for n in ('Railgun_EmitterTip_Upper', 'Railgun_EmitterTip_Lower') if n in r.last_faces] \
+        or [n for n in ('Railgun_MuzzleCapTop_Upper', 'Railgun_MuzzleCapTop_Lower') if n in r.last_faces]   # v063 로우폴리판
     if tips and 'Barrel' in groups:
         P = np.array([U(p) for n in tips for p in r.last_faces[n][0]])
         c = (P.min(0) + P.max(0)) * 0.5; c[2] = P[:, 2].max() + 0.1

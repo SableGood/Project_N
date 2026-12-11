@@ -13,6 +13,7 @@ namespace ProjectN
     //  - 발밑이 모델 원점 → 캡슐(키 1.8m, 가운데가 원점)에 맞춰 0.9m 내려 붙임
     //  - v041 3인칭 움직임: 몸(PlayerBody)을 떨어진 부품 덩어리별로 헬멧·팔·다리로 나눠 관절 자리(어깨·엉덩이·목)를 축으로 둠 (PlayerAnim이 움직임)
     //    맨 위에 몸 가운데를 축으로 하는 PlayerPose를 끼움 (몸 전체 기울기·떠오름)
+    //  v063 슈트 종류(정비형·전투형·기동형) = 같은 부위 이름의 다른 모델(suit_engineer/heavy/mobility.json) → ApplySuit가 메시·재질만 바꿔 끼움 (관절·OR-10N 그대로)
     public static class PlayerModel
     {
         [Serializable] private class SubJ { public string mat; public int[] tri; }
@@ -34,9 +35,11 @@ namespace ProjectN
         private static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
         private static ModelJ model;
         private static readonly Dictionary<string, Mesh> meshes = new Dictionary<string, Mesh>();
+        private static readonly Dictionary<string, ModelJ> suits = new Dictionary<string, ModelJ>();
+        public static int Version { get; private set; }   // v063 슈트를 바꿀 때마다 +1 (1인칭 팔 복사본이 다시 만듦)
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { mats.Clear(); model = null; meshes.Clear(); Last = null; }
+        private static void ResetStatics() { mats.Clear(); model = null; meshes.Clear(); suits.Clear(); Last = null; Version = 0; }
 
         public static bool Has => Load() != null;
 
@@ -85,6 +88,15 @@ namespace ProjectN
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
                 m.SetColor("_EmissionColor", new Color(0.3f, 0.95f, 1f) * 1.1f);
             }
+            else if (key == "lamp")
+            {
+                // v063 정비형 헬멧 작업등: 따뜻한 흰 발광
+                m.SetColor("_BaseColor", new Color(1f, 0.95f, 0.8f));
+                m.SetFloat("_Smoothness", 0.6f);
+                m.EnableKeyword("_EMISSION");
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                m.SetColor("_EmissionColor", new Color(1f, 0.92f, 0.7f) * 1.4f);
+            }
             else if (key == "lens")
             {
                 m.SetColor("_BaseColor", new Color(0.1f, 0.13f, 0.18f));
@@ -99,9 +111,9 @@ namespace ProjectN
             return m;
         }
 
-        private static Mesh MeshOf(ObjJ o)
+        private static Mesh MeshOf(ObjJ o, string tag = "")
         {
-            if (meshes.TryGetValue(o.name, out Mesh mesh) && mesh != null) return mesh;
+            if (meshes.TryGetValue(tag + o.name, out Mesh mesh) && mesh != null) return mesh;
             int n = o.v.Length / 3;
             var v = new Vector3[n]; var nm = new Vector3[n]; var uv = new Vector2[n];
             for (int i = 0; i < n; i++)
@@ -116,8 +128,38 @@ namespace ProjectN
             mesh.subMeshCount = o.subs.Length;
             for (int s = 0; s < o.subs.Length; s++) mesh.SetTriangles(o.subs[s].tri, s);
             mesh.RecalculateBounds();
-            meshes[o.name] = mesh;
+            meshes[tag + o.name] = mesh;
             return mesh;
+        }
+
+        // v063 슈트 바꿔 입기: 지금 모델(Last)의 같은 이름 부위에 그 슈트의 메시·재질을 끼움 (관절 자리·애니메이션 그대로)
+        public static bool ApplySuit(string path)
+        {
+            Rig rig = Last;
+            if (rig == null || rig.Root == null || string.IsNullOrEmpty(path)) return false;
+            if (!suits.TryGetValue(path, out ModelJ mj) || mj == null)
+            {
+                TextAsset ta = Resources.Load<TextAsset>(path);
+                if (ta == null) { Debug.LogWarning($"[PlayerModel] {path}.json 없음"); return false; }
+                mj = JsonUtility.FromJson<ModelJ>(ta.text);
+                suits[path] = mj;
+            }
+            if (mj == null || mj.objects == null) return false;
+            var byName = new Dictionary<string, Transform>();
+            foreach (Transform t in rig.Root.GetComponentsInChildren<Transform>(true)) if (!byName.ContainsKey(t.name)) byName[t.name] = t;
+            foreach (ObjJ o in mj.objects)
+            {
+                if (!byName.TryGetValue(o.name, out Transform t)) continue;
+                var mf = t.GetComponent<MeshFilter>();
+                var mr = t.GetComponent<MeshRenderer>();
+                if (mf == null || mr == null) continue;
+                mf.sharedMesh = MeshOf(o, path + "/");
+                var ms = new Material[o.subs.Length];
+                for (int s = 0; s < ms.Length; s++) ms[s] = Mat(o.subs[s].mat);
+                mr.sharedMaterials = ms;
+            }
+            Version++;
+            return true;
         }
 
         // ── v041 몸 나누기 ──

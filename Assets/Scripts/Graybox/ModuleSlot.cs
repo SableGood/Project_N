@@ -37,8 +37,8 @@ namespace ProjectN
         public bool Top { get; set; }   // v054 사령부 윗면 (유인 포탑)
         public bool Special => Geom.Special;   // v059 사령부 대각(남서·북동) 특수 모듈 자리 — 격납고는 여기에만
         public bool HubSide => Parent == null && !Fixed && !Top && !Special && !Vertical && Depth == 1 && !Pod;
-        private static readonly ModuleType[] HubOptions = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };   // v059 격납고는 특수 자리로 옮김
-        private static readonly ModuleType[] SpecialOptions = { ModuleType.Hangar };
+        private static readonly ModuleType[] HubOptions = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm, ModuleType.AuxPower };   // v066 보조 발전   // v059 격납고는 특수 자리로 옮김
+        private static readonly ModuleType[] SpecialOptions = ModuleDefs.Large;   // v064 격납고 · 무기고 · 위상 방벽 · 드론 베이 (두 자리에 넷 중 둘)
         // 이 자리에 지을 수 있는 종류 (선택 창 버튼)
         public ModuleType[] BuildOptions => Fixed ? new[] { FixedType } : Top ? ModuleDefs.Manned : Special ? SpecialOptions : HubSide ? HubOptions : ModuleDefs.Buildable;
         public Station Station { get; private set; }
@@ -221,7 +221,7 @@ namespace ProjectN
             GrayboxFx.Burst(c, 0.8f, new Color(0.75f, 0.75f, 0.8f));
         }
 
-        public bool CanBuild(ModuleType t) => Module == null && Attached && System.Array.IndexOf(BuildOptions, t) >= 0 && (t != ModuleType.Hangar || !Station.Has(ModuleType.Hangar));
+        public bool CanBuild(ModuleType t) => Module == null && Attached && System.Array.IndexOf(BuildOptions, t) >= 0 && (!ModuleDefs.IsLarge(t) || !Station.Has(t));   // v064 대형 모듈은 종류마다 1기
         public bool HasBuiltChildren { get { foreach (ModuleSlot c in Children) if (c != null && c.Module != null) return true; return false; } }
 
         // 화면에 선택 표시를 그릴 범위

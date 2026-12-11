@@ -543,7 +543,7 @@ namespace ProjectN
             if (now >= nextScan)
             {
                 nextScan = now + 0.3f;
-                if (target == null || !target.Threat || (target.transform.position - ship.transform.position).sqrMagnitude > range * range * 1.5f)
+                if (target == null || !target.Threat || (target.transform.position - ship.transform.position).sqrMagnitude > range * range * 1.5f || (TacticalLink.Active && target != TacticalLink.Target))   // v065 전술 표지가 생기면 다시 고름
                 {
                     target = null;
                     float best = float.MaxValue;
@@ -553,7 +553,7 @@ namespace ProjectN
                         if (d == null || !d.Threat || d.Kind == TargetKind.Projectile) continue;
                         float dist = (d.transform.position - p).sqrMagnitude;
                         if (dist > range * range) continue;
-                        float score = dist + (d.Kind == TargetKind.Enemy ? 0f : d.IsChunk ? 4000f : 1e5f);
+                        float score = dist + (d.Kind == TargetKind.Enemy ? 0f : d.IsChunk ? 4000f : 1e5f) - (TacticalLink.Is(d) ? 1e6f : 0f);
                         if (score < best) { best = score; target = d; }
                     }
                 }

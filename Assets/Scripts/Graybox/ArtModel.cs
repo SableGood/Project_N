@@ -118,9 +118,13 @@ namespace ProjectN
             else if (kind == "visor")
             {
                 // v060 유인 포탑 캐노피 = 우주인 헬멧 바이저 금박 (PlayerModel "gold"와 같은 값): 금속성 + 매끈 + 은은한 금빛 발광
-                m = GB.Lit(new Color(0.86f, 0.64f, 0.24f), 0.82f);
-                m.SetFloat("_Metallic", 0.85f);
-                Emit(m, new Color(0.32f, 0.22f, 0.06f));
+                // v069 더 금속성으로: 완전 금속 + 거울처럼 매끈 (태양 반사가 날카롭게) · 발광은 그늘에서 까매지지 않을 만큼만
+                // v071 그래도 무광 노랑으로 보였음 (비출 환경이 없어서) → 포탑에 반사 프로브(GlossProbe) · 금빛을 조금 옅게(비친 풍경이 보이게) · 발광은 줄여 반사가 주인공
+                m = GB.Lit(new Color(1f, 0.82f, 0.48f), 0.93f);
+                m.SetFloat("_Metallic", 1f);
+                m.SetFloat("_SpecularHighlights", 1f);
+                m.SetFloat("_EnvironmentReflections", 1f);
+                Emit(m, new Color(0.1f, 0.065f, 0.015f));
             }
             else if (kind == "glass")
             {

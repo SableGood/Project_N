@@ -55,7 +55,7 @@ namespace ProjectN
         private static void ResetStatics() { meshCache.Clear(); jointFill = jointLine = null; unlit = null; maxTier.Clear(); }
 
         private static readonly Color Orange = new Color(1f, 0.55f, 0.15f), Yellow = new Color(1f, 0.88f, 0.25f), Sky = new Color(0.45f, 0.85f, 1f);
-        private static readonly Color Empty = new Color(0.55f, 0.6f, 0.7f), Wreck = new Color(1f, 0.3f, 0.25f), OffCol = new Color(0.5f, 0.52f, 0.55f);
+        private static readonly Color Empty = new Color(0.55f, 0.6f, 0.7f), Wreck = new Color(1f, 0.3f, 0.25f);
 
         // 종류 색 · 글자 (HUD 안내 줄도 이걸 씀)
         public static readonly ModuleType[] LegendTypes = { ModuleType.Command, ModuleType.Core, ModuleType.Tether, ModuleType.Thruster, ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm };
@@ -64,6 +64,7 @@ namespace ProjectN
             switch (t)
             {
                 case ModuleType.Core: return new Color(0.92f, 0.92f, 0.88f);
+                case ModuleType.AuxPower: return new Color(0.4f, 0.95f, 1f);   // v066
                 case ModuleType.Tether: return new Color(0.35f, 0.95f, 0.75f);
                 case ModuleType.Thruster: return new Color(0.45f, 0.7f, 1f);
                 case ModuleType.Interceptor: return new Color(1f, 0.42f, 0.35f);
@@ -71,6 +72,9 @@ namespace ProjectN
                 case ModuleType.RobotArm: return new Color(0.78f, 0.55f, 1f);
                 case ModuleType.Command: return new Color(0.55f, 0.92f, 1f);     // v054
                 case ModuleType.Hangar: return new Color(0.95f, 0.65f, 0.4f);
+                case ModuleType.Armory: return ModuleFactory.ArmoryCol;      // v064
+                case ModuleType.DomeShield: return ModuleFactory.DomeCol;
+                case ModuleType.DroneBay: return ModuleFactory.DroneCol;
                 case ModuleType.MannedMissile:
                 case ModuleType.MannedGatling:
                 case ModuleType.MannedRail: return new Color(1f, 0.55f, 0.7f);
@@ -81,7 +85,8 @@ namespace ProjectN
         {
             switch (t)
             {
-                case ModuleType.Core: return "코";
+                case ModuleType.Core: return "건";   // v066 건설 모듈
+                case ModuleType.AuxPower: return "발";
                 case ModuleType.Tether: return "테";
                 case ModuleType.Thruster: return "추";
                 case ModuleType.Interceptor: return "요";
@@ -89,6 +94,9 @@ namespace ProjectN
                 case ModuleType.RobotArm: return "팔";
                 case ModuleType.Command: return "사";
                 case ModuleType.Hangar: return "격";
+                case ModuleType.Armory: return "무";   // v064
+                case ModuleType.DomeShield: return "벽";
+                case ModuleType.DroneBay: return "드";
                 case ModuleType.MannedMissile:
                 case ModuleType.MannedGatling:
                 case ModuleType.MannedRail: return "포";
@@ -99,7 +107,8 @@ namespace ProjectN
         {
             switch (t)
             {
-                case ModuleType.Core: return "코어";
+                case ModuleType.Core: return "건설";   // v066
+                case ModuleType.AuxPower: return "보조 발전";
                 case ModuleType.Tether: return "테더";
                 case ModuleType.Thruster: return "추진";
                 case ModuleType.Interceptor: return "요격";
@@ -107,6 +116,9 @@ namespace ProjectN
                 case ModuleType.RobotArm: return "로봇팔";
                 case ModuleType.Command: return "사령부";
                 case ModuleType.Hangar: return "격납고";
+                case ModuleType.Armory: return "무기고";   // v064
+                case ModuleType.DomeShield: return "위상 방벽";
+                case ModuleType.DroneBay: return "드론 베이";
                 case ModuleType.MannedMissile:
                 case ModuleType.MannedGatling:
                 case ModuleType.MannedRail: return "유인 포탑";
@@ -174,6 +186,17 @@ namespace ProjectN
             return m.MaxLevel > 1 ? Mathf.Clamp01((m.Level - 1f) / (m.MaxLevel - 1f)) : 1f;
         }
 
+        // v069 상태창 내구도 색
+        // v070 채도를 낮춤 (눈이 덜 피곤하게)
+        public static readonly Color HpGreen = new Color(0.47f, 0.78f, 0.52f), HpYellow = new Color(0.86f, 0.78f, 0.45f), HpRed = new Color(0.86f, 0.45f, 0.4f), Gray = new Color(0.46f, 0.48f, 0.51f);
+        public static Color HpColor(StationSection m)
+        {
+            if (m == null || m.State != SectionState.Intact) return Gray;
+            if (m.Building) return new Color(0.5f, 0.78f, 0.86f);
+            float h = m.Hp01;
+            return h > 0.66f ? HpGreen : h > 0.33f ? HpYellow : HpRed;
+        }
+
         public static Color TierColor(float t) => t < 0.5f ? Color.Lerp(Orange, Yellow, t * 2f) : Color.Lerp(Yellow, Sky, (t - 0.5f) * 2f);
 
         void LateUpdate()
@@ -188,13 +211,13 @@ namespace ProjectN
                 bool sel = p.slot != null && p.slot == Selected, hov = !sel && p.slot != null && p.slot == Highlight;
                 if (p.sec != null)
                 {
+                    // v069 스타크래프트처럼 내구도 색: 초록 → 노랑 → 빨강 · 잔해 = 회색 (빨갛게 깜빡) · 공사 중 = 청록 · 꺼짐 = 어둡게
                     StationSection m = p.sec;
-                    Color c = TypeColor(m.Type);
-                    float h = m.Hp01;
-                    line = c * Mathf.Lerp(0.5f, 1f, h);
-                    fill = c * (0.16f + 0.2f * h);
-                    if (m.State == SectionState.Wrecked) { line = blink ? Wreck : Wreck * 0.35f; fill = c * 0.08f; }
-                    else if (!m.Operational) { line = Color.Lerp(c, OffCol, 0.65f) * 0.75f; fill = OffCol * 0.12f; }
+                    Color c = HpColor(m);
+                    line = c * 0.9f;   // v070 덜 진하게
+                    fill = c * 0.2f;
+                    if (m.State == SectionState.Wrecked) { line = blink ? Color.Lerp(Gray, Wreck, 0.5f) : Gray; fill = Gray * 0.12f; }
+                    else if (!m.Building && !m.Operational) { line = c * 0.45f; fill = c * 0.1f; }
                     if (sel) { line = Color.white; fill = c * 0.45f; }
                     else if (hov) { line = Color.Lerp(line, Color.white, 0.5f); fill = c * 0.32f; }
                 }
@@ -230,7 +253,7 @@ namespace ProjectN
                 bool clash = false;
                 foreach (WireLabel l in Labels) if ((l.Uv - uv).sqrMagnitude < 0.065f * 0.065f) { clash = true; break; }
                 if (clash) continue;
-                Color c = p.sec.State == SectionState.Wrecked ? Wreck : !p.sec.Operational ? OffCol : TypeColor(p.sec.Type);
+                Color c = HpColor(p.sec);
                 Labels.Add(new WireLabel { Uv = uv, Text = TypeGlyph(p.sec.Type), Color = c });
             }
         }
@@ -250,13 +273,7 @@ namespace ProjectN
                 p.sig = sig;
                 proxies[m] = p;
             }
-            foreach (ModuleSlot s in station.Slots)
-            {
-                if (s == null || s.Fixed || s.Module != null || !s.Attached) continue;
-                want.Add(s);
-                if (proxies.ContainsKey(s)) continue;
-                proxies[s] = Build(s, null);
-            }
+            // v069 빈 자리(확장 가능한 곳)는 상태창에 안 그림
             drop.Clear();
             foreach (Object key in proxies.Keys) if (key == null || !want.Contains(key)) drop.Add(key);
             foreach (Object key in drop) { Kill(proxies[key]); proxies.Remove(key); }
@@ -291,14 +308,16 @@ namespace ProjectN
             PrismSpec sh = s.Shape;
             p.halfLen = sh.Length * 0.5f;
             p.radius = sh.Radius;
-            if (m != null && m.Type == ModuleType.Hangar)
+            if (m != null && ModuleDefs.IsLarge(m.Type))
             {
-                // v054 격납고: 얇은 팔각 기둥 + 긴 칸 (자리 모양보다 훨씬 큼)
+                // v054 격납고: 얇은 팔각 기둥 + 긴 칸 (자리 모양보다 훨씬 큼) · v064 대형 모듈 모두
+                // v069 세운 모양: 기둥은 자리 축으로 5m · 몸체는 세로 22m (단면 반지름 ≈ 깊이 10m의 반)
                 Quaternion ar = Hull.AxisRot(s.Axis);
-                Piece(p.root, "p", s.InnerEnd + s.Axis * (ModuleFactory.HangarPillar * 0.5f), ar, 8, 1.4f, ModuleFactory.HangarPillar, p.fill, p.line);
-                p.body = Piece(p.root, "b", s.InnerEnd + s.Axis * (ModuleFactory.HangarPillar + ModuleFactory.HangarLen * 0.5f), ar, 8, ModuleFactory.HangarH * 0.55f, ModuleFactory.HangarLen, p.fill, p.line);
-                p.halfLen = ModuleFactory.HangarReach * 0.5f;
-                p.radius = ModuleFactory.HangarW * 0.5f;
+                float pl = ModuleFactory.UprightPillarLen;
+                Piece(p.root, "p", s.InnerEnd + s.Axis * (pl * 0.5f), ar, 8, 1.4f, pl, p.fill, p.line);
+                p.body = Piece(p.root, "b", s.InnerEnd + s.Axis * (pl + ModuleFactory.HangarH * 0.5f), Quaternion.identity, 8, ModuleFactory.HangarH * 0.55f, ModuleFactory.HangarLen, p.fill, p.line);
+                p.halfLen = ModuleFactory.HangarLen * 0.5f;
+                p.radius = ModuleFactory.LargeOut;
             }
             else if (s.Special)
             {

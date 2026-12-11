@@ -221,7 +221,7 @@ namespace ProjectN
             float fov;
             if (Mode != View.Board)
             {
-                if (!paused && !GrayboxHUD.TestOpen && !GB.Locked && GB.LMBDown) SetLock(true);   // Esc는 일시정지 메뉴, F1 시험 창이 열려 있으면 커서 그대로
+                if (!paused && !GrayboxHUD.TestOpen && ArmoryModule.Open == null && !GB.Locked && GB.LMBDown) SetLock(true);   // v069 무기고 상점 중엔 커서 그대로   // Esc는 일시정지 메뉴, F1 시험 창이 열려 있으면 커서 그대로
                 mouseDelta = Vector2.zero;
                 if (!paused && GB.Locked)
                 {

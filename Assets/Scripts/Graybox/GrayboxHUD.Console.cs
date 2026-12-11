@@ -120,6 +120,7 @@ namespace ProjectN
             uiRects.Add(strip); uiRects.Add(left); uiRects.Add(right);
             BuildCommands();
             DrawStationStatus(cStatus, k);
+            DrawJobList(left, k);   // v069
             if (cInfo.width > 120f * k) DrawModuleInfo(cInfo, k);
             DrawPreview(cPortrait, k);
             DrawCommandCard(cCard, k);
@@ -141,6 +142,36 @@ namespace ProjectN
             uiRects.Add(tr);
         }
 
+        // v069 공사 목록: 정거장 상태창 위 (공사가 있을 때만) · 누르면 그 모듈 선택 · 고르고 C = 취소
+        private void DrawJobList(Rect left, float k)
+        {
+            Construction cn = station.Construction;
+            if (cn == null || cn.Jobs.Count == 0) return;
+            float pad = Mathf.Round(8f * k), rh = Mathf.Round(uL * 2.3f), hh = Mathf.Round(uL * 1.5f);
+            float h = pad * 2f + hh + rh * cn.Jobs.Count;
+            Rect r = new Rect(left.x, left.y - h - Mathf.Round(6f * k), left.width, h);
+            Fill(r, ConsoleBg);
+            Fill(new Rect(r.x, r.y, r.width, Mathf.Max(2f, Mathf.Round(2f * k))), PanelLine);
+            uiRects.Add(r);
+            float x = r.x + pad, w = r.width - pad * 2f, y = r.y + pad;
+            Text(new Rect(x, y, w, hh), $"공사 {cn.Jobs.Count}/{cn.SlotsMax}" + (cn.Halted ? " · 멈춤 (건설 모듈)" : $" · 속도 ×{cn.Speed:0.0#}"), label, cn.Halted ? Threat : MenuText, TextAnchor.MiddleLeft);
+            y += hh;
+            foreach (Construction.Job j in cn.Jobs)
+            {
+                Rect row = new Rect(x, y, w, rh - 4f * k);
+                bool hov = row.Contains(Event.current.mousePosition);
+                bool sel = j.Target != null && player.Selected != null && player.Selected.Module == j.Target;
+                Color kc = j.Kind == Construction.Kind.Build ? StationSection.HoloCol : UpCol;
+                Fill(row, sel ? new Color(kc.r, kc.g, kc.b, 0.18f) : hov ? new Color(1f, 1f, 1f, 0.06f) : new Color(0f, 0f, 0f, 0.25f));
+                string kind = j.Kind == Construction.Kind.Build ? "건설" : j.Kind == Construction.Kind.Aux ? "장착" : "강화";
+                Text(new Rect(row.x + 4f * k, row.y, row.width - 8f * k, uL * 1.3f), $"{kind} · {j.Label}", small, Color.white, TextAnchor.MiddleLeft);
+                Text(new Rect(row.x + 4f * k, row.y, row.width - 8f * k, uL * 1.3f), cn.Halted ? "멈춤" : $"{cn.Left(j):0}초", small, kc, TextAnchor.MiddleRight);
+                Bar(new Rect(row.x + 4f * k, row.y + uL * 1.35f, row.width - 8f * k, Mathf.Max(3f, Mathf.Round(4f * k))), j.Frac, kc);
+                if (j.Target != null && j.Target.Slot != null && GUI.Button(row, GUIContent.none, GUIStyle.none)) { Sfx.Play("ui.click"); player.Selected = j.Target.Slot; }
+                y += rh;
+            }
+        }
+
         // ── 정거장 상태창: 실루엣(끌어서 돌리기 · 눌러서 선택, 안내 글 없음) + 아래 코어·궤도 유지 막대 ──
         private void DrawStationStatus(Rect r, float k)
         {
@@ -149,12 +180,7 @@ namespace ProjectN
             float side = Mathf.Min(r.width - pad * 2f, r.height - pad * 2f - barsH);
             Rect img = new Rect(r.center.x - side * 0.5f, r.y + pad, side, side);
             if (wire != null && wire.Texture != null) GUI.DrawTexture(img, wire.Texture, ScaleMode.StretchToFill, true);
-            if (wire != null && Event.current.type == EventType.Repaint)
-            {
-                float lw = uF * 1.6f;
-                foreach (StationWire.WireLabel l in wire.Labels)
-                    Text(new Rect(img.x + l.Uv.x * img.width - lw * 0.5f, img.y + (1f - l.Uv.y) * img.height - lw * 0.5f, lw, lw), l.Text, small, l.Color, TextAnchor.MiddleCenter);
-            }
+            // v070 모듈 글자(사·추 …)는 뺌 (거슬림)
             Event e = Event.current;
             Vector2 mp = e.mousePosition;
             bool inside = img.Contains(mp);
@@ -175,7 +201,7 @@ namespace ProjectN
             StationSection core = station.Core;
             float hp01 = core.Hp01;
             Color cc = Time.time - core.LastHitTime < 0.15f ? Color.white : Color.Lerp(Threat, Accent, hp01);
-            Text(new Rect(x, y, labW, lh), "코어", label, MenuText, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, labW, lh), "사령부", label, MenuText, TextAnchor.MiddleLeft);   // v066 사령부가 코어 역할
             Bar(new Rect(x + labW, y + (lh - bh) * 0.5f, barW, bh), hp01, cc);
             Text(new Rect(x + labW + barW, y, valW, lh), $"{hp01 * 100f:0}%", label, cc, TextAnchor.MiddleRight);
             y += lh;
@@ -223,6 +249,9 @@ namespace ProjectN
                 Text(new Rect(x, y, w, lh), $"모듈 {built}개 · 동력 {station.PowerDemand:0}/{station.PowerOut:0} · He-3 +{station.He3Rate:0}/초 · 궤도 감소 {station.OrbitDecay:0.00}%/초", label, MenuText, TextAnchor.MiddleLeft);
                 y += lh;
                 Text(new Rect(x, y, w, lh), $"사령부 Lv{station.CommandLevel} · 다음 해금: {(station.CommandLevel < ModuleDefs.MaxLevel ? Station.CommandPerk(station.CommandLevel + 1) : "모두 해금")}", label, SelectCol, TextAnchor.MiddleLeft);
+                y += lh;
+                Construction cn = station.Construction;   // v066
+                Text(new Rect(x, y, w, lh), $"건설 모듈 Lv{cn.Level} · 작업 {cn.Active}/{cn.SlotsMax}칸 · 속도 ×{cn.Speed:0.0#} · 확장 {(cn.Level >= 5 ? "무제한" : $"{cn.Level}칸")}{(cn.Halted ? " · 공사 멈춤" : "")}", label, cn.Halted ? Threat : MenuText, TextAnchor.MiddleLeft);
                 y += lh;
                 Text(new Rect(x, r.yMax - py - lh, w, lh), tipA ?? "모듈이나 실루엣을 눌러 선택", small, tipA != null ? UpCol : DimText, TextAnchor.MiddleLeft);
                 return;
@@ -337,7 +366,11 @@ namespace ProjectN
                 case ModuleType.Interceptor: return "요격";
                 case ModuleType.Defense: return "방어";
                 case ModuleType.RobotArm: return "로봇팔";
+                case ModuleType.AuxPower: return "보조 발전";   // v066
                 case ModuleType.Hangar: return "격납고";
+                case ModuleType.Armory: return "무기고";        // v064
+                case ModuleType.DomeShield: return "위상 방벽";
+                case ModuleType.DroneBay: return "드론 베이";
                 case ModuleType.MannedMissile: return "미사일";
                 case ModuleType.MannedGatling: return "개틀링";
                 case ModuleType.MannedRail: return "레일건";
@@ -358,46 +391,131 @@ namespace ProjectN
             TechNode root = TechTree.Root(type);
             int cost = Station.BuildCost(type);
             float pw = root != null ? root.Power : d.Power[0];
-            bool can = slot.CanBuild(type);
+            string why = station.BuildBlock(slot, type);   // v066 확장 단계·작업 칸·He-3
+            bool can = why == null;
             ModuleSlot s2 = slot;
             ModuleType t2 = type;
             return new Cmd
             {
-                label = CmdName(type), sub = can ? $"{cost}" : "이미 있음", enabled = can && station.He3 >= cost, buy = can && station.He3 >= cost, icon = 10, tex = TypeIcon(type),
+                label = CmdName(type), sub = BlockSub(why, cost), enabled = can, buy = can, icon = 10, tex = TypeIcon(type),
                 act = () => station.BuildModule(s2, t2),
-                tipA = $"{d.Name}{(root != null ? $" ({root.Name})" : "")} 건설 · He-3 {cost} · 동력 {pw:0}",
-                tipB = root != null ? NodeStat(root) : StatText(type, d, 1),
+                tipA = $"{d.Name}{(root != null ? $" ({root.Name})" : "")} 건설 · He-3 {cost} · {(type == ModuleType.AuxPower ? $"동력 공급 +{d.Stat[0]:0}" : $"동력 {pw:0}")} · 공사 {ModuleDefs.BuildTime(type) / Mathf.Max(0.01f, station.Construction.Speed):0}초",
+                tipB = why != null && !why.StartsWith("He-3") ? "막힘: " + why : root != null ? NodeStat(root) : StatText(type, d, 1),
             };
+        }
+
+        // v066 명령 칸 아래 글: 되면 비용, 막히면 짧은 이유
+        private static string BlockSub(string why, int cost)
+        {
+            if (why == null || why.StartsWith("He-3")) return $"{cost}";
+            if (why.StartsWith("건설 모듈 Lv")) return "건설 " + why.Substring(6, 3);
+            if (why.StartsWith("작업 칸")) return "작업 칸 가득";
+            if (why.StartsWith("건설 모듈")) return "공사 멈춤";
+            return why.Length <= 6 ? why : "막힘";
         }
 
         private Cmd PageCmd(UpTrack tr)
         {
             int done = 0, total = 0;
             bool any = false;
-            foreach (UpgradeDef u in Upgrades.Track(tr))
+            bool suit = tr == UpTrack.Suit;
+            bool pick = suit ? Upgrades.Suit == SuitKind.None : Upgrades.Orion == OrionKind.None;   // v063 슈트 종류 · v065 OR-15N 갈래를 아직 안 고름
+            foreach (UpgradeDef u in suit ? Upgrades.SuitUpgrades() : Upgrades.OrionUpgrades())
             {
                 done += Upgrades.Lv(u.Code);
                 total += u.Max;
                 if (Upgrades.CanBuy(station, u, out _)) any = true;
             }
-            bool suit = tr == UpTrack.Suit;
+            if (pick) any |= suit ? Upgrades.CanChooseSuit(station, out _) : Upgrades.CanChooseOrion(station, out _);
+            SuitDef sd = Upgrades.CurrentSuit;
+            OrionDef od = Upgrades.CurrentOrion;
             return new Cmd
             {
-                label = suit ? "슈트 강화" : "OR-10N", sub = $"{done}/{total}", enabled = true, buy = any, icon = suit ? 8 : 9,
-                tex = TechIcons.Get(suit ? "SUIT" : "ORION"),   // v058 슈트·OR-10N 모델 그림
+                label = suit ? (sd != null ? sd.Short : "슈트 강화") : (od != null ? $"OR {od.Short}" : Upgrades.OrionName), sub = pick ? (suit ? "종류 선택" : "갈래 선택") : $"{done}/{total}", enabled = true, buy = any, icon = suit ? 8 : 9,
+                tex = TechIcons.Get(suit ? "SUIT" : "ORION"),   // v058 슈트·OR 모델 그림
                 act = () => cmdPage = suit ? 1 : 2,
-                tipA = suit ? "슈트 강화 창: 장갑 · 생명선 · 추진기 · 장비 숙련 · 정비" : "OR-10N 강화 창: 표적 분석 · 락온 보조 · 센서 확장 · 위협 예측",
+                tipA = suit ? (pick ? "슈트 종류 고르기: 정비형 · 전투형 · 기동형 (그 판 동안 고정)" : $"{sd.Name} 강화 창 · {sd.Passive}")
+                    : pick ? "OR-15N 갈래 고르기: 광학 센서 증강 · 자율 방어 보조 · 원격 전술 링크 (그 판 동안 고정) · 공통 보조 강화도 여기서" : $"OR-15N {od.Name} 강화 창 · {od.Passive}",
                 tipB = "단계마다 사령부 레벨이 필요 (사령부 강화 = 해금)",
             };
         }
 
-        // v057 슈트 / OR-10N 강화 창: 윗 두 줄 5칸 = 강화 · C = 뒤로 (Esc도)
+        // v063 슈트 종류 고르기: Q 정비형 · W 전투형 · E 기동형 (첫 슈트 강화, 그 판 동안 고정)
+        private void BuildSuitPick()
+        {
+            bool can = Upgrades.CanChooseSuit(station, out string why);
+            for (int i = 0; i < Upgrades.Suits.Length; i++)
+            {
+                SuitDef d = Upgrades.Suits[i];
+                Put(i, new Cmd
+                {
+                    label = d.Short, sub = can ? $"{Upgrades.SuitCost}" : why, enabled = can, buy = can, icon = d.Icon,
+                    act = () => Upgrades.ChooseSuit(station, d.Kind),
+                    tipA = $"{d.Name} · He-3 {Upgrades.SuitCost} · {d.Passive} (고르면 이 판 동안 바꿀 수 없음)",
+                    tipB = d.Desc,
+                });
+            }
+            Put(7, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "사령부 명령으로 돌아감", tipB = null });
+        }
+
+        // v065 탑승 중 고른 적·데브리: Q = OR-15N 전술 표지 (원격 전술 링크 갈래)
+        private void BuildTargetCommands(Debris tg)
+        {
+            bool link = Upgrades.Orion == OrionKind.Link, on = TacticalLink.Is(tg);
+            bool can = TacticalLink.CanMark(tg, out string why);
+            Put(0, new Cmd
+            {
+                label = "전술 표지", sub = on ? $"{TacticalLink.Left:0}초" : can ? "표지" : why, enabled = can, buy = can, on = on, icon = 7,
+                act = () => TacticalLink.Mark(tg),
+                tipA = link ? $"OR-15N 전술 표지: 요격 포탑·HERO01·드론이 이 표적부터 쏨 · 받는 피해 +{Upgrades.LinkMarkBonus * 100f:0}% · {Upgrades.LinkMarkTime:0}초 (재사용 {Upgrades.LinkCooldown:0}초)"
+                    : "OR-15N 원격 전술 링크 갈래에서 씀 (사령부 → OR-15N 강화 창에서 갈래 고르기)",
+                tipB = link ? (Upgrades.LinkAllPaths ? "다가오는 모든 적의 진로가 그려짐" : "표지한 적의 진로가 그려짐 (위협 경로 강화 = 모든 적)") : null,
+            });
+        }
+
+        // v065 OR-15N 갈래 고르기: Q 광학 · W 방어 · E 링크 (그 판 동안 고정) + A~Z = 공통 보조 강화 (갈래 없이도 삼)
+        private void BuildOrionPick()
+        {
+            bool can = Upgrades.CanChooseOrion(station, out string why);
+            for (int i = 0; i < Upgrades.Orions.Length; i++)
+            {
+                OrionDef d = Upgrades.Orions[i];
+                Put(i, new Cmd
+                {
+                    label = d.Short, sub = can ? $"{Upgrades.OrionCost}" : why, enabled = can, buy = can, icon = d.Icon,
+                    act = () => Upgrades.ChooseOrion(station, d.Kind),
+                    tipA = $"{d.Name} · He-3 {Upgrades.OrionCost} · {d.Passive} (고르면 이 판 동안 바꿀 수 없음)",
+                    tipB = d.Desc,
+                });
+            }
+            int k = 3;
+            foreach (UpgradeDef u in Upgrades.OrionUpgrades()) { if (k > 6) break; Put(k++, UpgradeCmd(u)); }
+            Put(7, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "사령부 명령으로 돌아감", tipB = null });
+        }
+
+        private Cmd UpgradeCmd(UpgradeDef u)
+        {
+            int lv = Upgrades.Lv(u.Code);
+            bool max = lv >= u.Max;
+            bool can = Upgrades.CanBuy(station, u, out string why);
+            return new Cmd
+            {
+                label = u.Name, sub = max ? "최고" : can ? $"{u.Cost[lv]}" : why, enabled = can, buy = can, icon = u.Icon, pips = lv, pipMax = u.Max,
+                act = () => Upgrades.Buy(station, u),
+                tipA = max ? $"{u.Name} · 최고 단계" : $"{u.Name} {lv + 1}단계 · He-3 {u.Cost[lv]} · 사령부 Lv{u.NeedCmd[lv]} 필요",
+                tipB = max ? u.Effect[u.Max - 1] : $"{u.Effect[lv]} · {u.Desc}",
+            };
+        }
+
+        // v057 슈트 / OR 강화 창: 윗 두 줄 5칸 = 강화 · C = 뒤로 (Esc도) · v065 OR-15N = 갈래 전용 둘 + 공통 넷 (6칸) + Z 갈래 표시
         private void BuildUpgradePage(UpTrack tr)
         {
-            int i = 0;
-            foreach (UpgradeDef u in Upgrades.Track(tr))
+            if (tr == UpTrack.Suit && Upgrades.Suit == SuitKind.None) { BuildSuitPick(); return; }   // v063
+            if (tr == UpTrack.Orion && Upgrades.Orion == OrionKind.None) { BuildOrionPick(); return; }   // v065
+            int i = 0, cap = tr == UpTrack.Orion ? 6 : 5;
+            foreach (UpgradeDef u in tr == UpTrack.Suit ? Upgrades.SuitUpgrades() : Upgrades.OrionUpgrades())
             {
-                if (i >= 5) break;
+                if (i >= cap) break;
                 UpgradeDef u2 = u;
                 int lv = Upgrades.Lv(u.Code);
                 bool max = lv >= u.Max;
@@ -410,6 +528,12 @@ namespace ProjectN
                     tipB = max ? u.Effect[u.Max - 1] : $"{u.Effect[lv]} · {u.Desc}",
                 });
             }
+            SuitDef sd = Upgrades.CurrentSuit;
+            if (tr == UpTrack.Suit && sd != null && i < 5)   // v063 입은 슈트 (누를 수 없음)
+                Put(4, new Cmd { label = sd.Short, sub = "착용 중", enabled = false, on = true, icon = sd.Icon, tipA = $"{sd.Name} · {sd.Passive}", tipB = sd.Desc });
+            OrionDef od = Upgrades.CurrentOrion;
+            if (tr == UpTrack.Orion && od != null)   // v065 고른 갈래 (누를 수 없음)
+                Put(6, new Cmd { label = od.Short, sub = "갈래", enabled = false, on = true, icon = od.Icon, tipA = $"OR-15N {od.Name} · {od.Passive}", tipB = od.Desc });
             Put(7, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "사령부 명령으로 돌아감", tipB = null });
         }
 
@@ -422,17 +546,21 @@ namespace ProjectN
                 AuxType at = AuxDefs.Order[k];
                 AuxDef d = AuxDefs.Of(at);
                 bool here = mt.AuxOf(slot) == at, there = mt.AuxOf(1 - slot) == at;   // v061 같은 종류 두 개도 됨
-                bool can = !here && !station.Dead && station.He3 >= d.Cost;
+                StationSection msec = mt.GetComponent<StationSection>();
+                string why = station.UpgradeBlock(msec, d.Cost);   // v066 장착도 건설 모듈이 함 (6초)
+                bool can = !here && why == null;
                 Put(k, new Cmd
                 {
-                    label = d.Short, sub = here ? "장착됨" : $"{d.Cost}", enabled = can, buy = can, on = here, icon = d.Attack ? 10 : 1,
+                    label = d.Short, sub = here ? "장착됨" : BlockSub(why, d.Cost), enabled = can, buy = can, on = here, icon = d.Attack ? 10 : 1,
                     tex = TechIcons.ForAux(at),
                     act = () =>
                     {
                         if (!station.SpendHe3(d.Cost)) return;
-                        mt.SetAux(slot, at);
-                        Sfx.Play("st.upgrade");
-                        Comms.Say($"보조 모듈 장착: {d.Name} ({key}). {d.Role}.", CommsKind.Info, 3.5f);
+                        station.Construction.Add(Construction.Kind.Aux, msec, ModuleDefs.AuxAttachTime, d.Cost, $"{d.Name} ({key})", () =>
+                        {
+                            mt.SetAux(slot, at);
+                            Comms.Say($"보조 모듈 장착: {d.Name} ({key}). {d.Role}.", CommsKind.Info, 3.5f);
+                        });
                         cmdPage = 0;
                     },
                     tipA = $"{key} 자리 · {d.Name} ({(d.Attack ? "공격" : "방어")}) · He-3 {d.Cost}" + (there ? $" · {other} 자리와 같은 종류 (둘 다 씀)" : ""),
@@ -455,6 +583,7 @@ namespace ProjectN
             cmds.Clear();
             ModuleSlot slot = player.Selected;
             if (slot != cmdPageOf) { cmdPageOf = slot; cmdPage = 0; }
+            if (slot == null && player.SelectedTarget != null && !station.Dead) { BuildTargetCommands(player.SelectedTarget); return; }   // v065 고른 적 = 전술 표지
             if (slot == null || station.Dead) return;
             StationSection m = slot.Module;
             if (m != null && cmdPage >= 3)
@@ -481,9 +610,9 @@ namespace ProjectN
                     StationSection m2 = m;
                     Put(i, new Cmd
                     {
-                        label = kid.Name, sub = intact ? $"{kid.Cost}" : "수리 먼저", enabled = station.CanUpgradeTo(m, kid), buy = station.CanUpgradeTo(m, kid), icon = kids.Count > 1 ? 11 : 0, tex = TechIcons.Get(kid.Code),   // v057 '갈래 A' 대신 이름
+                        label = kid.Name, sub = BlockSub(station.UpgradeBlock(m, Upgrades.Price(kid.Cost)), Upgrades.Price(kid.Cost)), enabled = station.CanUpgradeTo(m, kid), buy = station.CanUpgradeTo(m, kid), icon = kids.Count > 1 ? 11 : 0, tex = TechIcons.Get(kid.Code),   // v057 '갈래 A' 대신 이름
                         act = () => station.UpgradeTo(m2, kid),
-                        tipA = $"→ {kid.Name} · He-3 {kid.Cost}" + (kids.Count > 1 ? " (되돌릴 수 없음)" : ""),
+                        tipA = $"→ {kid.Name} · He-3 {Upgrades.Price(kid.Cost)}" + (kids.Count > 1 ? " (되돌릴 수 없음)" : ""),
                         tipB = $"{kid.Desc} · {NodeStat(kid)}",
                     });
                 }
@@ -497,10 +626,10 @@ namespace ProjectN
                 string mk2 = ModuleDefs.IsManned(m.Type) && m.Level + 1 == TurretModel.Mk2Level && TurretModel.CodeOf(m.Type, TurretModel.Mk2Level) != TurretModel.CodeOf(m.Type) ? " · 강화판 모델" : "";
                 Put(0, new Cmd
                 {
-                    label = maxed ? "최고" : $"{(m.IsHub ? "사령부" : ShortName(m))} Lv{m.Level + 1}", sub = maxed ? $"Lv{m.Level}" : intact ? $"{cost}" : "수리 먼저", enabled = station.CanUpgrade(m), buy = station.CanUpgrade(m), icon = 0,   // v057 모듈 이름
+                    label = maxed ? "최고" : $"{(m.IsHub ? "사령부" : ShortName(m))} Lv{m.Level + 1}", sub = maxed ? $"Lv{m.Level}" : BlockSub(station.UpgradeBlock(m, cost), cost), enabled = station.CanUpgrade(m), buy = station.CanUpgrade(m), icon = 0,   // v057 모듈 이름
                     tex = preview != null && preview.Ready ? preview.Texture : null,   // 레벨 강화: 그 모듈 초상화
                     act = () => station.Upgrade(m2),
-                    tipA = maxed ? "최고 레벨" : $"→ Lv{m.Level + 1} · He-3 {cost}{mk2}",
+                    tipA = maxed ? "최고 레벨" : $"→ Lv{m.Level + 1} · He-3 {cost}{mk2}" + (m.IsBuilder ? " · 즉시" : $" · 공사 {ModuleDefs.UpgradeTime(m.Type) / Mathf.Max(0.01f, station.Construction.Speed):0}초"),
                     tipB = maxed ? null : m.IsHub ? "해금: " + Station.CommandPerk(m.Level + 1) : StatText(m.Type, m.Def, m.Level + 1),
                 });
             }
@@ -588,6 +717,39 @@ namespace ProjectN
                     tipA = "HERO01에 타서 격납고에서 발진 · 직접 조종", tipB = hb ?? "WASD 이동 · Space/Ctrl 위아래 · Shift 부스트 · 좌클릭 기관포 · V·휠 시점 · F 자동 귀환",
                 });
             }
+            // v064 대형 모듈: 무기고 = 보급 안내 · 위상 방벽 = 실드 · 드론 베이 = W 임무 바꾸기 (자동 → 방공 → 수리)
+            ArmoryModule am = m.GetComponent<ArmoryModule>();
+            if (am != null)
+                Put(1, new Cmd
+                {
+                    label = "상점", sub = am.Near ? "보충 중" : "선외", enabled = false, icon = 1,
+                    tipA = "선외 활동 중 무기고를 가까이에서 겨누고 F = 무기·소모품·강화 상점 · 20m 안 = 탄약·절단기 자동 보충", tipB = am.StatusText,
+                });
+            DomeShieldModule dm = m.GetComponent<DomeShieldModule>();
+            if (dm != null)
+                Put(1, new Cmd
+                {
+                    label = "돔 실드", sub = dm.BrokenLeft > 0f ? $"재전개 {dm.BrokenLeft:0}초" : $"{dm.Shield01 * 100f:0}%", enabled = false, on = DomeShieldModule.Up == dm, icon = 6,
+                    tipA = $"정거장 위쪽 반구 돔 실드 (반지름 {dm.Radius:0}m) · 위에서 오는 데브리·적 탄·광선을 막음", tipB = dm.StatusText,
+                });
+            if (dm != null)
+                Put(2, new Cmd   // v066 능동 과충전
+                {
+                    label = "과충전", sub = dm.OverBlock ?? "준비", enabled = dm.OverBlock == null, buy = dm.OverBlock == null, on = dm.Overcharged, icon = 6,
+                    act = () => dm.Overcharge(),
+                    tipA = $"{DomeShieldModule.OverTime:0}초 동안 실드가 받는 피해 95% 흡수 + 작은 적 탄 소멸 · 동력 +{DomeShieldModule.OverPower:0} · 재사용 {DomeShieldModule.OverCd:0}초", tipB = dm.StatusText,
+                });
+            DroneBayModule db = m.GetComponent<DroneBayModule>();
+            if (db != null)
+            {
+                Put(1, new Cmd
+                {
+                    label = "임무", sub = DroneBayModule.DutyName(db.Duty), enabled = true, icon = 5,
+                    act = () => db.CycleDuty(),
+                    tipA = "드론 임무 바꾸기: 자동(위협이 있으면 방공, 없으면 수리) → 방공 → 수리", tipB = db.StatusText,
+                });
+                Put(2, new Cmd { label = "드론", sub = $"{db.Alive}/{db.Total}", enabled = false, icon = 3, tipA = "배터리가 닳으면 돌아와 충전 · 잃으면 14초 뒤 새로 보충", tipB = db.StatusText });
+            }
             if (!m.IsCore)
             {
                 StationSection m2 = m;
@@ -634,6 +796,19 @@ namespace ProjectN
             }
             if (GB.Pressed(Key.Tab)) SelectNext();
             if (GB.Pressed(Key.F)) { Sfx.Play("ui.click"); player.RequestEva(); }   // v059 선외 활동 = F (탑승도 F)
+            if (GB.Pressed(Key.C)) CancelSelectedJob();   // v069 공사 중인 모듈·건설 모듈을 고르고 C = 공사 취소 (전액 환급)
+        }
+
+        private void CancelSelectedJob()
+        {
+            StationSection m = player.Selected != null ? player.Selected.Module : null;
+            Construction cn = station.Construction;
+            if (m == null || cn == null) return;
+            Construction.Job j = cn.JobOf(m);
+            if (j == null && m.IsBuilder && cn.Jobs.Count > 0) j = cn.Jobs[cn.Jobs.Count - 1];
+            if (j == null) return;
+            if (j.Kind == Construction.Kind.Build && j.Target == m) player.Selected = m.Slot;
+            cn.Cancel(j);
         }
 
         // Tab: 다음 모듈 (자리 순서대로, 지은 것만)
@@ -704,7 +879,7 @@ namespace ProjectN
             Cmd eva = new Cmd { label = "선외 활동", sub = orbit.EvaLocked ? $"{orbit.EvaLockUntil - Time.time:0}초" : tp ? "3인칭" : "1인칭", enabled = !orbit.EvaLocked, icon = 8, act = () => player.RequestEva(), tipA = "선외 활동 (F): 에어록으로 나가 직접 싸움 · 나가서 V = 1인칭/3인칭", tipB = "돌아올 땐 사령부를 겨누고 F (B = 생명선 회수) · 유인 포탑도 겨누고 F" };
             CmdButton(new Rect(ox + 2f * (b + gap), oy + 2f * (b + gap), b, b), "F", eva, k);
             uiRects.Add(r);
-            if (cmdPage != 0) Text(new Rect(r.x + 4f * k, r.y - uS * 1.6f, r.width * 0.5f, uS * 1.5f), cmdPage == 1 ? "슈트 강화" : cmdPage == 2 ? "OR-10N 강화" : cmdPage == 3 ? "보조 모듈 Q" : "보조 모듈 E", small, Accent, TextAnchor.MiddleLeft);   // v059 오른쪽은 Tab 탭
+            if (cmdPage != 0) Text(new Rect(r.x + 4f * k, r.y - uS * 1.6f, r.width * 0.5f, uS * 1.5f), cmdPage == 1 ? "슈트 강화" : cmdPage == 2 ? "OR-15N 강화" : cmdPage == 3 ? "보조 모듈 Q" : "보조 모듈 E", small, Accent, TextAnchor.MiddleLeft);   // v059 오른쪽은 Tab 탭
             DrawCmdTip(k);
         }
 

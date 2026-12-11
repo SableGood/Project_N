@@ -15,7 +15,7 @@ namespace ProjectN
     //   v060 각진 방벽: 모듈에서 조준 방향으로 푸른 레이저 네 줄 → 사거리 끝에서 사각형, 면은 반투명
     //   v061 포탑 회전축 앞 34m(예전 모듈 앞 24m) · 한 변 44m(예전 32m) — 포탑이 다 가려지게
     //  v060 모델은 정면 수평이 기본 (블렌더의 기운 축을 풀어 내보냄) · 재사용·재장전 중엔 위로 90° 꺾음
-    //  AUX_6 EMP 방전기     : 0.6초 충전 뒤 110m 안 적을 4.5초 무력화 (대형 함선은 짧게) · 적 탄 소거 · 외벽에 붙은 적을 떨어뜨림
+    //  AUX_6 EMP 방전기     : 0.6초 충전 뒤 50m 안 적을 4.5초 무력화 (대형 함선은 짧게) · 적 탄 소거 · 외벽에 붙은 적을 떨어뜨림
     //  자리·크기는 임시 (사용자 피드백 대기) — 모델 JSON의 auxMounts 두 곳에 1.35배
     public enum AuxType { None, Vls, Micro, Cannon, Jammer, Barrier, Emp }
 
@@ -35,9 +35,9 @@ namespace ProjectN
         {
             new AuxDef { Name = "없음", Short = "비어 있음" },
             new AuxDef { Name = "VLS 포드", Short = "VLS", Attack = true, Cost = 220, Role = "단일 타격 보강",
-                Desc = "누르고 있으면 ( ) 조준 선 안 큰 적 하나를 잠그고, 떼면 고위력 미사일 2발 (재사용 9초)" },
+                Desc = "누르고 있으면 ( ) 조준 선 안 큰 적 하나를 타겟팅하고, 떼면 고위력 미사일 2발 (재사용 9초)" },
             new AuxDef { Name = "마이크로 런처", Short = "마이크로", Attack = true, Cost = 200, Role = "다수 요격 보강",
-                Desc = "누르고 있으면 ( ) 조준 선 안 적을 8까지 잠그고, 떼면 소형 추적 미사일 16발을 나눠 쏨 (재사용 10초)" },
+                Desc = "누르고 있으면 ( ) 조준 선 안 적을 8까지 타겟팅하고, 떼면 소형 추적 미사일 16발을 나눠 쏨 (재사용 10초)" },
             new AuxDef { Name = "증설 기관포", Short = "기관포", Attack = true, Cost = 180, Role = "재장전 공백 대응",
                 Desc = "누르고 있으면 즉발 연사 · 탄창 40발, 다 쓰면 3초 재장전 (중근거리 자기방어)" },
             new AuxDef { Name = "능동 교란체", Short = "교란", Attack = false, Cost = 200, Role = "탄막 방어",
@@ -45,7 +45,7 @@ namespace ProjectN
             new AuxDef { Name = "위상 방벽", Short = "방벽", Attack = false, Cost = 240, Role = "정면 빔·레일 방어",
                 Desc = "누르고 있는 동안 정면에 방벽 전개 · 빔·레일·탄을 대신 막음 (에너지 4.5초, 놓으면 다시 참)" },
             new AuxDef { Name = "EMP 방전기", Short = "EMP", Attack = false, Cost = 220, Role = "침투·정전 위기 대응",
-                Desc = "110m 안 적을 4.5초 무력화 · 적 탄 소거 · 외벽에 붙은 적을 떨어뜨림 (재사용 25초)" },
+                Desc = "50m 안 적을 4.5초 무력화 · 적 탄 소거 · 외벽에 붙은 적을 떨어뜨림 (재사용 25초)" },
         };
         public static AuxDef Of(AuxType t) => all[Mathf.Clamp((int)t, 0, all.Length - 1)];
         public static string Code(AuxType t) => TurretModel.AuxCode((int)t);
@@ -69,8 +69,8 @@ namespace ProjectN
             d.c = c; d.n = n; d.r = r; d.u = u; d.h = h;
         }
 
-        // 막히는지만 (그림용, 에너지·불꽃 없음)
-        public static bool Test(Vector3 a, Vector3 b, out Vector3 at) => Hit(a, b, out at, out _);
+        // 막히는지만 (그림용, 에너지·불꽃 없음). v064 위쪽 반구 돔 실드(DomeShieldModule)도
+        public static bool Test(Vector3 a, Vector3 b, out Vector3 at) => Hit(a, b, out at, out _) || (DomeShieldModule.Up != null && DomeShieldModule.Up.Segment(a, b, out at));
 
         private static bool Hit(Vector3 a, Vector3 b, out Vector3 at, out TurretAux who)
         {
@@ -95,12 +95,13 @@ namespace ProjectN
         // a(쏜 곳) → b(맞을 곳). 앞면(바깥)에서 들어오는 것만 · 막으면 방벽 에너지가 닳고 불꽃
         public static bool Cross(Vector3 a, Vector3 b, out Vector3 at, float dmg = 0f)
         {
-            if (!Hit(a, b, out at, out TurretAux who)) return false;
-            who.Absorb(at, dmg);
-            return true;
+            if (Hit(a, b, out at, out TurretAux who)) { who.Absorb(at, dmg); return true; }
+            DomeShieldModule dome = DomeShieldModule.Up;   // v064 돔 실드: 돔 밖에서 안으로 들어오면 막음
+            if (dome != null && dome.Segment(a, b, out at)) { dome.Absorb(at, dmg); return true; }
+            return false;
         }
 
-        public static bool Any => rects.Count > 0;
+        public static bool Any => rects.Count > 0 || DomeShieldModule.Up != null;
     }
 
     public class TurretAux : MonoBehaviour
@@ -147,12 +148,13 @@ namespace ProjectN
         private int jamShot = -1;          // -1 쉼 · 0~3 네 방향 차례
         private float jamPause, jamSettle;
 
-        private const float VlsCd = 9f, VlsDmg = 380f, MicroCd = 10f, MicroDmg = 30f, CannonRate = 9f, CannonDmg = 24f, CannonReload = 3f, CannonRange = 140f;
+        // v066 너프: VLS 380 → 250 · 기관포 9발×24 → 6발×14 · EMP 반경 110 → 50m
+        private const float VlsCd = 9f, VlsDmg = 250f, MicroCd = 10f, MicroDmg = 30f, CannonRate = 6f, CannonDmg = 14f, CannonReload = 3f, CannonRange = 140f;
         private const int CannonMag = 40, MicroCount = 16, MicroTargets = 8;
         private const float VlsLockTime = 0.5f, MicroLockTime = 0.15f;
         private const float JamTime = 6f, JamCd = 20f, JamRadius = 160f, JamElev = 30f, JamHold = 0.16f, JamShell = 36f, JamFuse = 0.42f;
         private const float BarrierTime = 4.5f, BarrierRegen = 12f, BarrierDist = 34f, BarrierHalf = 22f;
-        private const float EmpCharge = 0.6f, EmpCd = 25f, EmpRadius = 110f, EmpStun = 4.5f, EmpDmg = 40f;
+        private const float EmpCharge = 0.6f, EmpCd = 25f, EmpRadius = 50f, EmpStun = 4.5f, EmpDmg = 40f;
         private static readonly Color Blue = new Color(0.35f, 0.7f, 1f), Spark = new Color(1f, 0.82f, 0.45f);
 
         public void Init(MannedTurret t, AuxType type, TurretModel.Rig r, int slot)
@@ -308,10 +310,10 @@ namespace ProjectN
                 else Launch(Muzzle(muzzleIx++), d, MicroDmg, 2.5f, 0.5f, 0.6f);
             }
             if (plan.Count > 0) { Ready = false; Bar01 = 0f; Status = "발사 중"; return; }
-            Cooldown(now, cd, vls ? "준비 · 누르고 잠금 → 떼면 발사" : "준비 · 누르고 잠금 → 떼면 16발");
+            Cooldown(now, cd, vls ? "준비 · 누르고 타겟팅 → 떼면 발사" : "준비 · 누르고 타겟팅 → 떼면 16발");
             if (locking)
             {
-                Status = $"잠금 {locks.Count}/{MaxLocks} · 떼면 발사";
+                Status = $"타겟팅 {locks.Count}/{MaxLocks} · 떼면 발사";
                 if (!held || !live)
                 {
                     locking = false;

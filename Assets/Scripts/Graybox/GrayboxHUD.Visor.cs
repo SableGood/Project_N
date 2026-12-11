@@ -193,6 +193,8 @@ namespace ProjectN
             Arc(cx, cy, R, true, s01, sc, k);
             float ax = R * 0.891f, ay = cy - R * 0.454f - uS * 1.7f;   // 호 위끝(27°) 바로 위
             Text(new Rect(cx - ax - uL * 4f, ay, uL * 8f, uS * 1.5f), $"슈트 {player.SuitHp:0}", small, sc, TextAnchor.MiddleCenter);
+            if (TetherPlayer.ShieldMax > 0f)   // v064 무기고 개인 방어막 (슈트 글 위)
+                Text(new Rect(cx - ax - uL * 4f, ay - uS * 1.4f, uL * 8f, uS * 1.5f), $"방어막 {player.Shield:0}", small, player.Shield > 0.5f ? new Color(0.5f, 0.85f, 1f) : Dim, TextAnchor.MiddleCenter);
             // 오른쪽 호: 탄창 (v055) — 재장전이면 주황으로 차오름 · 레일건 차지 · 절단기 게이지 · 4분의 1 밑이면 주황
             WeaponDef w = player.Weapon;
             float a01;
@@ -225,9 +227,8 @@ namespace ProjectN
             }
             Arc(cx, cy, R, false, a01, acol, k);
             Text(new Rect(cx + ax - uL * 4f, ay, uL * 8f, uS * 1.5f), atx, small, acol, TextAnchor.MiddleCenter);
-            // 조준점 오른쪽 아래: 속도 · 표적
-            float tx = cx + R * 0.42f, ty = cy + R * 0.38f, lh = uS * 1.5f;
-            Text(new Rect(tx, ty, uL * 12f, lh), $"속도 {player.Speed:0.0} m/s", small, Dim, TextAnchor.MiddleLeft);
+            // 조준점 오른쪽 아래: 표적 (v069 속도 표시 뺌)
+            float tx = cx + R * 0.42f, lh = uS * 1.5f, ty = cy + R * 0.38f - lh;
             Debris a = player.AimDebris;
             if (a != null && a.Alive)
             {
