@@ -56,7 +56,7 @@ namespace ProjectN
             tp.Init(orbit, station);
             orbit.Init(tp, station.transform);
             var pixel = camGo.AddComponent<PixelRender>();
-            stars.Init(cam, pixel);
+            stars?.Init(cam, pixel);   // v075 배경 사진이 있으면 점 별 없음
 
             var spawner = new GameObject("DebrisSpawner").AddComponent<DebrisSpawner>();
             spawner.station = station;
@@ -123,7 +123,9 @@ namespace ProjectN
             GameObject triton = GB.SphereHi("Triton", root, td * 3500f, 220f, DebrisArt.Triton(), Quaternion.LookRotation(-td, Vector3.up).eulerAngles, 64);
             triton.AddComponent<TritonApproach>().Init(td);   // v027 시간이 갈수록 정거장 위로 다가옴 (20분에 코앞)
 
-            StarField stars = StarField.Build(root, 500);   // v028 별 절반 (1000 → 500)
+            // v075 배경 우주 사진(SkyDome · F7 = 바꾸기)이 있으면 그걸로, 없으면 예전 점 별
+            SkyDome sky = SkyDome.Build(root, -sunFwd);
+            StarField stars = sky == null ? StarField.Build(root, 500) : null;   // v028 별 절반 (1000 → 500)
             GB.SetLayer(root.gameObject, GB.BackdropLayer);
             return stars;
         }

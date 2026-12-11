@@ -195,6 +195,7 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 트리톤 대륙판 = TritonBreak.MakePlates (원래 구 삼각형을 씨앗 방향별로 나눈 두꺼운 껍데기, 바깥 = 트리톤 재질 · 옆벽/안쪽 = 핵 재질) + TritonPlate.SetProgress. 경계 판정은 이음매·극 꼭짓점을 위치로 합쳐서.
 - 배경(Backdrop 레이어)은 정거장보다 먼저 따로 그려져 정거장이 늘 위에 보임 → 배경이 정거장을 가려야 할 땐 같은 메시를 정거장 레이어에 '깊이만'(URP Unlit · Blend Zero/One · ZWrite · 큐 1990) 그림 (TritonBreak.SetOccluder).
 - 트리톤 텍스처 = Resources/Triton (색·높이·법선) → TritonArt (높이 맵은 가림 맵으로 · 속 3종은 언릿). 새 텍스처는 .meta를 같이 만들어 넣음 (법선 맵 textureType 1 · 높이/법선 sRGB 0).
+- 텍스처 .meta 틀(Planet/Neptune.png.meta)은 DefaultTexturePlatform이 무압축(textureCompression 0)임 → 복사할 땐 1(보통)이나 2(BC7)로 바꿀 것. 배경 사진 = Resources/Sky + SkyDome (F7).
 - 죽은 적은 그 프레임에 Destroy됨 → 참조로 생사를 볼 땐 `x != null && x.Alive`가 거짓인지(살아 있음 아님)로 판정, `x != null && !x.Alive`는 영영 참이 안 됨.
 
 ## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)
