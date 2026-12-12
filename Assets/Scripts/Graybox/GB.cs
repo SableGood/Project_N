@@ -66,6 +66,7 @@ namespace ProjectN
             mesh.normals = n;
             mesh.uv = uv;
             mesh.triangles = tri;
+            mesh.RecalculateTangents();   // v076 법선 맵이 먹으려면 탄젠트가 있어야 함 (없으면 평평하게 보임)
             mesh.RecalculateBounds();
             spheres[seg] = mesh;
             return mesh;

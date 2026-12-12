@@ -196,6 +196,9 @@ namespace ProjectN
 
         void LateUpdate()
         {
+            // v077 로슈 컷씬 동안 1인칭 무기·팔(카메라에 붙어 있음)을 숨김 → 끝나면 다시
+            bool fpShow = Mode == View.Fp && !RocheCinematic.CamOn;
+            if (fpRoot.gameObject.activeSelf != fpShow) fpRoot.gameObject.SetActive(fpShow);
             bool paused = GrayboxHUD.Paused;
             if (!paused && cutPhase == 0 && Eva && GB.Pressed(Key.V)) RequestMode(Mode == View.Fp ? View.Tp : View.Fp);   // v055 V = 1인칭 ↔ 3인칭 (선외 활동 중)
             if (!paused && cutPhase == 0 && Mode == View.Pilot && GB.Pressed(Key.V)) TogglePilotView();   // v061

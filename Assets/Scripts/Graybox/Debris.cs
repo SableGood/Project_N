@@ -19,6 +19,9 @@ namespace ProjectN
         private static void ResetStatics() { All.Clear(); }
 
         public float Size { get; protected set; }
+        // v077 내구도·부딪혀 주는 피해·무게의 기준 크기 (보이는·맞히는 크기 Size와 따로: 데브리를 크게 보여도 밸런스는 그대로) · 적은 Size 그대로
+        public float Power => power > 0f ? power : Size;
+        protected float power;
         public bool IsChunk { get; protected set; }
         public virtual TargetKind Kind => TargetKind.Debris;
         public virtual Vector3 Velocity => rb != null ? rb.linearVelocity : Vector3.zero;
@@ -42,13 +45,15 @@ namespace ProjectN
         // 지금 걸린 감속 (감속장·제압 중 센 것, 최대 90%)
         protected float SlowNow => Mathf.Min(0.9f, Mathf.Max(Time.time < slowUntil ? slowWant : 0f, Time.time < timedSlowUntil ? timedSlow : 0f));
 
-        public static Debris Spawn(Station st, Vector3 pos, Vector3 vel, float size, bool chunk, Material mat, Color burst)
+        // v077 visual = 보이는·맞히는 크기 배율 (size는 내구도·피해 기준)
+        public static Debris Spawn(Station st, Vector3 pos, Vector3 vel, float size, bool chunk, Material mat, Color burst, float visual = 1f)
         {
+            float vs = size * Mathf.Max(0.1f, visual);
             // 각진 파편 메시 (DebrisArt) + 같은 모양의 볼록 충돌체
             var go = new GameObject(chunk ? "TritonChunk" : "Debris");
             go.layer = GB.DebrisLayer;
             go.transform.SetPositionAndRotation(pos, Random.rotation);
-            go.transform.localScale = new Vector3(size * Random.Range(0.7f, 1.3f), size * Random.Range(0.6f, 1.1f), size * Random.Range(0.7f, 1.3f));
+            go.transform.localScale = new Vector3(vs * Random.Range(0.7f, 1.3f), vs * Random.Range(0.6f, 1.1f), vs * Random.Range(0.7f, 1.3f));
             Mesh mesh = DebrisArt.RandomMesh(chunk);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = mat;
@@ -65,7 +70,8 @@ namespace ProjectN
             d.rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             d.rb.linearVelocity = vel;
             d.rb.angularVelocity = Random.insideUnitSphere * 1.5f;
-            d.Size = size;
+            d.Size = vs;
+            d.power = size;
             d.IsChunk = chunk;
             d.hp = d.maxHp = chunk ? 260f : 20f + size * 25f;
             d.station = st;
@@ -151,7 +157,7 @@ namespace ProjectN
                 sec = slot.Module != null ? slot.Module : slot.Station.Core;
             }
             float soft = (Time.time < impactUntil ? impactMul : 1f) * (sec != null && sec.Station != null ? sec.Station.CollisionMul : 1f);   // v042 잉여 추력 보너스
-            if (sec != null) sec.Damage((IsChunk ? ModuleDefs.ChunkImpact : 12f) * Size * soft, c.contactCount > 0 ? c.GetContact(0).point : transform.position, c.relativeVelocity.sqrMagnitude > 0.01f ? -c.relativeVelocity : Vector3.zero, Mathf.Clamp(Size, 0.7f, 2.5f));   // 맞은 모듈만 깎임
+            if (sec != null) sec.Damage((IsChunk ? ModuleDefs.ChunkImpact : 12f) * Power * soft, c.contactCount > 0 ? c.GetContact(0).point : transform.position, c.relativeVelocity.sqrMagnitude > 0.01f ? -c.relativeVelocity : Vector3.zero, Mathf.Clamp(Size, 0.7f, 2.5f));   // 맞은 모듈만 깎임
             GrayboxFx.Burst(transform.position, Size, burstColor);
             Destroy(gameObject);
         }

@@ -68,7 +68,11 @@ namespace ProjectN
         };
         public const float StageBossAt = 780f, LullFrom = 750f;
 
-        private float t0, next, rocheEnd = -99f, nextInfEnemy, nextInfElite, nextInfBoss;
+        // v077 데브리가 작아 맞히기 어려웠음 → 보이는·맞히는 크기 두 배 (내구도·부딪혀 주는 피해는 그대로: Debris.Power)
+        //  무한 모드는 개수 두 배 · 크기 또 두 배 · 가끔 거대 덩어리 (InfGiant초마다 · 보이는 크기 20~40m · 내구도 ×4)
+        public const float VisualMul = 2f, InfSizeMul = 2f, InfGiantMin = 25f, InfGiantMax = 45f, InfGiantFirst = 45f, InfGiantHp = 4f;
+        public const int InfCountMul = 2, InfAliveCap = 90;
+        private float t0, next, rocheEnd = -99f, nextInfEnemy, nextInfElite, nextInfBoss, nextGiant;
         private int waveIx, testId, bossCount, overflow, infCount;
         private bool bossSpawned;
         private Pending pending;
@@ -201,6 +205,7 @@ namespace ProjectN
             RocheCinematic.Play(station, () =>
             {
                 rocheEnd = Time.time + 1.5f;
+                nextGiant = rocheEnd + InfGiantFirst;
                 nextInfEnemy = rocheEnd + 120f;
                 nextInfElite = rocheEnd + 150f;
                 nextInfBoss = rocheEnd + 240f;
@@ -220,17 +225,29 @@ namespace ProjectN
                 next = now + Mathf.Max(0.15f, 0.9f * Mathf.Pow(0.85f, mins)) * Random.Range(0.8f, 1.2f);
                 int alive = 0;
                 foreach (Debris d in Debris.All) if (d != null && d.Kind == TargetKind.Debris) alive++;
-                int burst = 1 + Mathf.FloorToInt(mins / 3f);
+                int burst = (1 + Mathf.FloorToInt(mins / 3f)) * InfCountMul;   // v077 개수 두 배
                 for (int b = 0; b < burst; b++)
                 {
-                    if (alive >= 90) { overflow = Mathf.Min(overflow + 1, 30); break; }
+                    if (alive >= InfAliveCap * InfCountMul) { overflow = Mathf.Min(overflow + 1, 30); break; }
                     float grow = Mathf.Lerp(1f, 2f, Mathf.Clamp01(ti / 480f)) * (1f + 0.04f * overflow);
                     float fast = Mathf.Min(2.2f, 1f + 0.08f * mins) * (1f + 0.03f * overflow);
                     bool chunk = Random.value < Mathf.Min(0.6f, 0.08f + 0.05f * mins);
-                    Debris nd = SpawnAt(station.transform.position + TritonDir() * (spawnRadius + Random.Range(0f, 20f)), chunk, -1f, grow, fast);
+                    Debris nd = SpawnAt(station.transform.position + TritonDir() * (spawnRadius + Random.Range(0f, 20f)), chunk, -1f, grow, fast, VisualMul * InfSizeMul);
                     if (nd != null) nd.Toughen(1f + 0.25f * mins);
                     alive++;
                     overflow = Mathf.Max(0, overflow - 1);
+                }
+            }
+            // v077 거대 덩어리: 느리고 아주 단단함
+            if (now >= nextGiant)
+            {
+                nextGiant = now + Random.Range(InfGiantMin, InfGiantMax);
+                float grow = Mathf.Lerp(1f, 1.5f, Mathf.Clamp01(ti / 480f));
+                Debris g = SpawnAt(station.transform.position + TritonDir() * (spawnRadius + 30f), true, Random.Range(5f, 6.5f) * grow, 1f, Random.Range(0.45f, 0.65f) * Mathf.Min(2.2f, 1f + 0.08f * mins), VisualMul * InfSizeMul);
+                if (g != null)
+                {
+                    g.Toughen((1f + 0.25f * mins) * InfGiantHp);
+                    Alerts.Push("거대 트리톤 덩어리 접근", new Color(1f, 0.6f, 0.4f));
                 }
             }
             if (pending != null && now >= pending.At) { System.Action r = pending.Run; pending = null; r(); }
@@ -378,7 +395,7 @@ namespace ProjectN
         }
 
         // size < 0 이면 평소 크기 범위에서
-        private Debris SpawnAt(Vector3 pos, bool chunk, float sizeWant, float grow = 1f, float fast = 1f)
+        private Debris SpawnAt(Vector3 pos, bool chunk, float sizeWant, float grow = 1f, float fast = 1f, float visual = VisualMul)
         {
             Vector3 target = station.RandomTarget();
             float speed = (chunk ? Random.Range(3.5f, 5f) : Random.Range(6f, 11f)) * fast;
@@ -386,7 +403,7 @@ namespace ProjectN
             bool isIce = !chunk && Random.value < 0.35f;
             Material m = chunk ? DebrisArt.Chunk() : isIce ? DebrisArt.Ice() : DebrisArt.Rock();   // 얼음 텍스처 한 장의 채도·명도 변형
             Color burst = chunk ? new Color(0.85f, 0.75f, 0.75f) : isIce ? new Color(0.85f, 0.92f, 1f) : new Color(0.6f, 0.6f, 0.62f);
-            Debris d = Debris.Spawn(station, pos, (target - pos).normalized * speed, size, chunk, m, burst);
+            Debris d = Debris.Spawn(station, pos, (target - pos).normalized * speed, size, chunk, m, burst, visual);
             if (d != null) d.gameObject.AddComponent<GrowIn>();   // v050 갑자기 생기지 않게 0.6초에 걸쳐 커짐
             return d;
         }

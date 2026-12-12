@@ -16,11 +16,13 @@ namespace ProjectN
     public static class TritonArt
     {
         public static readonly Vector2 CrustTile = new Vector2(4f, 2f);   // 지름 440m 구에서 한 장 ≈ 345m
-        private static Material surface, cracking, shattering, debris, mantleLit, mantle, cryo, rock, wound;
+        //  v077 너무 밝았음 → 겉면 반사율을 낮춤 · 속(얼음 맨틀)은 겉면보다 어둡게 (갈라진 속이 어두워야 직관적)
+        public const float Albedo = 0.64f, MantleAlbedo = 0.4f;
+        private static Material surface, cracking, shattering, debris, mantleLit, mantle, cryo, rock, wound, crackGlow;
         private static Shader litSh, unlitSh;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { surface = cracking = shattering = debris = mantleLit = mantle = cryo = rock = wound = null; }
+        private static void ResetStatics() { surface = cracking = shattering = debris = mantleLit = mantle = cryo = rock = wound = crackGlow = null; }
 
         private static Texture2D Tex(string n) => Resources.Load<Texture2D>("Triton/triton_" + n);
 
@@ -31,9 +33,10 @@ namespace ProjectN
             if (litSh == null) litSh = Shader.Find("Universal Render Pipeline/Lit");
             var m = new Material(litSh) { name = "Triton_" + n };
             m.SetTexture("_BaseMap", albedo);
-            m.SetColor("_BaseColor", Color.white);
+            m.SetColor("_BaseColor", new Color(Albedo, Albedo, Albedo, 1f));
             m.SetFloat("_Smoothness", smooth);
             m.SetFloat("_Metallic", 0f);
+            NoEnvReflection(m);
             Texture2D nrm = Tex(n + "_normal");
             if (nrm != null)
             {
@@ -50,6 +53,13 @@ namespace ProjectN
             }
             m.SetTextureScale("_BaseMap", tile);
             return m;
+        }
+
+        // v076 하늘상자가 없어 기본 반사가 밋밋한 회색 → 우주의 천체가 뿌옇게 떠 보임 → 환경 반사 끔
+        private static void NoEnvReflection(Material m)
+        {
+            m.SetFloat("_EnvironmentReflections", 0f);
+            m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
         }
 
         private static Material Flat(string n, Vector2 tile, float bright)
@@ -70,6 +80,7 @@ namespace ProjectN
         public static Material Debris() => debris != null ? debris : debris = Crust("debris", Vector2.one, 0.1f, 0.5f);
 
         // 깊이 깎인 자리: 얼음 맨틀 · 빛을 받되(골이 보이게) 그늘에서도 보이게 발광을 조금
+        //  v077 겉면보다 어둡게 (반사율 0.4 · 발광 0.32 → 0.07) · 컷 C 판 단면·옆벽도 이것
         public static Material MantleLit()
         {
             if (mantleLit != null) return mantleLit;
@@ -78,10 +89,11 @@ namespace ProjectN
             if (litSh == null) litSh = Shader.Find("Universal Render Pipeline/Lit");
             var m = new Material(litSh) { name = "Triton_ice_mantle_lit" };
             m.SetTexture("_BaseMap", t);
-            m.SetColor("_BaseColor", Color.white);
-            m.SetFloat("_Smoothness", 0.35f);
+            m.SetColor("_BaseColor", new Color(MantleAlbedo, MantleAlbedo * 1.03f, MantleAlbedo * 1.1f, 1f));
+            m.SetFloat("_Smoothness", 0.25f);
+            NoEnvReflection(m);
             m.SetTexture("_EmissionMap", t);
-            m.SetColor("_EmissionColor", new Color(0.32f, 0.34f, 0.36f));
+            m.SetColor("_EmissionColor", new Color(0.06f, 0.07f, 0.085f));
             m.EnableKeyword("_EMISSION");
             m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             m.SetTextureScale("_BaseMap", CrustTile * 1.25f);
@@ -89,9 +101,49 @@ namespace ProjectN
         }
 
         public static Material Mantle() => mantle != null ? mantle : mantle = Flat("ice_mantle", CrustTile, 0.95f);
-        public static Material Cryomagma() => cryo != null ? cryo : cryo = Flat("cryomagma", new Vector2(3f, 1.5f), 1.1f);
-        public static Material RockyCore() => rock != null ? rock : rock = Flat("rocky_core", new Vector2(2f, 1f), 1.15f);
+        // v077 속 구·핵·뜯긴 자리도 조금 어둡게 (1.1/1.15/1.25 → 0.75/0.7/0.8)
+        public static Material Cryomagma() => cryo != null ? cryo : cryo = Flat("cryomagma", new Vector2(3f, 1.5f), 0.75f);
+        public static Material RockyCore() => rock != null ? rock : rock = Flat("rocky_core", new Vector2(2f, 1f), 0.7f);
         // 컷 B 판이 뜯겨 나간 자리 (작은 덩어리 메시라 한 장)
-        public static Material Wound() => wound != null ? wound : wound = Flat("cryomagma", Vector2.one, 1.25f);
+        public static Material Wound() => wound != null ? wound : wound = Flat("cryomagma", Vector2.one, 0.8f);
+
+        // v077 컷 B 빛나는 균열 선 (LineRenderer): 납작한 단색 띠 → 가장자리는 투명하게 사라지고, 어두운 틈 벽 안쪽에 가는 빛 줄기
+        //  (길이 방향으로 굵기·밝기가 들쭉날쭉 · 30m마다 반복) · 알파 섞기 · 빛 안 받음
+        public const float CrackRepeat = 30f;
+        public static Material CrackGlow(Color tint)
+        {
+            if (crackGlow != null) return crackGlow;
+            const int W = 256, H = 32;
+            var t = new Texture2D(W, H, TextureFormat.RGBA32, true) { name = "TritonCrackGlow", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            var px = new Color32[W * H];
+            float seed = Random.Range(0f, 100f);
+            for (int x = 0; x < W; x++)
+            {
+                float u = x / (float)W;
+                // 이음매 없이 반복되는 잡음 (원 위를 돌며 읽음)
+                float nx = Mathf.Cos(u * 2f * Mathf.PI), ny = Mathf.Sin(u * 2f * Mathf.PI);
+                float n1 = Mathf.PerlinNoise(seed + nx * 2f, seed + ny * 2f), n2 = Mathf.PerlinNoise(seed + 40f + nx * 7f, seed + 40f + ny * 7f);
+                float core = 0.035f + 0.07f * n1 * n1 + 0.02f * n2;          // 빛 줄기 반폭
+                float glow = 0.45f + 0.55f * Mathf.Clamp01(n1 * 1.3f - 0.15f + 0.3f * (n2 - 0.5f));
+                float off = 0.06f * (n2 - 0.5f);                              // 빛 줄기가 틈 안에서 조금 비뚤
+                for (int y = 0; y < H; y++)
+                {
+                    float v = (y + 0.5f) / H - 0.5f;
+                    float a = Mathf.Abs(v);
+                    float edge = Mathf.Clamp01((0.5f - a) / 0.22f);           // 가장자리 투명
+                    float dc = (v - off) / core;
+                    float c = Mathf.Exp(-dc * dc) * glow, halo = Mathf.Exp(-(v - off) * (v - off) / 0.02f) * 0.35f * glow;
+                    // 틈 벽: 어두운 청회색 → 가운데로 갈수록 빛
+                    float r = 0.05f + 0.9f * c + 0.25f * halo, g = 0.08f + 0.95f * c + 0.35f * halo, b = 0.11f + 1f * c + 0.45f * halo;
+                    float alpha = edge * Mathf.Clamp01(0.75f + c);
+                    px[y * W + x] = new Color32((byte)(Mathf.Clamp01(r) * 255f), (byte)(Mathf.Clamp01(g) * 255f), (byte)(Mathf.Clamp01(b) * 255f), (byte)(Mathf.Clamp01(alpha) * 255f));
+                }
+            }
+            t.SetPixels32(px);
+            t.Apply(true, true);
+            Material m = GB.AlphaUnlit(t, tint);
+            m.SetTextureScale("_BaseMap", new Vector2(1f / CrackRepeat, 1f));
+            return crackGlow = m;
+        }
     }
 }

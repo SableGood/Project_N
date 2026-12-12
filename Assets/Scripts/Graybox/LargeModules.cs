@@ -255,7 +255,7 @@ namespace ProjectN
                 if (dist > rr || dist < r - 10f || Vector3.Dot(d.Velocity, o) >= 0f) continue;
                 Vector3 at = c + o / Mathf.Max(0.01f, dist) * r;
                 if (d is EnemyShot es) { if (!(Overcharged && !es.Rocket)) Absorb(at, es.Rocket ? 60f : 15f); es.Fizzle(); }   // v066 과충전 중 작은 탄은 그냥 사라짐
-                else { Absorb(at, (d.IsChunk ? ModuleDefs.ChunkImpact : 12f) * d.Size); d.Hit(1e6f); }
+                else { Absorb(at, (d.IsChunk ? ModuleDefs.ChunkImpact : 12f) * d.Power); d.Hit(1e6f); }   // v077 피해는 Power 기준
             }
         }
 
@@ -796,7 +796,7 @@ namespace ProjectN
                 float rr = o.Size * 0.6f + 1.2f;
                 if ((o.transform.position - p).sqrMagnitude > rr * rr) continue;
                 if (o is EnemyShot es) { d.hp -= es.Rocket ? 30f : 10f; es.Fizzle(); }
-                else { d.hp -= o.IsChunk ? 999f : 10f + 12f * o.Size; o.Hit(1e6f); }
+                else { d.hp -= o.IsChunk ? 999f : 10f + 12f * o.Power; o.Hit(1e6f); }   // v077 피해는 Power 기준
                 if (d.hp <= 0f) { Kill(d, true); return true; }
             }
             return false;

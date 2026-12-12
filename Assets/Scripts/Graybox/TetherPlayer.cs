@@ -581,7 +581,7 @@ namespace ProjectN
         void LateUpdate()
         {
             if (station == null) return;
-            if (cam.Eva) { rope.enabled = true; DrawLifeline(); }   // v055 생명선은 선외 활동 중에만
+            if (cam.Eva) { rope.enabled = !RocheCinematic.CamOn; if (rope.enabled) DrawLifeline(); }   // v055 생명선은 선외 활동 중에만 · v077 컷씬 동안은 숨김
             else { rope.enabled = false; rp = null; }
             beam.enabled = Repairing;
             if (cam.Boarded && Selected != null)

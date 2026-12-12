@@ -26,8 +26,8 @@ namespace ProjectN
         public const float ACamDist = 640f, AYaw = 5f, AFov = 38f, ARoll = 45f;
         //    트리톤 중심 출발/도착 (카메라 기준 m: x 오른쪽 · y 위 · z 앞)
         //    v073 카메라 바로 아래(화면 밖)에서 정거장 쪽으로 나아가며 표면이 화면 아래에서 서서히 드러남 → 정거장 밑(정거장보다 뒤)까지
-        //    v074 오른쪽으로(x 200) · 느리게(나아가는 거리 560 → 350m)
-        public static readonly Vector3 ATriton0 = new Vector3(200f, -300f, 250f), ATriton1 = new Vector3(200f, -285f, 600f);
+        //    v074 오른쪽으로(x 200) · 느리게(나아가는 거리 560 → 350m) · v076 더 느리게 (350 → 230m)
+        public static readonly Vector3 ATriton0 = new Vector3(200f, -300f, 250f), ATriton1 = new Vector3(200f, -290f, 480f);
         //    트리톤 자전: 정거장을 보는 자세로 도는 양의 비율 (v073 = 1 → 운석처럼 빨리 돎 · v074 0.3)
         public const float ATurn = 0.3f;
         // ── 컷 B: 표면 위 높이(m) · 내려다보는 각(도) · 화각 · 흔들림 · 정거장 쪽 끝에서 출발/도착 각(도) ──
@@ -35,6 +35,8 @@ namespace ProjectN
         //    v073 정거장 쪽으로 날아감: 처음엔 정거장이 지평선 아래(안 보임) → 95° 언저리에서 지평선 위로 떠오름 · 흔들림 절반
         //    v074 흔들림 30% 더 줄임
         public const float BHeight = 40f, BPitch = 40f, BFov = 62f, BShake = 0.385f, BArc0 = 112f, BArc1 = 80f, BFaultSpeed = 62f;
+        //    v076 길 위 해 높이 (sin값 · 0.35 ≈ 20°): 해가 머리 위면 명암이 없어 평평해 보였음 → 낮은 해가 옆에서 비춰 요철·판 그림자가 보이게
+        public const float BSunUp = 0.35f;
         //    빛나는 균열 색 (v074 속이 크라이오마그마(푸른 회색)라 차가운 청백색 · 예전 주황 = 1.3, 0.62, 0.22)
         public static readonly Color CrackColor = new Color(0.62f, 0.95f, 1.2f);
         public const int BCracks = 24;
@@ -48,14 +50,17 @@ namespace ProjectN
         public const float CCapCos = 0.62f, CPlateThick = 0.14f, CPlatePull = 0.26f, CPlateOut = 0.04f, CPlateSpread = 0.03f, CPlateTilt = 5f;
         //    틈에서 나오는 잔해 (v073 사방이 아니라 정거장 쪽으로 천천히 흘러감)
         //    v074 두 배 넘게 · 크기 네 단계: 작은 2~6m / 중간 8~15m / 큰 16~28m / 아주 큰 30~55m · 모양도 조각·판·덩어리 섞음
-        public const int CSmall = 60, CMedium = 28, CLarge = 12, CHuge = 5;
+        //    v077 파편이 거의 안 보였음 → 작은 것 60 → 120 · 중간 28 → 45 · 큰 12 → 16 · 아주 큰 5 → 6 · 처음 4초에 몰려 나옴 · 더 빠르게
+        public const int CSmall = 120, CMedium = 45, CLarge = 16, CHuge = 6;
         // ── 붕괴 정도 (0~1) ──
         public const float BreakA = 0.1f, BreakB0 = 0.3f, BreakB1 = 0.7f, BreakC = 1f;
 
         public static bool Active => inst != null && inst.running;
+        public static bool CamOn => inst != null && inst.camOn;   // v077 컷씬 카메라가 화면을 잡고 있는 동안 (1인칭 무기·생명선 숨김)
         private static RocheCinematic inst;
 
         private bool running, camOn, skip, nextCut;
+        private float crustTileM = 345f;
         private float fade;          // 0 = 보임 · 1 = 검정
         private Vector3 camPos;
         private Quaternion camRot;
@@ -104,14 +109,22 @@ namespace ProjectN
             Vector3 nep = (NeptuneCenter() - final).normalized;
             Vector3 sDir = -dF;   // 트리톤 중심 → 정거장
             Vector3 cDir = (sDir * 0.8f + nep * 0.2f + lit * 0.2f).normalized;
+            // v076 컷 B 길 방향 q (해가 낮게 비추는 쪽) · 트리톤 극(UV 구의 꼭짓점이 모이는 곳)은 길에 수직으로 → 컷 B·C에 극이 안 보임
+            Vector3 pl0 = Vector3.ProjectOnPlane(lit, sDir);
+            if (pl0.sqrMagnitude < 1e-3f) pl0 = Vector3.ProjectOnPlane(side, sDir);
+            pl0.Normalize();
+            Vector3 q = (pl0 * BSunUp + Vector3.Cross(sDir, pl0).normalized * Mathf.Sqrt(1f - BSunUp * BSunUp)).normalized;
+            Vector3 poleUp = Vector3.Cross(sDir, q).normalized;
+            if (TritonApproach.Inst != null) TritonApproach.Inst.Up = poleUp;   // 게임으로 돌아가도 같은 자세 (깎인 면·판이 돌지 않게)
             if (triton != null)
             {
-                triton.SetPositionAndRotation(final, Quaternion.LookRotation(-dF, Vector3.up));   // 무한 모드에서 머무는 자세 기준으로 깎음
+                triton.SetPositionAndRotation(final, Quaternion.LookRotation(-dF, poleUp));   // 무한 모드에서 머무는 자세 기준으로 깎음
                 brk = TritonBreak.Attach(triton.gameObject, cDir);
                 triton.localScale = Vector3.one * brk.BaseScale * TritonScale;
                 brk.SetOccluder(true);   // v073 컷 동안 트리톤 뒤 정거장이 가려지게
             }
             float R = triton != null ? triton.lossyScale.x * 0.5f : 220f;
+            crustTileM = 2f * Mathf.PI * R / TritonArt.CrustTile.x;   // v077 겉면 텍스처 한 장이 덮는 길이 (≈ 345m)
 
             // ── 컷 A: 화면 밖 오른쪽 아래에서 거대한 트리톤이 천천히 떠오름 (v072 가깝게 · 위로 · 왼쪽으로 조금) ──
             if (!skip)
@@ -122,8 +135,8 @@ namespace ProjectN
                 camFov = AFov;
                 camOn = true;
                 brk?.Set(BreakA);
-                Quaternion turn0 = Quaternion.LookRotation((o - (p + camRot * ATriton0)).normalized, Vector3.up);
-                Quaternion turn1 = Quaternion.LookRotation((o - (p + camRot * ATriton1)).normalized, Vector3.up);
+                Quaternion turn0 = Quaternion.LookRotation((o - (p + camRot * ATriton0)).normalized, poleUp);
+                Quaternion turn1 = Quaternion.LookRotation((o - (p + camRot * ATriton1)).normalized, poleUp);
                 yield return Shot(ShotA, t =>
                 {
                     float e = Mathf.Lerp(t, 1f - (1f - t) * (1f - t), 0.5f);   // 거의 일정한 속도 · 끝에서 살짝 느려짐 (불쑥 나오지 않게)
@@ -139,14 +152,12 @@ namespace ProjectN
 
             // ── 컷 B: 무너지는 쪽 둘레(햇빛 받는 쪽)를 낮게 빠르게 날며 · 발밑에서 큰 단층이 앞으로 달려가며 벌어지고
             //          양옆 지각 판이 차례로 뜯겨 솟음 · 사방에서 갈래 균열이 뻗고 부스러기가 터져 나옴 (v072 강화) ──
-            if (triton != null) triton.SetPositionAndRotation(final, Quaternion.LookRotation(-dF, Vector3.up));
+            if (triton != null) triton.SetPositionAndRotation(final, Quaternion.LookRotation(-dF, poleUp));
             if (!skip && triton != null)
             {
-                // v073 길 = 정거장 쪽 끝(sDir)에서 a도 떨어진 햇빛 받는 쪽 · 정거장 쪽으로 날아감
-                Vector3 pl = Vector3.ProjectOnPlane(lit, sDir);
-                if (pl.sqrMagnitude < 1e-3f) pl = Vector3.ProjectOnPlane(side, sDir);
-                pl.Normalize();
-                Vector3 lat = Vector3.Cross(sDir, pl).normalized;   // 길 옆
+                // v073 길 = 정거장 쪽 끝(sDir)에서 a도 떨어진 자리 · 정거장 쪽으로 날아감 · v076 해가 낮게 옆에서 비추는 쪽(q) · 극은 길 옆으로 멀리
+                Vector3 pl = q;
+                Vector3 lat = poleUp;   // 길 옆
                 float a0 = BArc0 * Mathf.Deg2Rad, a1 = BArc1 * Mathf.Deg2Rad;
                 Vector3 Along(float a, float off) => (sDir * Mathf.Cos(a) + pl * Mathf.Sin(a) + lat * off).normalized;
 
@@ -262,10 +273,11 @@ namespace ProjectN
                 plates.AddRange(brk.MakePlates(CPlates, CSmallPlates, CHoles, CCapCos, CPlateThick, CPlateOut, CPlateSpread, CPlateTilt, sDir, CPlatePull));
                 foreach (TritonPlate p in plates) keep.Add(p.gameObject);
                 var plan = new List<(float at, int kind)>();
-                for (int i = 0; i < CHuge; i++) plan.Add((Random.Range(0.3f, 3f), 3));
-                for (int i = 0; i < CLarge; i++) plan.Add((Random.Range(0.3f, 4.5f), 2));
-                for (int i = 0; i < CMedium; i++) plan.Add((Random.Range(0.2f, 5.8f), 1));
-                for (int i = 0; i < CSmall; i++) plan.Add((Random.Range(0.1f, 6.5f), 0));
+                float Early(float max) => 0.1f + max * Random.value * Random.value * 0.5f + max * Random.value * 0.5f;   // 앞쪽에 몰림
+                for (int i = 0; i < CHuge; i++) plan.Add((Early(3f), 3));
+                for (int i = 0; i < CLarge; i++) plan.Add((Early(4.5f), 2));
+                for (int i = 0; i < CMedium; i++) plan.Add((Early(5.5f), 1));
+                for (int i = 0; i < CSmall; i++) plan.Add((Early(6.2f), 0));
                 Sfx.Play("exp.boss", 1f, 0.55f);
                 yield return Shot(ShotC, t =>
                 {
@@ -296,6 +308,7 @@ namespace ProjectN
             }
             foreach (TritonPlate p in plates) if (p != null && p.Progress < 1f) p.SetProgress(1f);   // 건너뛰었으면 벌어진 자리로
             brk?.Set(BreakC);
+            brk?.Tangents();   // v076 마지막 모양으로 탄젠트 정리
             foreach (GameObject g in temp) if (g != null) Destroy(g);
             temp.Clear();
             fade = 1f;
@@ -322,39 +335,58 @@ namespace ProjectN
             Quaternion rot = Quaternion.LookRotation(h, dd) * Quaternion.Euler(0f, Random.Range(-25f, 25f), 0f);
             temp.Add(RocheFrag.Wound(at + dd * 0.4f, rot, new Vector3(sc.x * 0.85f, 1.2f, sc.z * 0.85f)));
             Vector3 v = dd * Random.Range(9f, 18f) + perp * Random.Range(2f, 6f) + Random.insideUnitSphere * 2f;
-            temp.Add(RocheFrag.Spawn(at, rot * Quaternion.Euler(Random.Range(-8f, 8f), 0f, Random.Range(-8f, 8f)), sc, v, perp * Random.Range(20f, 55f) + Random.insideUnitSphere * 10f, 6f, TritonArt.Cracking()).gameObject);
+            // v077 판 모양 메시 · 윗면은 땅과 같은 축척의 겉면 텍스처 · 옆·밑은 어두운 속
+            Material top = TritonArt.Cracking(), side = TritonArt.MantleLit();
+            RocheFrag slab = top != null
+                ? RocheFrag.SpawnSlab(at, rot * Quaternion.Euler(Random.Range(-8f, 8f), 0f, Random.Range(-8f, 8f)), sc, v, perp * Random.Range(20f, 55f) + Random.insideUnitSphere * 10f, 6f, top, side, crustTileM)
+                : RocheFrag.Spawn(at, rot * Quaternion.Euler(Random.Range(-8f, 8f), 0f, Random.Range(-8f, 8f)), sc, v, perp * Random.Range(20f, 55f) + Random.insideUnitSphere * 10f, 6f);
+            slab.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;   // v076 낮은 해에 판 그림자
+            temp.Add(slab.gameObject);
             return at;
         }
 
         // 컷 C: 판 틈에서 나오는 잔해 하나 (0 작은 · 1 중간 · 2 큰 · 3 아주 큰). 크고 느릴수록 커 보임 · 정거장 쪽으로 천천히 흘러감
         //  v074 모양 섞음 (길쭉한 조각 · 납작한 판 · 덩어리 / 돌 메시 12종) · 큰 것은 산산조각 난 지각, 작은 것은 부서진 돌 텍스처
+        //  v077 파편이 거의 안 보였음 (느려서 틈 안에 머묾) → 더 빨리 틈 밖으로 튀어나옴(바깥 성분 ↑) · 큰 것·중간 절반은 지각 판 조각
+        //       (윗면 = 땅과 같은 겉면 · 옆·밑 = 어두운 속) · 작은 돌은 어두운 속 색
         private void Chunk(int kind, Vector3 at, Vector3 center, Vector3 dF, Vector3 side)
         {
             Vector3 d = (at - center).normalized;
-            float s, sp, spin, life;
+            float s, sp, spin, life, outw;
             switch (kind)
             {
-                case 3: s = Random.Range(30f, 55f); sp = Random.Range(0.9f, 2f); spin = Random.Range(1.5f, 4f); life = 150f; break;
-                case 2: s = Random.Range(16f, 28f); sp = Random.Range(1.5f, 3f); spin = Random.Range(3f, 8f); life = 120f; break;
-                case 1: s = Random.Range(8f, 15f); sp = Random.Range(2f, 4.5f); spin = Random.Range(6f, 15f); life = 90f; break;
-                default: s = Random.Range(2f, 6f); sp = Random.Range(3f, 7f); spin = Random.Range(15f, 40f); life = 60f; break;
+                case 3: s = Random.Range(30f, 55f); sp = Random.Range(2f, 4f); spin = Random.Range(1.5f, 4f); life = 150f; outw = 0.45f; break;
+                case 2: s = Random.Range(16f, 28f); sp = Random.Range(3f, 6f); spin = Random.Range(3f, 8f); life = 120f; outw = 0.55f; break;
+                case 1: s = Random.Range(8f, 15f); sp = Random.Range(5f, 10f); spin = Random.Range(6f, 15f); life = 90f; outw = 0.65f; break;
+                default: s = Random.Range(2f, 6f); sp = Random.Range(8f, 16f); spin = Random.Range(15f, 40f); life = 60f; outw = 0.75f; break;
             }
+            bool slab = kind >= 2 || (kind == 1 && Random.value < 0.5f);
             Vector3 sc;
             float shape = Random.value;
-            if (shape < 0.3f) sc = new Vector3(s * Random.Range(0.4f, 0.6f), s * Random.Range(0.3f, 0.45f), s * Random.Range(1.2f, 1.6f));        // 길쭉한 조각
-            else if (shape < 0.6f) sc = new Vector3(s, s * Random.Range(0.22f, 0.4f), s * Random.Range(0.7f, 1f));                                // 납작한 판
-            else sc = new Vector3(s * Random.Range(0.8f, 1.2f), s * Random.Range(0.6f, 1f), s * Random.Range(0.8f, 1.2f));                        // 덩어리
+            if (slab) sc = new Vector3(s, s * Random.Range(0.2f, 0.32f), s * Random.Range(0.65f, 1f));                                              // 지각 판 조각
+            else if (shape < 0.35f) sc = new Vector3(s * Random.Range(0.4f, 0.6f), s * Random.Range(0.3f, 0.45f), s * Random.Range(1.2f, 1.6f));   // 길쭉한 조각
+            else sc = new Vector3(s * Random.Range(0.8f, 1.2f), s * Random.Range(0.6f, 1f), s * Random.Range(0.8f, 1.2f));                         // 덩어리
             Quaternion rot = Random.rotation;
-            if (kind >= 2)
+            if (slab)
             {
                 Vector3 tg = Vector3.Cross(d, side);
                 if (tg.sqrMagnitude < 1e-4f) tg = Vector3.Cross(d, Vector3.up);
-                rot = Quaternion.LookRotation(tg.normalized, d) * Quaternion.Euler(Random.Range(-20f, 20f), Random.Range(0f, 360f), Random.Range(-20f, 20f));
-                at -= d * s * 0.2f;   // 반쯤 묻힌 채로 떨어져 나옴
+                rot = Quaternion.LookRotation(tg.normalized, d) * Quaternion.Euler(Random.Range(-25f, 25f), Random.Range(0f, 360f), Random.Range(-25f, 25f));
+                at -= d * s * 0.15f;   // 반쯤 묻힌 채로 떨어져 나옴
             }
-            Material mat = kind >= 2 ? TritonArt.Shattering() : TritonArt.Debris();
-            Vector3 v = (-dF * 0.85f + d * 0.3f + Random.insideUnitSphere * 0.15f).normalized * sp;   // v073 사방이 아니라 정거장 쪽으로 흘러감
-            RocheFrag.Spawn(at, rot, sc, v, Random.onUnitSphere * spin, life, mat, DebrisArt.RandomMesh(Random.value < 0.5f));
+            else at += d * s * 0.3f;   // 틈 위로 (판에 가려 안 보이던 것)
+            Vector3 v = (-dF * (1f - outw) + d * outw + Random.insideUnitSphere * 0.2f).normalized * sp;   // v073 정거장 쪽으로 · v077 틈 밖으로 더
+            Material top = TritonArt.Cracking();
+            if (slab && top != null)
+                RocheFrag.SpawnSlab(at, rot, sc, v, Random.onUnitSphere * spin, life, top, TritonArt.MantleLit(), crustTileM);
+            else
+            {
+                RocheFrag f = RocheFrag.Spawn(at, rot, sc, v, Random.onUnitSphere * spin, life, TritonArt.Debris(), DebrisArt.RandomMesh(Random.value < 0.5f));
+                var mr = f.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = Random.value < 0.6f ? (TritonArt.MantleLit() ?? mr.sharedMaterial) : mr.sharedMaterial;   // 속에서 부서져 나온 얼음 · 돌
+                float k = Mathf.Max(0.35f, s / crustTileM);
+                RocheFrag.Tile(mr, k, k);   // 작은 돌에 텍스처가 촘촘히 반복되지 않게
+            }
         }
 
         private static Vector3 RandomCap(Vector3 axis, float minDeg, float maxDeg)
@@ -490,7 +522,7 @@ namespace ProjectN
         private int[] allTris;
         private readonly List<int>[] parts = { new List<int>(), new List<int>(), new List<int>() };
         private Vector3 cLocal;
-        private float amount = -1f;
+        private float amount = -1f, tanAmount = -1f;
         private GameObject core, rockCore, occluder;
         private float zoneLo = 0.22f, zoneHi = 0.85f;   // 깎이는 자리: 무너지는 중심과의 dot이 lo부터 hi까지 점점 깊게
         private static Material occMat;
@@ -528,6 +560,7 @@ namespace ProjectN
             if (b.core == null) b.MakeCore(go.transform);
             b.zoneLo = 0.22f; b.zoneHi = 0.85f;
             b.amount = -1f;
+            b.tanAmount = -1f;
             return b;
         }
 
@@ -536,6 +569,7 @@ namespace ProjectN
         {
             zoneLo = lo; zoneHi = hi;
             amount = -1f;   // 다음 Set에서 다시 깎음
+            tanAmount = -1f;
         }
 
         // v073 가림막: 배경(트리톤)은 정거장보다 먼저 따로 그려져 정거장이 늘 위에 보임 → 컷 동안만 같은 메시를 정거장 카메라에
@@ -635,6 +669,13 @@ namespace ProjectN
             return CoreRatio * (1f - amount * wc * (0.2f + 0.38f * n));
         }
 
+        public void Tangents()
+        {
+            if (mesh == null || Mathf.Abs(amount - tanAmount) < 1e-4f) return;
+            mesh.RecalculateTangents();
+            tanAmount = amount;
+        }
+
         public void Set(float a)
         {
             a = Mathf.Clamp01(a);
@@ -662,6 +703,8 @@ namespace ProjectN
             mesh.subMeshCount = 3;
             for (int k = 0; k < 3; k++) mesh.SetTriangles(parts[k], k, false);
             mesh.RecalculateNormals();
+            // v076 깎인 모양에 맞춰 법선 맵 방향도 (매 프레임은 무거워서 0.05씩만 · 원래 구의 탄젠트로도 거의 맞음)
+            if (Mathf.Abs(a - tanAmount) >= 0.05f || a >= 1f) { mesh.RecalculateTangents(); tanAmount = a; }
             if (cryoMesh != null)
             {
                 for (int i = 0; i < cryoBase.Length; i++)
@@ -674,20 +717,80 @@ namespace ProjectN
             }
         }
 
+        // v076 측지구 (단위 구, 바깥에서 보이게 감김) · 한 번 만들어 둠
+        private static Vector3[] icoV;
+        private static int[] icoT;
+        private static void Ico(int subdiv)
+        {
+            if (icoV != null) return;
+            float g = (1f + Mathf.Sqrt(5f)) * 0.5f;
+            var v = new List<Vector3>
+            {
+                new Vector3(-1, g, 0), new Vector3(1, g, 0), new Vector3(-1, -g, 0), new Vector3(1, -g, 0),
+                new Vector3(0, -1, g), new Vector3(0, 1, g), new Vector3(0, -1, -g), new Vector3(0, 1, -g),
+                new Vector3(g, 0, -1), new Vector3(g, 0, 1), new Vector3(-g, 0, -1), new Vector3(-g, 0, 1),
+            };
+            for (int i = 0; i < v.Count; i++) v[i] = v[i].normalized;
+            var f = new List<int>
+            {
+                0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+            };
+            for (int s = 0; s < subdiv; s++)
+            {
+                var mid = new Dictionary<long, int>();
+                var nf = new List<int>(f.Count * 4);
+                int Mid(int a, int b)
+                {
+                    long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+                    if (!mid.TryGetValue(key, out int m)) { m = v.Count; v.Add(((v[a] + v[b]) * 0.5f).normalized); mid[key] = m; }
+                    return m;
+                }
+                for (int i = 0; i < f.Count; i += 3)
+                {
+                    int a = f[i], b = f[i + 1], c = f[i + 2];
+                    int ab = Mid(a, b), bc = Mid(b, c), ca = Mid(c, a);
+                    nf.Add(a); nf.Add(ab); nf.Add(ca);
+                    nf.Add(b); nf.Add(bc); nf.Add(ab);
+                    nf.Add(c); nf.Add(ca); nf.Add(bc);
+                    nf.Add(ab); nf.Add(bc); nf.Add(ca);
+                }
+                f = nf;
+            }
+            for (int i = 0; i < f.Count; i += 3)
+            {
+                Vector3 a = v[f[i]], b = v[f[i + 1]], c = v[f[i + 2]];
+                if (Vector3.Dot(Vector3.Cross(b - a, c - a), a + b + c) < 0f) { int t = f[i + 1]; f[i + 1] = f[i + 2]; f[i + 2] = t; }
+            }
+            icoV = v.ToArray();
+            icoT = f.ToArray();
+        }
+
         // v072 대륙판: 처음 구 겉면(깎기 전)을 무너지는 쪽에서 cells 조각으로 쪼갠 두꺼운 껍데기들 (트리톤 자식 · 같은 텍스처)
         //  - 조각 = 씨앗 방향에 가장 가까운 삼각형들 (경계는 노이즈로 들쭉날쭉) · 가운데 쪽 holes 조각은 만들지 않음 (이미 떨어져 나가 속이 보임)
         //  - 판 = 바깥 겉면(트리톤 재질) + 안쪽 면·옆벽(빛나는 속 재질) → 벌어진 틈이 빛남
         //  - 아래 깎인 몸통·핵은 그대로 (판이 덮고 있다가 벌어지면 보임)
         //  v073 pullWorld 쪽(정거장)으로 끌려감: 그쪽에 가까운 판일수록 많이 (pullFrac × 0.3~1) → 앞 판이 먼저 떨어져 나가며 틈이 벌어짐
         //  v074 smallCells = 작은 판 (사이사이에 끼워 크기를 다양하게: 씨앗 간격을 좁히고 영역을 조금 줄임 · 더 많이 끌려가고 더 기움)
-        //  바깥면 = 산산조각 난 지각(shattering) · 옆벽/안쪽 = 얼음 맨틀(언릿)
+        //  v076 바깥면 = 갈라지는 겉면(cracking) · 옆벽/안쪽 = 빛 받는 얼음 맨틀 · 측지구 삼각형으로 자름
         public List<TritonPlate> MakePlates(int cells, int smallCells, int holes, float capCos, float thick, float outFrac, float spreadFrac, float tiltDeg, Vector3 pullWorld, float pullFrac)
         {
             Vector3 pullLocal = transform.InverseTransformDirection(pullWorld).normalized;
             var plates = new List<TritonPlate>();
             if (mesh == null) return plates;
-            int[] tris = allTris;
-            Vector2[] uv = mesh.uv;
+            // v076 판은 측지구(정이십면체 6번 쪼갬, 삼각형 한 변 ≈ 4m)에서 잘라 냄: UV 구의 가로세로 격자를 따라
+            //  경계가 계단처럼 꺾이던 것 → 제각각 방향의 짧은 꺾임 (자연스러운 깨진 금) · UV는 방향에서 바로 (트리톤 UV 구와 같은 식)
+            Ico(6);
+            int[] tris = icoT;
+            var bv = new Vector3[icoV.Length];
+            var uv = new Vector2[icoV.Length];
+            for (int i = 0; i < icoV.Length; i++)
+            {
+                Vector3 d = icoV[i];
+                bv[i] = d * 0.5f;
+                float su = Mathf.Atan2(d.z, d.x) / (2f * Mathf.PI);
+                uv[i] = new Vector2(su < 0f ? su + 1f : su, Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) / Mathf.PI + 0.5f);
+            }
             int triCount = tris.Length / 3;
             // 1. 씨앗: 무너지는 쪽 안에서 서로 떨어지게
             var seeds = new List<Vector3>();
@@ -722,7 +825,7 @@ namespace ProjectN
             var owner = new int[triCount];
             for (int t = 0; t < triCount; t++)
             {
-                Vector3 c = (baseV[tris[t * 3]] + baseV[tris[t * 3 + 1]] + baseV[tris[t * 3 + 2]]).normalized;
+                Vector3 c = (bv[tris[t * 3]] + bv[tris[t * 3 + 1]] + bv[tris[t * 3 + 2]]).normalized;
                 owner[t] = -1;
                 float edgeN = Mathf.PerlinNoise(c.x * 6f + 31f, c.z * 6f + c.y * 3f + 17f) - 0.5f;
                 if (Vector3.Dot(c, cLocal) < capCos + edgeN * 0.08f) continue;
@@ -733,18 +836,60 @@ namespace ProjectN
                     if (sc > best) { best = sc; owner[t] = k; }
                 }
             }
-            // 이음매·극의 겹친 꼭짓점을 하나로 (경계 판정용)
-            var canon = new int[baseV.Length];
-            var weld = new Dictionary<Vector3Int, int>();
-            for (int i = 0; i < baseV.Length; i++)
+            // v077 조각 경계 다듬기: 삼각형 경계를 따라 지그재그(계단)로 보이던 금 → 경계 꼭짓점을 이웃 경계 꼭짓점 쪽으로 몇 번 당겨 매끄럽게
+            //  (꼭짓점 자리는 이웃 조각과 같이 씀 → 틈이 안 생김 · 세 조각이 만나는 점은 그대로)
             {
-                Vector3Int q = Vector3Int.RoundToInt(baseV[i] * 20000f);
+                var firstTri = new Dictionary<long, int>(tris.Length);
+                var nb = new Dictionary<int, List<int>>();
+                void Link(int x, int y)
+                {
+                    if (!nb.TryGetValue(x, out List<int> l)) nb[x] = l = new List<int>(2);
+                    if (!l.Contains(y)) l.Add(y);
+                }
+                for (int t = 0; t < triCount; t++)
+                    for (int e = 0; e < 3; e++)
+                    {
+                        int x = tris[t * 3 + e], y = tris[t * 3 + (e + 1) % 3];
+                        long key = x < y ? (long)x * 1000000L + y : (long)y * 1000000L + x;
+                        if (!firstTri.TryGetValue(key, out int t2)) { firstTri[key] = t; continue; }
+                        if (owner[t2] == owner[t]) continue;
+                        Link(x, y); Link(y, x);
+                    }
+                var dirs = new Vector3[bv.Length];
+                for (int i = 0; i < bv.Length; i++) dirs[i] = bv[i] * 2f;
+                var moved = new Dictionary<int, Vector3>();
+                for (int it = 0; it < 4; it++)
+                {
+                    moved.Clear();
+                    foreach (KeyValuePair<int, List<int>> kv in nb)
+                    {
+                        if (kv.Value.Count != 2) continue;   // 세 조각이 만나는 점·끝점은 그대로
+                        Vector3 avg = (dirs[kv.Value[0]] + dirs[kv.Value[1]]).normalized;
+                        moved[kv.Key] = Vector3.Slerp(dirs[kv.Key], avg, 0.5f).normalized;
+                    }
+                    foreach (KeyValuePair<int, Vector3> kv in moved) dirs[kv.Key] = kv.Value;
+                }
+                foreach (int i in nb.Keys)
+                {
+                    Vector3 d = dirs[i];
+                    bv[i] = d * 0.5f;
+                    float su = Mathf.Atan2(d.z, d.x) / (2f * Mathf.PI);
+                    uv[i] = new Vector2(su < 0f ? su + 1f : su, Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) / Mathf.PI + 0.5f);
+                }
+            }
+            // 이음매·극의 겹친 꼭짓점을 하나로 (경계 판정용)
+            var canon = new int[bv.Length];
+            var weld = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < bv.Length; i++)
+            {
+                Vector3Int q = Vector3Int.RoundToInt(bv[i] * 20000f);
                 if (!weld.TryGetValue(q, out int ci)) { ci = i; weld[q] = i; }
                 canon[i] = ci;
             }
             var mr0 = GetComponent<MeshRenderer>();
-            Material outerMat = TritonArt.Shattering() ?? (mr0 != null ? mr0.sharedMaterial : null);
-            Material innerMat = TritonArt.Mantle() ?? (core != null ? core.GetComponent<MeshRenderer>().sharedMaterial : outerMat);
+            // v076 바깥면 = 둘레와 같은 갈라지는 겉면(cracking, 같은 UV → 처음엔 이음매 없음) · 단면(옆벽/안쪽) = 빛 받는 얼음 맨틀 (네온처럼 빛나던 것 → 절벽처럼)
+            Material outerMat = TritonArt.Cracking() ?? (mr0 != null ? mr0.sharedMaterial : null);
+            Material innerMat = TritonArt.MantleLit() ?? (core != null ? core.GetComponent<MeshRenderer>().sharedMaterial : outerMat);
             float sIn = 1f - thick;
             // 3. 조각마다 두꺼운 껍데기 메시
             for (int k = holes; k < seeds.Count; k++)
@@ -760,12 +905,12 @@ namespace ProjectN
                 Vector3 pivot = seeds[k] * 0.5f * (1f - thick * 0.5f);
                 int Out(int i)
                 {
-                    if (!outMap.TryGetValue(i, out int j)) { j = vs.Count; vs.Add(baseV[i] - pivot); us.Add(uv[i]); outMap[i] = j; }
+                    if (!outMap.TryGetValue(i, out int j)) { j = vs.Count; vs.Add(bv[i] - pivot); us.Add(uv[i]); outMap[i] = j; }
                     return j;
                 }
                 int In(int i)
                 {
-                    if (!inMap.TryGetValue(i, out int j)) { j = vs.Count; vs.Add(baseV[i] * sIn - pivot); us.Add(uv[i]); inMap[i] = j; }
+                    if (!inMap.TryGetValue(i, out int j)) { j = vs.Count; vs.Add(bv[i] * sIn - pivot); us.Add(uv[i]); inMap[i] = j; }
                     return j;
                 }
                 void Edge(int a, int b, int third)
@@ -792,12 +937,14 @@ namespace ProjectN
                 {
                     if (kv.Value != 1) continue;
                     Vector3Int e = edgeInfo[kv.Key];
-                    Vector3 oa = baseV[e.x] - pivot, ob = baseV[e.y] - pivot, ia = baseV[e.x] * sIn - pivot, ib = baseV[e.y] * sIn - pivot;
-                    Vector3 mid = (baseV[e.x] + baseV[e.y]) * 0.5f;
-                    Vector3 outward = Vector3.ProjectOnPlane(mid - baseV[e.z], mid);
+                    Vector3 oa = bv[e.x] - pivot, ob = bv[e.y] - pivot, ia = bv[e.x] * sIn - pivot, ib = bv[e.y] * sIn - pivot;
+                    Vector3 mid = (bv[e.x] + bv[e.y]) * 0.5f;
+                    Vector3 outward = Vector3.ProjectOnPlane(mid - bv[e.z], mid);
                     int j = vs.Count;
                     vs.Add(oa); vs.Add(ob); vs.Add(ib); vs.Add(ia);
-                    us.Add(uv[e.x]); us.Add(uv[e.y]); us.Add(uv[e.y]); us.Add(uv[e.x]);
+                    // v076 단면 UV: 깊이 방향으로도 텍스처가 이어지게 (예전엔 위아래가 같은 UV → 세로 줄무늬) · v 1 = 반지름 0.5 구의 π 호
+                    Vector2 dv = new Vector2(0f, thick * 0.5f / (0.5f * Mathf.PI));
+                    us.Add(uv[e.x]); us.Add(uv[e.y]); us.Add(uv[e.y] + dv); us.Add(uv[e.x] + dv);
                     if (Vector3.Dot(Vector3.Cross(ob - oa, ib - oa), outward) >= 0f)
                     { innerT.Add(j); innerT.Add(j + 1); innerT.Add(j + 2); innerT.Add(j); innerT.Add(j + 2); innerT.Add(j + 3); }
                     else
@@ -812,6 +959,7 @@ namespace ProjectN
                 m.SetTriangles(outerT, 0);
                 m.SetTriangles(innerT, 1);
                 m.RecalculateNormals();
+                m.RecalculateTangents();
                 m.RecalculateBounds();
                 var go = new GameObject("TritonPlate");
                 go.layer = GB.BackdropLayer;
@@ -821,6 +969,7 @@ namespace ProjectN
                 var mr = go.AddComponent<MeshRenderer>();
                 mr.sharedMaterials = new[] { outerMat, innerMat };
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                SpaceLight.Apply(mr);
                 // 움직임 (로컬 단위: 반지름 = 0.5): 정거장 쪽으로 끌려감(가까운 판일수록 많이) + 바깥으로 조금 + 옆으로 조금
                 //  + 정거장 쪽 가장자리가 먼저 들리며 기울어짐
                 Vector3 n0 = seeds[k];
@@ -914,7 +1063,12 @@ namespace ProjectN
                 h = Vector3.ProjectOnPlane(h, nd).normalized;
                 d = nd;
             }
-            if (mat == null) mat = GB.Unlit(RocheCinematic.CrackColor);
+            // v077 납작한 단색 띠 → 어두운 틈 안의 가는 빛 줄기 텍스처 (가장자리 투명 · 길이 방향 들쭉날쭉)
+            if (mat == null)
+            {
+                Color k = RocheCinematic.CrackColor;
+                mat = TritonArt.CrackGlow(new Color(k.r * 0.85f, k.g * 0.85f, k.b * 0.85f, 1f)) ?? GB.Unlit(k);
+            }
             go = new GameObject("TritonCrack");
             if (parent != null) go.transform.SetParent(parent, true);
             go.layer = GB.BackdropLayer;
@@ -922,6 +1076,7 @@ namespace ProjectN
             lr.useWorldSpace = true;
             lr.sharedMaterial = mat;
             lr.alignment = LineAlignment.View;
+            lr.textureMode = LineTextureMode.Tile;   // v077 길이(m)를 따라 반복 (TritonArt.CrackRepeat)
             lr.numCornerVertices = 2;
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lr.receiveShadows = false;
@@ -983,6 +1138,7 @@ namespace ProjectN
             go.AddComponent<MeshFilter>().sharedMesh = mesh != null ? mesh : DebrisArt.RandomMesh(true);
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat != null ? mat : TritonArt.Debris() ?? DebrisArt.Chunk();
+            SpaceLight.Apply(mr);   // v076 밤 쪽은 어둡게
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             go.layer = GB.BackdropLayer;
@@ -991,6 +1147,27 @@ namespace ProjectN
             f.spin = spin;
             f.life = life;
             return f;
+        }
+
+        // v077 지각 판 조각: 윗면 = 땅과 같은 겉면 텍스처를 같은 축척(tileM = 텍스처 한 장이 덮는 m)으로 · 옆·밑 = 어두운 속
+        //  (예전엔 각진 돌 메시에 텍스처가 70배 촘촘히 깔려 땅과 전혀 다른 재질처럼 보였음)
+        private static MaterialPropertyBlock tileBlock;
+        public static RocheFrag SpawnSlab(Vector3 pos, Quaternion rot, Vector3 scale, Vector3 vel, Vector3 spin, float life, Material top, Material side, float tileM)
+        {
+            RocheFrag f = Spawn(pos, rot, scale, vel, spin, life, top, DebrisArt.Slab());
+            var mr = f.GetComponent<MeshRenderer>();
+            mr.sharedMaterials = new[] { top, side ?? top };
+            Tile(mr, scale.x / tileM, scale.z / tileM);
+            return f;
+        }
+
+        // 이 렌더러만 텍스처 축척을 바꿈 (재질은 같이 씀 · SpaceLight 값은 그대로 둠)
+        public static void Tile(Renderer r, float ku, float kv)
+        {
+            if (tileBlock == null) tileBlock = new MaterialPropertyBlock();
+            r.GetPropertyBlock(tileBlock);
+            tileBlock.SetVector("_BaseMap_ST", new Vector4(ku, kv, Random.value, Random.value));
+            r.SetPropertyBlock(tileBlock);
         }
 
         // v071 판이 뜯겨 나간 자리: 납작한 빛나는 덩어리 (움직이지 않음)

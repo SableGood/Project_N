@@ -196,6 +196,8 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 배경(Backdrop 레이어)은 정거장보다 먼저 따로 그려져 정거장이 늘 위에 보임 → 배경이 정거장을 가려야 할 땐 같은 메시를 정거장 레이어에 '깊이만'(URP Unlit · Blend Zero/One · ZWrite · 큐 1990) 그림 (TritonBreak.SetOccluder).
 - 트리톤 텍스처 = Resources/Triton (색·높이·법선) → TritonArt (높이 맵은 가림 맵으로 · 속 3종은 언릿). 새 텍스처는 .meta를 같이 만들어 넣음 (법선 맵 textureType 1 · 높이/법선 sRGB 0).
 - 텍스처 .meta 틀(Planet/Neptune.png.meta)은 DefaultTexturePlatform이 무압축(textureCompression 0)임 → 복사할 땐 1(보통)이나 2(BC7)로 바꿀 것. 배경 사진 = Resources/Sky + SkyDome (F7).
+- 코드로 만든 메시에 법선 맵 재질을 쓰면 `RecalculateTangents()` 필수 (없으면 URP 법선 맵이 안 먹어 평평) · 천체는 `SpaceLight.Apply`(렌더러별 SH)로 정거장 주변광을 안 받게 · 큰 배경 상자는 ZWrite 0 + 큐 1000이면 크기 상관없이 맨 뒤 · UV 구의 극/격자가 보이면 자세(`TritonApproach.Up`)를 돌리거나 측지구로.
+- 큰 배경 사진(큐브·등장방형)은 메모리만 먹고 화면이 정신없음 → 우주 배경은 코드로 (SkyDome: 저해상도 은하수 큐브를 스레드에서 계산 + 픽셀 크기 별·해) · 카메라 자식(1인칭 무기 fpRoot)·생명선은 PlayerLayer가 아니라 컷씬 컬링으로 안 숨겨짐 → `RocheCinematic.CamOn`으로 끔 · 판·파편에 땅 텍스처를 쓸 땐 MPB `_BaseMap_ST`로 땅과 같은 축척(m/장)에 맞출 것 · 데브리 크기는 `Size`(보이는·맞히는) / `Power`(내구도·피해) 따로.
 - 죽은 적은 그 프레임에 Destroy됨 → 참조로 생사를 볼 땐 `x != null && x.Alive`가 거짓인지(살아 있음 아님)로 판정, `x != null && !x.Alive`는 영영 참이 안 됨.
 
 ## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)

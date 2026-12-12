@@ -4,6 +4,7 @@ namespace ProjectN
 {
     // 배경 별: 화면 픽셀 기준으로 크기를 맞춤 (어느 해상도에서도 1~2픽셀 → 데브리와 헷갈리지 않게)
     //  - 색: 흰파랑 · 옅은 노랑 · 옅은 주황 + 절반 가까이는 거의 비치는 듯한 흐린 별
+    //  - v077 bandFrac만큼은 은하수 띠 안에 몰림 (SkyDome.StarDir) · 눈에 띄는 밝은 별·해는 SkyDome이 따로
     //  - 배경 해상도(PixelRender.BackdropPixelHeight)나 화각이 바뀌면 다시 계산
     public class StarField : MonoBehaviour
     {
@@ -16,18 +17,18 @@ namespace ProjectN
         private PixelRender pixel;
         private float lastAngle = -1f;
 
-        public static StarField Build(Transform parent, int count)
+        public static StarField Build(Transform parent, int count, float bandFrac = 0f)
         {
             var go = new GameObject("Stars");
             go.transform.SetParent(parent, false);
             var sf = go.AddComponent<StarField>();
-            sf.Create(count);
+            sf.Create(count, bandFrac);
             return sf;
         }
 
         public void Init(Camera c, PixelRender p) { cam = c; pixel = p; }
 
-        private void Create(int n)
+        private void Create(int n, float bandFrac)
         {
             dirs = new Vector3[n];
             px = new float[n];
@@ -36,15 +37,15 @@ namespace ProjectN
             var tri = new int[n * 6];
             for (int i = 0; i < n; i++)
             {
-                dirs[i] = Random.onUnitSphere;   // 온 하늘 (해왕성 뒤는 행성이 가림)
+                dirs[i] = bandFrac > 0f ? SkyDome.StarDir(Random.value < bandFrac) : Random.onUnitSphere;   // 온 하늘 (해왕성 뒤는 행성이 가림)
                 float r = Random.value;
                 Color c;
-                if (r < 0.45f) c = new Color(0.30f, 0.32f, 0.38f) * Random.Range(0.7f, 1.2f);            // 흐린 별 (거의 비침)
+                if (r < 0.58f) c = new Color(0.30f, 0.32f, 0.38f) * Random.Range(0.6f, 1.2f);            // 흐린 별 (거의 비침) · v077 별이 많아져 비율 45 → 58%
                 else if (r < 0.70f) c = new Color(0.82f, 0.88f, 1f) * Random.Range(0.55f, 0.95f);       // 흰파랑
                 else if (r < 0.88f) c = new Color(1f, 0.94f, 0.72f) * Random.Range(0.55f, 0.95f);       // 옅은 노랑
                 else c = new Color(1f, 0.78f, 0.58f) * Random.Range(0.5f, 0.9f);                       // 옅은 주황
                 c.a = 1f;
-                px[i] = r >= 0.45f && Random.value < 0.15f ? 1.8f : 1.5f;   // 밝은 별 일부만 아주 조금 크게
+                px[i] = r >= 0.58f && Random.value < 0.15f ? 1.8f : 1.5f;   // 밝은 별 일부만 아주 조금 크게
                 for (int k = 0; k < 4; k++) cols[i * 4 + k] = c;
                 tri[i * 6 + 0] = i * 4; tri[i * 6 + 1] = i * 4 + 1; tri[i * 6 + 2] = i * 4 + 2;
                 tri[i * 6 + 3] = i * 4; tri[i * 6 + 4] = i * 4 + 2; tri[i * 6 + 5] = i * 4 + 3;
@@ -103,6 +104,8 @@ namespace ProjectN
         public static Vector3 WorldDir { get; private set; } = Vector3.up;   // v066 정거장에서 본 트리톤 쪽 (무한 모드 출현 방향)
         public static TritonApproach Inst { get; private set; }
         public static bool Hold;   // v070 로슈 한계 시네마틱이 직접 옮기는 동안
+        // v076 자세의 위쪽 (구의 극 방향). 로슈 컷씬이 극을 보이는 자리 밖으로 돌려 놓고 그대로 씀 (깎인 면·판이 함께 돌지 않게)
+        public Vector3 Up = Vector3.up;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Inst = null; Hold = false; }
@@ -132,7 +135,7 @@ namespace ProjectN
             float d = 1f / Mathf.Lerp(1f / FarDist, 1f / NearDist, t);
             Vector3 dir = Vector3.Slerp(dir0, dir1, Mathf.SmoothStep(0f, 1f, t)).normalized;
             transform.localPosition = dir * d;
-            transform.localRotation = Quaternion.LookRotation(-dir, Vector3.up);
+            transform.localRotation = Quaternion.LookRotation(-dir, Up);
             Vector3 wd = transform.parent != null ? transform.parent.TransformDirection(dir) : dir;
             wd.y = Mathf.Abs(wd.y);
             WorldDir = wd.sqrMagnitude > 1e-6f ? wd.normalized : Vector3.up;

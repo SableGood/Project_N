@@ -56,7 +56,8 @@ namespace ProjectN
             tp.Init(orbit, station);
             orbit.Init(tp, station.transform);
             var pixel = camGo.AddComponent<PixelRender>();
-            stars?.Init(cam, pixel);   // v075 배경 사진이 있으면 점 별 없음
+            stars?.Init(cam, pixel);
+            SkyDome.Inst?.Init(cam, pixel);
 
             var spawner = new GameObject("DebrisSpawner").AddComponent<DebrisSpawner>();
             spawner.station = station;
@@ -121,11 +122,12 @@ namespace ProjectN
             Vector3 td = new Vector3(sunFwd.x, 0.3f, sunFwd.z).normalized;
             // 표면은 데브리 텍스처 (반구에 한 장). 구의 +z(첫 장 가운데)가 정거장 쪽을 보게 → 이음매(±x)는 보이는 면 가장자리
             GameObject triton = GB.SphereHi("Triton", root, td * 3500f, 220f, DebrisArt.Triton(), Quaternion.LookRotation(-td, Vector3.up).eulerAngles, 64);
+            SpaceLight.Apply(triton.GetComponent<MeshRenderer>());   // v076 밤 쪽은 어둡게 (정거장용 주변광 안 씀)
             triton.AddComponent<TritonApproach>().Init(td);   // v027 시간이 갈수록 정거장 위로 다가옴 (20분에 코앞)
 
-            // v075 배경 우주 사진(SkyDome · F7 = 바꾸기)이 있으면 그걸로, 없으면 예전 점 별
-            SkyDome sky = SkyDome.Build(root, -sunFwd);
-            StarField stars = sky == null ? StarField.Build(root, 500) : null;   // v028 별 절반 (1000 → 500)
+            // v077 사진 대신 만든 우주: 은하수 띠·해·밝은 별(SkyDome · F7 = 은하수 진하기) + 작은 점 별 1500개 (40%는 은하수 띠에)
+            SkyDome.Build(root, -sunFwd);
+            StarField stars = StarField.Build(root, 1500, 0.4f);
             GB.SetLayer(root.gameObject, GB.BackdropLayer);
             return stars;
         }

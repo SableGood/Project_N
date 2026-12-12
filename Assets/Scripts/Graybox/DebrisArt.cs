@@ -9,12 +9,103 @@ namespace ProjectN
     //  - 재질: ice_cracks 텍스처 한 장을 채도·명도·색조를 바꿔 6가지로 (얼음·서리·회색 암석·어두운 암석·갈색 암석·트리톤 지각)
     public static class DebrisArt
     {
-        private static Mesh[] rocks, chunks;
+        private static Mesh[] rocks, chunks, slabs;
         private static Material ice, frost, chunkMat;
         private static Material[] rockMats;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { rocks = chunks = null; rockMats = null; ice = frost = chunkMat = null; }
+        private static void ResetStatics() { rocks = chunks = slabs = null; rockMats = null; ice = frost = chunkMat = null; }
+
+        // v077 지각 판 조각 (트리톤 컷씬): 윗면 = 땅 겉면(부드러운 명암 · UV = 가로세로 그대로 → 땅과 같은 축척으로 맞출 수 있음)
+        //  옆면·밑면 = 깨진 속 (들쭉날쭉 두 단 · 밑으로 갈수록 조금 좁음). 하위 메시 0 = 윗면 · 1 = 옆·밑면. 크기 x·z −0.5~0.5, y −0.5~0.5
+        public static Mesh Slab()
+        {
+            if (slabs == null || slabs[0] == null)
+            {
+                slabs = new Mesh[8];
+                for (int i = 0; i < slabs.Length; i++) slabs[i] = MakeSlab("Slab" + i);
+            }
+            return slabs[Random.Range(0, slabs.Length)];
+        }
+
+        private static Mesh MakeSlab(string name)
+        {
+            int n = Random.Range(7, 11);
+            var ang = new float[n];
+            for (int i = 0; i < n; i++) ang[i] = (i + Random.Range(-0.3f, 0.3f)) / n * 2f * Mathf.PI;
+            var top = new Vector3[n];
+            var mid = new Vector3[n];
+            var bot = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                float r = 0.5f * Random.Range(0.72f, 1f);
+                Vector3 dir = new Vector3(Mathf.Cos(ang[i]), 0f, Mathf.Sin(ang[i]));
+                top[i] = dir * r + Vector3.up * (0.5f - Random.Range(0f, 0.12f));                                     // 가장자리는 조금 깎여 내려감
+                mid[i] = dir * r * Random.Range(0.85f, 1.05f) + Vector3.up * Random.Range(-0.1f, 0.15f);             // 깨진 단면이 들쭉날쭉
+                bot[i] = dir * r * Random.Range(0.6f, 0.85f) + Vector3.up * (-0.5f + Random.Range(0f, 0.15f));       // 밑은 좁고 울퉁불퉁
+            }
+            var v = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var t0 = new List<int>();
+            var t1 = new List<int>();
+            void Tri(List<int> l, int a, int b, int c, Vector3 hint)
+            {
+                if (Vector3.Dot(Vector3.Cross(v[b] - v[a], v[c] - v[a]), hint) < 0f) { int s = b; b = c; c = s; }
+                l.Add(a); l.Add(b); l.Add(c);
+            }
+            // 윗면: 가운데(살짝 볼록) · 가운데 고리 · 가장자리 (꼭짓점 공유 → 부드러운 명암)
+            int c0 = v.Count;
+            v.Add(new Vector3(Random.Range(-0.05f, 0.05f), 0.5f + 0.04f, Random.Range(-0.05f, 0.05f)));
+            int r1 = v.Count;
+            for (int i = 0; i < n; i++) v.Add(new Vector3(top[i].x * 0.55f, 0.5f + Random.Range(-0.02f, 0.04f), top[i].z * 0.55f));
+            int r2 = v.Count;
+            for (int i = 0; i < n; i++) v.Add(top[i]);
+            for (int i = c0; i < v.Count; i++) uv.Add(new Vector2(v[i].x + 0.5f, v[i].z + 0.5f));
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                Tri(t0, c0, r1 + i, r1 + j, Vector3.up);
+                Tri(t0, r1 + i, r2 + i, r2 + j, Vector3.up);
+                Tri(t0, r1 + i, r2 + j, r1 + j, Vector3.up);
+            }
+            // 옆면 두 단 (면마다 꼭짓점 따로 → 깨진 단면처럼 각진 명암) · UV u = 둘레 길이 · v = 높이
+            float per = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                Vector3 outw = ((top[i] + top[j]) * 0.5f);
+                outw.y = 0f;
+                float len = Vector3.Distance(new Vector3(top[i].x, 0f, top[i].z), new Vector3(top[j].x, 0f, top[j].z));
+                Vector3[][] rows = { new[] { top[i], top[j] }, new[] { mid[i], mid[j] }, new[] { bot[i], bot[j] } };
+                for (int k = 0; k < 2; k++)
+                {
+                    int b0 = v.Count;
+                    v.Add(rows[k][0]); v.Add(rows[k][1]); v.Add(rows[k + 1][1]); v.Add(rows[k + 1][0]);
+                    uv.Add(new Vector2(per, rows[k][0].y + 0.5f)); uv.Add(new Vector2(per + len, rows[k][1].y + 0.5f));
+                    uv.Add(new Vector2(per + len, rows[k + 1][1].y + 0.5f)); uv.Add(new Vector2(per, rows[k + 1][0].y + 0.5f));
+                    Tri(t1, b0, b0 + 1, b0 + 2, outw);
+                    Tri(t1, b0, b0 + 2, b0 + 3, outw);
+                }
+                per += len;
+            }
+            // 밑면
+            int bc = v.Count;
+            v.Add(new Vector3(0f, -0.5f, 0f));
+            uv.Add(new Vector2(0.5f, 0.5f));
+            int br = v.Count;
+            for (int i = 0; i < n; i++) { v.Add(bot[i]); uv.Add(new Vector2(bot[i].x + 0.5f, bot[i].z + 0.5f)); }
+            for (int i = 0; i < n; i++) Tri(t1, bc, br + i, br + (i + 1) % n, Vector3.down);
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(v);
+            mesh.SetUVs(0, uv);
+            mesh.subMeshCount = 2;
+            mesh.SetTriangles(t0, 0);
+            mesh.SetTriangles(t1, 1);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
 
         public static Mesh RandomMesh(bool chunk)
         {
@@ -144,6 +235,7 @@ namespace ProjectN
             mesh.SetNormals(pn);
             mesh.SetUVs(0, puv);
             mesh.SetTriangles(tri, 0);
+            mesh.RecalculateTangents();   // v076 트리톤 파편 법선 맵용
             mesh.RecalculateBounds();
             return mesh;
         }
