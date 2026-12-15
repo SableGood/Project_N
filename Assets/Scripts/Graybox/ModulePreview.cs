@@ -23,6 +23,8 @@ namespace ProjectN
         private Transform shownObj;   // v057 적·데브리
         private float nextScan, yaw = 210f, radius = 3f;
         private Vector3 center;
+        private Quaternion tilt = Quaternion.identity;   // v087 큰 모듈 눕힘 (ModuleShowroom.LieDown)
+        public float SpinDeg;                            // v087 메뉴 모듈 도감: 천천히 돎 (도/초 · 0 = 정지 초상화)
 
         public RenderTexture Texture => rt;
         public bool Ready => parts.Count > 0 && cam != null && cam.enabled;
@@ -50,8 +52,10 @@ namespace ProjectN
         }
 
         // 보여 줄 모듈 (null = 끔)
-        public void Show(StationSection m)
+        public void Show(StationSection m) => Show(m, Quaternion.identity);
+        public void Show(StationSection m, Quaternion tiltRot)
         {
+            tilt = tiltRot;
             if (m == null || m.State == SectionState.Lost)
             {
                 shown = null;
@@ -124,8 +128,9 @@ namespace ProjectN
         {
             if (cam == null || !cam.enabled || parts.Count == 0) return;
             if (shown == null && shownObj == null) { Show(null); return; }
-            // v059 돌리지 않음 (슈트 강화·포탑 버튼처럼 정지 초상화)
-            Matrix4x4 stage = Matrix4x4.TRS(Stage, Quaternion.Euler(0f, yaw, 0f), Vector3.one) * Matrix4x4.Translate(-center);
+            // v059 돌리지 않음 (슈트 강화·포탑 버튼처럼 정지 초상화) · v087 메뉴 도감은 SpinDeg로 돎
+            if (SpinDeg != 0f) yaw += SpinDeg * Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            Matrix4x4 stage = Matrix4x4.TRS(Stage, Quaternion.Euler(0f, yaw, 0f) * tilt, Vector3.one) * Matrix4x4.Translate(-center);
             foreach (Part p in parts)
             {
                 int n = Mathf.Min(p.mesh.subMeshCount, p.mats.Length);

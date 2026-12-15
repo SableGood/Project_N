@@ -181,7 +181,13 @@ namespace ProjectN
             if (st == null) return false;
             foreach (StationSection s in st.Sections)
                 if (s != null && s.Type == t && s.State != SectionState.Lost) return Copy(s.transform, s, stage, 40f);
-            return false;
+            // v087 정거장에 없는 모듈(아직 안 지은 대형 모듈 등): 먼 진열대에 잠깐 지어 찍고 지움 · 큰 모듈은 연결 부위가 아래로 눕힘
+            StationSection tmp = ModuleShowroom.BuildTemp(st, t, StagePos + new Vector3(0f, -600f, 0f), out GameObject root);
+            if (tmp == null) return false;
+            bool ok = Copy(tmp.transform, tmp, stage, 40f);
+            stage.rotation = ModuleShowroom.LieDown(tmp);
+            Object.Destroy(root);
+            return ok;
         }
 
         private static bool Copy(Transform root, StationSection m, Transform stage, float reach)

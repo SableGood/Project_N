@@ -97,26 +97,11 @@ namespace ProjectN
         }
 
         // 배경 (Backdrop 레이어: 배경 카메라가 정거장보다 고운 해상도로 따로 그림, PixelRender 참고)
-        //  - 해왕성: 정거장 바로 아래 (저궤도). 적도가 정거장 밑에 오게 자전축을 옆으로 눕힘 → 띠·폭풍이 천천히 흘러감
-        //  - 메탄 구름층: 조금 큰 구에 더하기 섞기, 행성보다 조금 빨리 돎
+        //  - 해왕성: 정거장 바로 아래 (저궤도) · v086 2배 크기 · 표면 잔무늬 · 구름 · 대기 띠 · 고리 (NeptuneBody, Neptune.cs)
         private static StarField BuildBackdrop(Vector3 sunFwd)
         {
             Transform root = new GameObject("Backdrop").transform;
-            Vector3 np = new Vector3(0f, -2510f, 300f);
-            Quaternion tilt = Quaternion.Euler(0f, 0f, 90f);   // 극이 옆(±X)으로
-
-            Texture2D surf = GB.SeamlessX(Resources.Load<Texture2D>("Planet/Neptune"), 0.06f);   // 경도 이음매가 안 보이게
-            Material nm = GB.Lit(surf != null ? Color.white : new Color(0.22f, 0.42f, 0.78f), 0.05f);
-            if (surf != null) nm.SetTexture("_BaseMap", surf);
-            GameObject neptune = GB.SphereHi("Neptune", root, np, 4000f, nm, tilt.eulerAngles);   // 촘촘한 구 (기본 구는 각져 보임)
-            neptune.AddComponent<Spin>().degPerSec = 0.2f;
-
-            Texture2D atm = GB.SeamlessX(Resources.Load<Texture2D>("Planet/Neptune_Atm"), 0.08f);
-            if (atm != null)
-            {
-                GameObject clouds = GB.SphereHi("NeptuneClouds", root, np, 4024f, GB.Additive(atm, new Color(0.78f, 0.86f, 0.92f)), tilt.eulerAngles);
-                clouds.AddComponent<Spin>().degPerSec = 0.32f;
-            }
+            NeptuneBody.Build(root);
 
             // 트리톤: 햇빛이 가는 쪽 하늘(지평선 위)에 둬서 밝은 면이 보이게. 실제보다 크게 (게임에서 알아보게)
             Vector3 td = new Vector3(sunFwd.x, 0.3f, sunFwd.z).normalized;

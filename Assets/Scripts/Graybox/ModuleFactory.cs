@@ -133,6 +133,7 @@ namespace ProjectN
             sec.ApplyTier();   // v017: 업그레이드 단계 텍스처 (처음엔 주황)
             slot.Station.Register(sec);
             slot.SetModule(sec);
+            GameFlow.MarkBuilt(type);   // v084 모듈 도감 해금 기록 (작전 중에만)
             return sec;
         }
 

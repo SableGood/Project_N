@@ -67,7 +67,7 @@ namespace ProjectN
             bdCam.allowHDR = false;
             bdCam.allowMSAA = false;
             bdCam.nearClipPlane = 1f;
-            bdCam.farClipPlane = 9000f;
+            bdCam.farClipPlane = 26000f;   // v086 해왕성 2배 · 고리(반지름 ~10.6km)까지
             bdCam.enabled = false;
             lastW = Screen.width;
             lastH = Screen.height;

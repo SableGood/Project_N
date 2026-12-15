@@ -20,7 +20,8 @@ namespace ProjectN
 
         public float Size { get; protected set; }
         // v077 내구도·부딪혀 주는 피해·무게의 기준 크기 (보이는·맞히는 크기 Size와 따로: 데브리를 크게 보여도 밸런스는 그대로) · 적은 Size 그대로
-        public float Power => power > 0f ? power : Size;
+        public float Power => (power > 0f ? power : Size) * DamageMul;
+        public float DamageMul = 1f;   // v087 무한 모드 피해 배율 (부딪혀 주는 피해 · 모든 경로가 Power를 씀)
         protected float power;
         public bool IsChunk { get; protected set; }
         public virtual TargetKind Kind => TargetKind.Debris;
@@ -190,7 +191,7 @@ namespace ProjectN
 
         protected virtual void Die()
         {
-            if (Kind == TargetKind.Debris && station != null && !station.Dead) station.AddHe3(IsChunk ? He3Chunk : He3Small);
+            if (Kind == TargetKind.Debris && station != null && !station.Dead) station.EarnHe3(IsChunk ? He3Chunk : He3Small);   // v079 채굴량에 셈
             GrayboxFx.Burst(transform.position, Size, burstColor);
             Sfx.At("debris.break", transform.position, Mathf.Clamp(Size * 0.6f, 0.5f, 1.5f), IsChunk ? 0.75f : 1f);   // v052
             Destroy(gameObject);

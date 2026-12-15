@@ -198,6 +198,18 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 텍스처 .meta 틀(Planet/Neptune.png.meta)은 DefaultTexturePlatform이 무압축(textureCompression 0)임 → 복사할 땐 1(보통)이나 2(BC7)로 바꿀 것. 배경 사진 = Resources/Sky + SkyDome (F7).
 - 코드로 만든 메시에 법선 맵 재질을 쓰면 `RecalculateTangents()` 필수 (없으면 URP 법선 맵이 안 먹어 평평) · 천체는 `SpaceLight.Apply`(렌더러별 SH)로 정거장 주변광을 안 받게 · 큰 배경 상자는 ZWrite 0 + 큐 1000이면 크기 상관없이 맨 뒤 · UV 구의 극/격자가 보이면 자세(`TritonApproach.Up`)를 돌리거나 측지구로.
 - 큰 배경 사진(큐브·등장방형)은 메모리만 먹고 화면이 정신없음 → 우주 배경은 코드로 (SkyDome: 저해상도 은하수 큐브를 스레드에서 계산 + 픽셀 크기 별·해) · 카메라 자식(1인칭 무기 fpRoot)·생명선은 PlayerLayer가 아니라 컷씬 컬링으로 안 숨겨짐 → `RocheCinematic.CamOn`으로 끔 · 판·파편에 땅 텍스처를 쓸 땐 MPB `_BaseMap_ST`로 땅과 같은 축척(m/장)에 맞출 것 · 데브리 크기는 `Size`(보이는·맞히는) / `Power`(내구도·피해) 따로.
+- 적 함선 로우폴리판은 tools/export_low.py(blendmesh로 직접 읽음 · build_ships 규칙)로 내보냄. 로우폴리판은 부품 이름이 줄어 Enemies.cs가 찾는 이름(방출구·받침·유도등 등)이 사라질 수 있음 → 예전 이름 목록과 비교하고 내보낼 때 맞추거나 코드 키를 넓힐 것 · 메인 메뉴·모함은 GameFlow(씬 다시 불러 시작) + GrayboxHUD.Menu.cs, 메뉴 동안은 GrayboxHUD.Paused가 참(입력 막힘)·시간 0.
+- He-3 수입은 Station.EarnHe3(채굴량 Mined에 셈 → 모함 He-3) / AddHe3(환급·시험, 안 셈)를 구분해서 씀 · 판 끝 He-3 정산은 GrayboxHUD.DepositHaul 한 번만(결과 감지·포기·다시 시작) · 모함 배경 시점은 MenuCamera.Focus.
+- GrayboxHUD는 partial 8개 — 새 멤버 이름은 다른 partial과 겹치는지 먼저 확인 (v079 Menu.cs SidePanel 메서드 ↔ Console.cs SidePanel 상수 CS0102).
+- 사용자 블렌더 모델 재질이 임시 폴더 텍스처(없음)·게임과 다른 색이면 export_low.py THEME/REMAP으로 진영 색(EN03~05와 같은 값)에 맞춰 내보냄 · 작은 적은 부품을 덩어리로 합침(MERGE). 미리보기 렌더(ms_prev 식)는 pitch 음수 = 위에서 봄.
+- 큰 배·건물 속(격납고·함교)에 카메라를 두는 메뉴·연출: 바깥 메시는 뒷면이라 안에서 안 보이고 안쪽 면만 보임 → 안쪽 면이 있는지(법선이 안을 보는지) 먼저 확인 · 해 그림자에 가려 어두우니 점광원을 켬 · 자리 사이를 부드럽게 옮기면 벽을 뚫고 지나가므로 어둡게 끊어 옮김 (v081 MenuCamera).
+- 큰 배(수백 m)에 정거장 도트 판재(무늬 많은 작은 벽 텍스처)를 크게 늘려 입히면 누더기처럼 보이고 도트가 커짐 → 사용자 아틀라스의 차분한 판재를 반복 텍스처로 떼어 정거장 밀도(1px ≈ 5cm)로 입힘 (v082 ms_*).
+- 큰 메시 하나(모함 선체)에 점광원을 많이 달면 URP 물체당 추가 광원 수 제한으로 일부가 안 먹음 → 보이는 방 조명만 켬 (v083 Mothership.Lights) · 코드를 지울 땐 그 코드만 쓰던 필드도 같이 지움 (CS0414 경고).
+- 정적 bool(예: `TritonApproach.Hold`)은 씬을 다시 읽어도 남음 (도메인 리로드 때만 초기화) → 메뉴에서 켰으면 씬 전환(`GameFlow.Reload`)과 `OnDestroy`에서 직접 꺼야 다음 판에 안 새어 나감.
+- 큰 배를 ×7.5로 키운 실내에서 소품이 외장 판재(46m 한 장)를 그대로 입으면 3m 상자엔 무늬가 거의 안 보여 밋밋함 → 실내 소품은 정거장 밀도(64px ≈ 3m) 소품 텍스처를 따로 입힐 것 (`interior_tex.py` · `vessel_detail.prop_mat`).
+- 셰이더가 값으로 읽는 그림(잔무늬·짙기)은 RGB에 넣으면 sRGB 가져오기에서 0.5가 0.21로 바뀜 → 알파 채널에 넣을 것 (알파는 sRGB 변환 없음 · .meta를 안 건드려도 됨).
+- `SceneManager.LoadScene`은 다음 프레임에 읽음 → 그 사이 한 프레임은 바뀐 상태(메뉴 창 없음)로 옛 화면이 그려짐. 씬을 바꾸기 전엔 검정으로 먼저 덮을 것 (`GameFlow.Cover`).
+- 한 오브젝트엔 렌더러가 하나뿐 (MeshRenderer가 있는 데에 LineRenderer를 붙이면 null) → 꼬리 선은 자식 오브젝트에.
 - 죽은 적은 그 프레임에 Destroy됨 → 참조로 생사를 볼 땐 `x != null && x.Alive`가 거짓인지(살아 있음 아님)로 판정, `x != null && !x.Alive`는 영영 참이 안 됨.
 
 ## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)

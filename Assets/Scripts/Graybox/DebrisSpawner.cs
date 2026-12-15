@@ -70,8 +70,9 @@ namespace ProjectN
 
         // v077 데브리가 작아 맞히기 어려웠음 → 보이는·맞히는 크기 두 배 (내구도·부딪혀 주는 피해는 그대로: Debris.Power)
         //  무한 모드는 개수 두 배 · 크기 또 두 배 · 가끔 거대 덩어리 (InfGiant초마다 · 보이는 크기 20~40m · 내구도 ×4)
-        public const float VisualMul = 2f, InfSizeMul = 2f, InfGiantMin = 25f, InfGiantMax = 45f, InfGiantFirst = 45f, InfGiantHp = 4f;
-        public const int InfCountMul = 2, InfAliveCap = 90;
+        // v087 무한 모드: 정거장을 다 키우면 쉬워서 → 보이는·맞히는 크기 2 → 1.4배 (30% 작게) · 피해 +20% · 정거장이 안 보일 만큼 많아 동시 수 180 → 110
+        public const float VisualMul = 2f, InfSizeMul = 1.4f, InfDamageMul = 1.2f, InfGiantMin = 25f, InfGiantMax = 45f, InfGiantFirst = 45f, InfGiantHp = 4f;
+        public const int InfCountMul = 2, InfAliveCap = 55;
         private float t0, next, rocheEnd = -99f, nextInfEnemy, nextInfElite, nextInfBoss, nextGiant;
         private int waveIx, testId, bossCount, overflow, infCount;
         private bool bossSpawned;
@@ -233,7 +234,7 @@ namespace ProjectN
                     float fast = Mathf.Min(2.2f, 1f + 0.08f * mins) * (1f + 0.03f * overflow);
                     bool chunk = Random.value < Mathf.Min(0.6f, 0.08f + 0.05f * mins);
                     Debris nd = SpawnAt(station.transform.position + TritonDir() * (spawnRadius + Random.Range(0f, 20f)), chunk, -1f, grow, fast, VisualMul * InfSizeMul);
-                    if (nd != null) nd.Toughen(1f + 0.25f * mins);
+                    if (nd != null) { nd.Toughen(1f + 0.25f * mins); nd.DamageMul = InfDamageMul; }
                     alive++;
                     overflow = Mathf.Max(0, overflow - 1);
                 }
@@ -247,6 +248,7 @@ namespace ProjectN
                 if (g != null)
                 {
                     g.Toughen((1f + 0.25f * mins) * InfGiantHp);
+                    g.DamageMul = InfDamageMul;
                     Alerts.Push("거대 트리톤 덩어리 접근", new Color(1f, 0.6f, 0.4f));
                 }
             }

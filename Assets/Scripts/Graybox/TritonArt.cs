@@ -17,7 +17,7 @@ namespace ProjectN
     {
         public static readonly Vector2 CrustTile = new Vector2(4f, 2f);   // 지름 440m 구에서 한 장 ≈ 345m
         //  v077 너무 밝았음 → 겉면 반사율을 낮춤 · 속(얼음 맨틀)은 겉면보다 어둡게 (갈라진 속이 어두워야 직관적)
-        public const float Albedo = 0.64f, MantleAlbedo = 0.4f;
+        public const float Albedo = 0.5f, MantleAlbedo = 0.34f;   // v087 너무 밝았음 (0.64 · 0.4 → 0.5 · 0.34)
         private static Material surface, cracking, shattering, debris, mantleLit, mantle, cryo, rock, wound, crackGlow;
         private static Shader litSh, unlitSh;
 

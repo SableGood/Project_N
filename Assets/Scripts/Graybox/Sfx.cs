@@ -326,7 +326,7 @@ namespace ProjectN
             battleMusic = now < fightUntil;
             if (battleMusic && battle != null && !battle.isPlaying) battle.Play();
             bool dead = station != null && station.Dead;
-            float target = 0.5f * GameSettings.MusicVol * (GrayboxHUD.Paused ? 0.4f : 1f) * (dead ? 0.35f : 1f);
+            float target = 0.5f * GameSettings.MusicVol * (GrayboxHUD.Paused && !GameFlow.InMenu ? 0.4f : 1f) * (dead ? 0.35f : 1f);
             float step = Time.unscaledDeltaTime * 0.5f;   // 2초 교차
             if (calm != null) calm.volume = Mathf.MoveTowards(calm.volume, battleMusic ? 0f : target, step);
             if (battle != null) battle.volume = Mathf.MoveTowards(battle.volume, battleMusic ? target : 0f, step);

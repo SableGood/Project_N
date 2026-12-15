@@ -19,7 +19,7 @@ namespace ProjectN
     {
         public static bool PointerOverUi { get; private set; }   // 창·도식 위 → 월드 클릭 막음
         private static bool paused;
-        public static bool Paused { get => paused || RocheCinematic.Active; private set => paused = value; }   // Esc 메뉴 (시간 멈춤) · v070 시네마틱 동안도 (입력 막음)
+        public static bool Paused { get => paused || RocheCinematic.Active || DeployCinematic.Active || GameFlow.InMenu; private set => paused = value; }   // Esc 메뉴 (시간 멈춤) · v070 시네마틱 동안도 (입력 막음) · v078 메인 메뉴·모함 동안도
         public static bool TestOpen { get; private set; }        // v025 시험 창 (F1): 열려 있으면 1인칭에서도 커서가 풀림
         private bool testNear = true;
         private Rect testRect;
@@ -36,6 +36,8 @@ namespace ProjectN
         private Companion companion;
 
         private float startTime, deadTime = -1f;
+        private bool hauled;   // v079 이번 판 He-3를 모함으로 보냈는지 (한 번만)
+        private int haulGain;
         private bool choiceUnlocked;   // v066
         private int menuTab;              // v057 0 조작키 · 1 게임 방법 · 2 정보 분석 · 3 설정
         private ModuleSlot hoverSlot;      // 모듈 목록에서 마우스를 올린 자리 (화면에서 짚어 줌)
@@ -82,13 +84,25 @@ namespace ProjectN
             portrait = new GameObject("CommsPortrait").AddComponent<CommsPortrait>();  // v057 OR-10N 교신 초상화
             Comms.Clear();
             TechIcons.Ensure();   // v019: 테크 트리 상자에 실제 장치 모습
+            gameObject.AddComponent<ScreenCover>();   // v087 화면 전환 검은 덮개
+            // v078 메인 메뉴·모함: 시간을 멈춘 채 정거장을 배경으로 (출격하면 씬을 새로 불러 시작)
+            if (GameFlow.InMenu)
+            {
+                Time.timeScale = 0f;
+                OrbitCamera.SetLock(false);
+                if (st != null) gameObject.AddComponent<MenuCamera>().Init(c, st.transform);
+            }
+            // v081 출격으로 연 판: 첫머리에 출격 연출 (모함에서 고른 방식 · 생략이면 바로 게임)
+            else if (GameFlow.TakeIntro() && st != null) DeployCinematic.Play(st, DeployCinematic.Chosen, null);
         }
 
         private float Survived => (deadTime >= 0f ? deadTime : Time.time) - startTime;
 
         void Update()
         {
-            if (RocheCinematic.Active) return;   // v070 시네마틱 동안 Esc·시험 키 막음 (Esc·스페이스 = 건너뛰기는 RocheCinematic)
+            if (GameFlow.InMenu) { MenuUpdate(); return; }   // v078 메인 메뉴·모함 (GrayboxHUD.Menu.cs)
+            if (GameFlow.Cover > 0f && !DeployCinematic.Active) GameFlow.Cover = Mathf.MoveTowards(GameFlow.Cover, 0f, Time.unscaledDeltaTime / 0.5f);   // v087 출격 덮개 (연출 생략이면 여기서 걷힘)
+            if (RocheCinematic.Active || DeployCinematic.Active) return;   // v070 시네마틱 동안 Esc·시험 키 막음 (Esc·스페이스 = 건너뛰기는 RocheCinematic) · v081 출격 연출도
             bool boarded = orbit != null && orbit.Boarded;
             if (wire != null) wire.Show(boarded && !Paused && station != null);   // v055 탑승 콘솔에서만
             if (preview != null && (!boarded || Paused)) preview.Show(null);
@@ -111,6 +125,13 @@ namespace ProjectN
                 if (GB.Pressed(Key.F3)) { spawner.TestNextEvent(); Toast("시험: 5초 뒤 " + spawner.EventLabel); }
                 if (GB.Pressed(Key.F4)) Toast("시험: " + spawner.TestSpawn() + " 출현");
                 if (GB.Pressed(Key.F8)) Toast(spawner.TestInfinite() ? "시험: 무한 모드 시작 (로슈 한계 연출)" : "이미 무한 모드");   // v068
+                if (GB.Pressed(Key.F9))
+                {
+                    // v081 출격 연출 다시 보기 (모함에서 고른 방식 · Shift = 다른 방식)
+                    DeployCinematic.Kind dk = DeployCinematic.Chosen == DeployCinematic.Kind.Release ? DeployCinematic.Kind.Release : DeployCinematic.Kind.Launch;
+                    if (GB.Held(Key.LeftShift) || GB.Held(Key.RightShift)) dk = dk == DeployCinematic.Kind.Launch ? DeployCinematic.Kind.Release : DeployCinematic.Kind.Launch;
+                    DeployCinematic.Play(station, dk, null);
+                }
             }
             if (GB.Pressed(Key.Escape))
             {
@@ -145,11 +166,11 @@ namespace ProjectN
             {
                 if (!choiceUnlocked) { choiceUnlocked = true; OrbitCamera.SetLock(false); }
                 if (GB.Pressed(Key.Enter) || GB.Pressed(Key.NumpadEnter)) ChooseInfinite();
-                else if (GB.Pressed(Key.Backspace)) station.EndOperation();
+                else if (GB.Pressed(Key.Backspace)) ChooseExtract();
             }
             if (station != null && station.Dead)
             {
-                if (deadTime < 0f) { deadTime = Time.time; OrbitCamera.SetLock(false); }   // v052 결과 창 버튼을 누를 수 있게
+                if (deadTime < 0f) { deadTime = Time.time; OrbitCamera.SetLock(false); DepositHaul(station.Extracted); }   // v052 결과 창 버튼을 누를 수 있게 · v079 He-3 → 모함
                 if (!Paused && (GB.Pressed(Key.Enter) || GB.Pressed(Key.NumpadEnter))) Restart();
             }
         }
@@ -188,9 +209,17 @@ namespace ProjectN
                 Texture bd = pixel.BackdropOutput;
                 if (bd != null) GUI.DrawTexture(full, bd, ScaleMode.StretchToFill, false);
                 GUI.DrawTexture(full, pixel.Output, ScaleMode.StretchToFill, bd != null);
+                // v081 모함 안 자리를 옮길 때 잠깐 어둡게 (메뉴 창 아래)
+                if (GameFlow.InMenu && MenuCamera.Dim > 0.001f)
+                {
+                    Color oc = GUI.color;
+                    GUI.color = new Color(0f, 0f, 0f, MenuCamera.Dim);
+                    GUI.DrawTexture(full, Texture2D.whiteTexture);
+                    GUI.color = oc;
+                }
             }
             if (cam == null || player == null || station == null) { PointerOverUi = false; return; }
-            if (RocheCinematic.Active) { PointerOverUi = false; return; }   // v070 시네마틱: 게임 화면만 (띠·페이드는 RocheCinematic)
+            if (RocheCinematic.Active || DeployCinematic.Active) { PointerOverUi = false; return; }   // v070 시네마틱: 게임 화면만 (띠·페이드는 RocheCinematic · v081 DeployCinematic)
             EnsureStyles();
             HoverSound();
             float k = Screen.height / 1080f;
@@ -202,6 +231,7 @@ namespace ProjectN
             huge.fontSize = uF * 2;   // v055 He-3·탄수
             uiRects.Clear();
 
+            if (GameFlow.InMenu) { PointerOverUi = true; DrawFlowMenu(k); return; }   // v078 메인 메뉴·모함: 멈춘 정거장을 배경으로 메뉴만
             DrawReentry(k);   // v030 대기권 진입: 민트 화면 · 경고 / 궤도 0%면 화이트아웃
             DrawSwitchVignette();   // v044 부드러운 시점 전환 비네팅
             if (Paused) { PointerOverUi = true; DrawPause(k); return; }   // 메뉴만 (밑의 버튼이 클릭을 먼저 가져가지 않게)
@@ -266,6 +296,7 @@ namespace ProjectN
             PointerOverUi = over;
 
             if (spawner != null && spawner.AwaitChoice && !station.Dead) DrawStageClear(k);
+            DrawExtraction(k);   // v079
             if (station.Dead) DrawResult(k);
             DrawSwitchCover(k);   // v044 즉시 시점 전환 가림막 (맨 위)
         }
@@ -319,13 +350,45 @@ namespace ProjectN
             y += uB * 1.5f;
             Text(new Rect(x, y, cw, lh), $"버틴 시간 {Clock(Survived)} · 적 격추 {station.EnemyKills} · 건설 {station.Builds} · 강화 {station.Upgrades}", label, MenuText, TextAnchor.MiddleLeft);
             y += lh;
-            Text(new Rect(x, y, cw, lh), "무한 모드: 트리톤이 로슈 한계를 넘어 부서지며 파편이 끝없이 쏟아짐 (얼마나 버티나)", label, Dim, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, cw, lh), "무한 모드: 트리톤이 부서지며 파편이 끝없이 쏟아짐 · 더 버틸수록 더 채굴 (회수는 Esc 메뉴에서 요청)", label, Dim, TextAnchor.MiddleLeft);
             y += lh;
-            Text(new Rect(x, y, cw, lh), "작전 종료: 여기서 결과 창으로", label, Dim, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, cw, lh), $"회수 요청: 붕괴가 시작된 채 회수선이 올 때까지 {Station.ExtractTime:0}초 버티기 → 채굴한 He-3 전부 모함으로", label, Dim, TextAnchor.MiddleLeft);
             y += lh + u;
             float bw = u * 12f;
             if (Btn(new Rect(r.xMax - pad - bw * 2f - 10f * k, y, bw, bh), "무한 모드 계속 (Enter)", !Paused, out _, TextAnchor.MiddleCenter)) ChooseInfinite();
-            if (Btn(new Rect(r.xMax - pad - bw, y, bw, bh), "작전 종료 (Backspace)", !Paused, out _, TextAnchor.MiddleCenter)) station.EndOperation();
+            if (Btn(new Rect(r.xMax - pad - bw, y, bw, bh), "회수 요청 (Backspace)", !Paused, out _, TextAnchor.MiddleCenter)) ChooseExtract();
+        }
+
+        // v079 회수 요청: 무한 모드(트리톤 붕괴)로 넘어가며 회수선 카운트다운 시작 (컷씬 동안은 시간이 멈춰 있어 끝난 뒤부터 셈)
+        private void ChooseExtract()
+        {
+            ChooseInfinite();
+            station.RequestExtraction();
+        }
+
+        private void DepositHaul(bool success)
+        {
+            if (hauled || station == null) return;
+            hauled = true;
+            haulGain = GameFlow.Deposit(station.Mined, success);
+        }
+
+        // v079 회수 카운트다운 띠 (위 가운데) · 무한 모드 중엔 회수 안내
+        private void DrawExtraction(float k)
+        {
+            if (station == null || station.Dead) return;
+            float u = uL, w = Mathf.Min(Screen.width * 0.5f, u * 26f), h = u * 2.2f;
+            Rect r = new Rect((Screen.width - w) * 0.5f, Screen.height * 0.1f, w, h);
+            if (station.Extracting)
+            {
+                Fill(r, new Color(0.1f, 0.12f, 0.1f, 0.8f));
+                Corners(r, Good, Mathf.Max(1f, 2f * k), u * 0.6f);
+                float f = 1f - station.ExtractLeft / Station.ExtractTime;
+                Fill(new Rect(r.x, r.yMax - Mathf.Max(2f, 3f * k), r.width * f, Mathf.Max(2f, 3f * k)), Good);
+                Text(r, $"회수선 접근 · {Clock(station.ExtractLeft)} · 사령부를 지키세요 (채굴 He-3 {station.Mined:0})", label, Good, TextAnchor.MiddleCenter);
+            }
+            else if (spawner != null && spawner.Infinite)
+                Text(new Rect(r.x, r.y, r.width, u * 1.4f), $"채굴 He-3 {station.Mined:0} · Esc 메뉴 → 회수 요청", small, new Color(1f, 1f, 1f, 0.55f), TextAnchor.MiddleCenter);
         }
 
         private void ChooseInfinite()
@@ -338,8 +401,8 @@ namespace ProjectN
         private void DrawResult(float k)
         {
             if (station.OrbitLost && Time.time - deadTime < 2.5f) return;   // 화이트아웃 먼저
-            string why = station.Ended ? "작전 종료 · 스테이지 클리어" : station.OrbitLost ? "궤도 이탈 · 해왕성 대기권 진입" : "사령부 파괴";
-            string cause = station.Ended ? "배틀크루저 격파" : station.OrbitLost ? "추진기를 잃어 궤도를 지키지 못함" : "사령부 내구도 0";
+            string why = station.Extracted ? "회수 성공 · 작전 완료" : station.Ended ? "작전 종료 · 스테이지 클리어" : station.OrbitLost ? "궤도 이탈 · 해왕성 대기권 진입" : "사령부 파괴";
+            string cause = station.Extracted ? "회수선 도착" : station.Ended ? "배틀크루저 격파" : station.OrbitLost ? "추진기를 잃어 궤도를 지키지 못함" : "사령부 내구도 0";
             if (spawner != null && spawner.Infinite) cause += $" · 무한 모드 {Clock(spawner.InfiniteTime)}";
             string[,] rows =
             {
@@ -348,6 +411,7 @@ namespace ProjectN
                 { "포탑 처치 · 내 처치", $"{station.ModuleKills} · {player.Kills}" },
                 { "건설 · 업그레이드", $"{station.Builds} · {station.Upgrades}" },
                 { "원인", cause },
+                { "채굴 He-3 → 모함", $"{station.Mined:0} → +{haulGain} ({(station.Extracted ? 100 : Mathf.RoundToInt(GameFlow.FailKeep * 100f))}%) · 모함 {GameFlow.Bank}" },   // v079
             };
             float u = uL, lh = u * 1.6f, pad = u * 1.2f, bh = u * 1.9f;
             float w = Mathf.Min(Screen.width - 80f * k, Mathf.Max(640f * k, u * 30f));
@@ -367,7 +431,8 @@ namespace ProjectN
                 y += lh;
             }
             y += u;
-            if (Btn(new Rect(r.xMax - pad - u * 11f, y, u * 11f, bh), "다시 시작 (Enter)", !Paused, out _, TextAnchor.MiddleCenter)) Restart();
+            if (Btn(new Rect(r.xMax - pad - u * 11f, y, u * 11f, bh), "다시 출격 (Enter)", !Paused, out _, TextAnchor.MiddleCenter)) Restart();
+            if (Btn(new Rect(r.xMax - pad - u * 22f - 10f * k, y, u * 11f, bh), "모함으로 귀환", !Paused, out _, TextAnchor.MiddleCenter)) GameFlow.ReturnToShip();   // v078
         }
 
         // v030 궤도 30% 밑: 화면이 옅은 민트로 물들고 0%에 가까울수록 진해짐 + 깜빡이는 경고. 0%: 1.2초 동안 하얗게 → 잠시 그대로 → 조금 걷힘 (결과 글씨는 그 위)
@@ -1167,7 +1232,14 @@ namespace ProjectN
             float bh = u * 2f, gap = 8 * k;
             if (Btn(new Rect(nx, ny, nw, bh), "계속하기 (Esc)", true, out _)) SetPaused(false);
             ny += bh + gap;
-            if (Btn(new Rect(nx, ny, nw, bh), "다시 시작", true, out _)) Restart();
+            if (Btn(new Rect(nx, ny, nw, bh), "다시 시작", true, out _)) { DepositHaul(false); Restart(); }   // v079 작전 포기 = 실패 몫만
+            ny += bh + gap;
+            // v079 무한 모드 중 회수 요청 (60초 버티면 채굴한 He-3 전부)
+            bool canExtract = station != null && !station.Dead && spawner != null && spawner.Infinite && station.ExtractAt < 0f;
+            if (canExtract && Btn(new Rect(nx, ny, nw, bh), "회수 요청", true, out _)) { station.RequestExtraction(); SetPaused(false); }
+            if (canExtract) ny += bh + gap;
+            bool alive = station != null && !station.Dead;
+            if (Btn(new Rect(nx, ny, nw, bh), alive ? "모함으로 귀환 (포기)" : "모함으로 귀환", true, out _)) { DepositHaul(station != null && station.Extracted); GameFlow.ReturnToShip(); }   // v078 작전 포기 → 모함
             ny += bh + gap + 10 * k;
             Fill(new Rect(nx, ny, nw, 1f), new Color(1f, 1f, 1f, 0.12f));
             ny += 12 * k;
@@ -1235,6 +1307,7 @@ namespace ProjectN
                 "F2 · F3 · F4|He-3 +500 · 다음 이벤트 5초 뒤 · 적 차례로 출현",
                 "F7|은하수 진하기 (보통 · 은은하게 · 희미하게 · 끄기)",
                 "F8|무한 모드 바로 시작 (로슈 한계 연출부터)",
+                "F9|출격 연출 다시 보기 (Shift = 다른 방식)",
                 "P · [ ] · N|픽셀화 · 해상도 · 배경 해상도",
             });
         }

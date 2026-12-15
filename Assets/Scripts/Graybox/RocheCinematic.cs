@@ -402,7 +402,7 @@ namespace ProjectN
         private static Vector3 NeptuneCenter()
         {
             GameObject n = GameObject.Find("Neptune");
-            return n != null ? n.transform.position : new Vector3(0f, -2510f, 300f);
+            return n != null ? n.transform.position : NeptuneBody.Center;
         }
 
         // 한 컷: 들어올 때 검정에서 걷히고, 끝날 때 다시 검정 (건너뛰면 바로 끝)

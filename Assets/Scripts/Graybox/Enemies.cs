@@ -510,7 +510,7 @@ namespace ProjectN
 
         protected override void Die()
         {
-            if (station != null && !station.Dead && Def.Reward > 0f) station.AddHe3(Def.Reward);
+            if (station != null && !station.Dead && Def.Reward > 0f) station.EarnHe3(Def.Reward);   // v079 채굴량에 셈
             LastKillText = Def.Reward > 0f ? $"{Def.Name} 격추 +{Def.Reward:0} He-3" : $"{Def.Name} 격추";
             LastKillTime = Time.time;
             if (station != null) station.AddEnemyKill();   // v052 결과 창: 적 격추 (누가 잡았든)
@@ -589,8 +589,19 @@ namespace ProjectN
         private Vector3 spot, normal;
         private float phase, nextTick;
 
+        private readonly List<Transform> limbs = new List<Transform>();   // v084 파괴될 때 떨어져 나가는 부위 (카메라 머리 · 다리 4)
+
         protected override void Build()
         {
+            phase = Random.value * 10f;
+            // v080 사용자 블렌더 모델 (네 다리 거미형 · 앞 위 카메라 머리 = 약점 렌즈) · 재질은 진영 색으로 바꿔 내보냄
+            List<GameObject> ps = ModelParts();
+            if (ps != null)
+            {
+                limbs.Add(ModelGroup("Lens", ps, p => p.name == "Camera", true).transform);
+                foreach (GameObject p in ps) if (p.name.StartsWith("Leg")) limbs.Add(p.transform);
+                return;
+            }
             Box(PrimitiveType.Cube, "Body", Vector3.zero, new Vector3(0.9f, 0.32f, 0.9f), Steel);
             for (int i = 0; i < 4; i++)
             {
@@ -598,7 +609,6 @@ namespace ProjectN
                 Box(PrimitiveType.Cylinder, "Rotor", o, new Vector3(0.5f, 0.02f, 0.5f), Dark, false);
             }
             MakeWeak(Box(PrimitiveType.Sphere, "Lens", new Vector3(0f, -0.02f, 0.5f), Vector3.one * 0.34f, Def.Color));
-            phase = Random.value * 10f;
         }
 
         protected override Vector3 Think(float dt)
@@ -644,6 +654,13 @@ namespace ProjectN
 
         protected override void Dislodge() { if (state == 1) state = 0; }
         protected override float AvoidRadius => 0.75f;   // v070
+
+        // v084 머리·다리가 떨어져 날아가고 몸통만 조각남
+        protected override void Shatter()
+        {
+            LimbFx.Detach(limbs, transform.position, Velocity, Size);
+            base.Shatter();
+        }
     }
 
     // EN02 외벽 침투병: 진입 → 추진기 아래 착지 → 절단 22/s. 플레이어가 20m 안이면 PR01 3점사(2초마다, 18m). 추진팩 약점 ×2.2 → 약점 처치 시 반경 4m 60 폭발
@@ -661,9 +678,28 @@ namespace ProjectN
         private int roundsLeft;
         private bool blocked;
         private Transform muzzle;
+        private readonly List<Transform> limbs = new List<Transform>();   // v084 파괴될 때 떨어져 나가는 부위 (머리 · 왼팔 · 오른팔+절단기 · 다리 2)
 
         protected override void Build()
         {
+            // v080 사용자 블렌더 모델 (인간형 · 등 추진팩 = 약점 · 오른팔 절단기 끝에서 3점사)
+            List<GameObject> ps = ModelParts();
+            if (ps != null)
+            {
+                GameObject cut = ps.Find(p => p.name == "Cutter");
+                muzzle = new GameObject("Muzzle").transform;
+                muzzle.SetParent(cut != null ? cut.transform : transform, false);
+                if (cut != null)
+                {
+                    Bounds cb = cut.GetComponent<MeshFilter>().sharedMesh.bounds;
+                    muzzle.localPosition = new Vector3(cb.center.x, cb.min.y, cb.center.z);   // 절단기 아래 방출구
+                }
+                else muzzle.localPosition = new Vector3(0.38f, 0f, 0.4f);
+                ModelGroup("JetPack", ps, p => p.name == "Back", true);
+                limbs.Add(ModelGroup("ArmRight", ps, p => p.name == "ArmR" || p.name == "Cutter", false).transform);   // 절단기는 오른팔과 같이
+                foreach (GameObject p in ps) if (p.name == "Head" || p.name == "ArmL" || p.name.StartsWith("Leg")) limbs.Add(p.transform);
+                return;
+            }
             Box(PrimitiveType.Cube, "Body", new Vector3(0f, 0f, 0f), new Vector3(0.7f, 1.1f, 0.5f), new Color(0.42f, 0.46f, 0.4f));
             Box(PrimitiveType.Cube, "Helmet", new Vector3(0f, 0.75f, 0.05f), new Vector3(0.45f, 0.4f, 0.45f), Steel, false);
             Box(PrimitiveType.Cube, "Visor", new Vector3(0f, 0.77f, 0.28f), new Vector3(0.34f, 0.14f, 0.04f), new Color(1f, 0.55f, 0.25f), false);
@@ -675,6 +711,13 @@ namespace ProjectN
         }
 
         protected override float AvoidRadius => 0.6f;   // v070 정거장 모듈을 뚫지 않음
+
+        // v084 머리·팔·다리가 떨어져 날아가고 몸통만 조각남
+        protected override void Shatter()
+        {
+            LimbFx.Detach(limbs, transform.position, Velocity, Size);
+            base.Shatter();
+        }
 
         protected override Vector3 Think(float dt)
         {
@@ -1301,8 +1344,9 @@ namespace ProjectN
         // v047 새 모델(EN06.blend): 주포 = 배 밑 레일건 2 · 부포 = 배 밑 포탑 1·2번 · CIWS 역할 = 가장 뒤 3번 포탑
         private static readonly string[] TurretPre = { "Ventral_MainRailgun_R_", "Ventral_MainRailgun_L_", "Ventral_SecTurret_1_R_", "Ventral_SecTurret_1_L_", "Ventral_SecTurret_2_R_", "Ventral_SecTurret_2_L_", "Ventral_SecTurret_3_R_", "Ventral_SecTurret_3_L_" };
         // 포탑 부품: 위아래로 도는 포신 쪽(블렌더 TrunnionPivot 자식) · 선체에 남는 받침 · 나머지는 좌우로 도는 포탑 집
-        private static readonly string[] PitchKeys = { "TrunnionDrum", "Rail_", "MagTrack", "CoilYoke", "GlowCoil", "MuzzleClamp", "Breech", "RecoilCyl", "MantletDrum", "Barrel", "BoreEvac", "MuzzleBrake", "Recuperator" };
-        private static readonly string[] BaseKeys = { "BarbetteRing", "BarbetteUpper", "BarbetteBase" };
+        //  v078 로우폴리(EN06-LOW): 받침이 한 덩어리 'Barbette' · 주포 발광 'GlowCore'(포신 쪽)
+        private static readonly string[] PitchKeys = { "TrunnionDrum", "Rail_", "MagTrack", "CoilYoke", "GlowCoil", "GlowCore", "MuzzleClamp", "Breech", "RecoilCyl", "MantletDrum", "Barrel", "BoreEvac", "MuzzleBrake", "Recuperator" };
+        private static readonly string[] BaseKeys = { "Barbette" };
         private static readonly int[] Rows = { 3, 5, 5 };
         public int PartCount => NParts;
         public int[] PartRows => Rows;

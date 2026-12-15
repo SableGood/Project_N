@@ -129,7 +129,7 @@ namespace ProjectN
         {
             Material t = TritonArt.Surface();   // v074 사용자 텍스처가 있으면 그걸로
             if (t != null) return t;
-            Material m = Make(Resources.Load<Texture2D>("Debris/ice_cracks_pixel"), 0.18f, 0.95f, new Color(1f, 0.86f, 0.84f), 0.05f);
+            Material m = Make(Resources.Load<Texture2D>("Debris/ice_cracks_pixel"), 0.18f, 0.78f, new Color(1f, 0.86f, 0.84f), 0.05f);   // v087 덜 밝게
             m.SetTextureScale("_BaseMap", new Vector2(2f, 1f));
             return m;
         }
@@ -146,7 +146,7 @@ namespace ProjectN
                 Make(src, 0.12f, 0.38f, new Color(1f, 0.95f, 0.90f), 0.1f),             // 어두운 암석
                 Make(src, 0f, 0.62f, new Color(1f, 0.86f, 0.72f), 0.1f),                // 갈색 암석
             };
-            chunkMat = Make(src, 0f, 0.85f, new Color(1f, 0.82f, 0.82f), 0.15f);        // 트리톤 지각 (분홍빛)
+            chunkMat = Make(src, 0f, 0.7f, new Color(1f, 0.82f, 0.82f), 0.15f);         // 트리톤 지각 (분홍빛) · v087 덜 밝게 (0.85 → 0.7)
         }
 
         // 원본 텍스처의 채도·명도를 바꾸고 색을 곱한 새 텍스처로 재질을 만듦 (원본은 읽기 가능해야 함)

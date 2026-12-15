@@ -20,7 +20,7 @@ namespace ProjectN
         {
             if (r == null) return;
             if (neptune == null) { GameObject n = GameObject.Find("Neptune"); if (n != null) neptune = n.transform; }
-            Vector3 np = neptune != null ? neptune.position : new Vector3(0f, -2510f, 300f);
+            Vector3 np = neptune != null ? neptune.position : NeptuneBody.Center;
             var sh = new SphericalHarmonicsL2();
             sh.AddAmbientLight(Ambient);
             Vector3 toN = np - r.transform.position;

@@ -12,6 +12,9 @@ namespace ProjectN
     //    panelLight·panelDark 8m 한 장 · panelBand 4m (EN06) · toon 4m 일러스트풍(그늘을 밝힘) · glass 캐노피 유리 (HERO01)
     //  - v047 atlas: 사용자가 그린 아틀라스 한 장(tex = Ships/Tex/<이름>, 발광 맵 <이름>_emi)을 블렌더 UV 그대로 (나누기·오프셋 없음)
     //    작은 도트 아틀라스(HERO01)는 점 필터, 1024px 이상(EN06)은 3선형 + 밉
+    //  - v082 ms_<이름>: 모함 EXODUS 판재 (사용자 아틀라스 칸을 떼어 낸 반복 텍스처 Ships/Tex/ms_*.png, exodus_tex.py)
+    //    1px = MsPx(약 4.6cm, 정거장 5cm와 비슷) · 점 필터 · 한 장 크기 = 그림 크기 × MsPx
+    //    v083 ms_int_floor/wall/ceil = 방 안쪽 면 (정거장 격납고 실내 텍스처 복사본) · window = 반투명 창 유리
     public static class ArtModel
     {
         [System.Serializable] public class MatJ { public string name, kind, tex; public float[] col; public float emi; }   // tex: v047 atlas 텍스처 이름
@@ -19,6 +22,7 @@ namespace ProjectN
         [System.Serializable] public class MeshJ { public string name, role; public float[] pos, v, n, uv; public SubJ[] subs; }   // role: v039 총 부품
 
         public const float GunTile = 0.2f;   // 총 질감 한 장 = 20cm (64px → 3mm/px)
+        public const float MsPx = 46.875f / 1024f;   // v082 모함 판재 1px (m): 사용자 아틀라스 한 칸(1024px) = 블렌더 6.25 × 7.5배
         public static readonly Color HeatColor = new Color(1f, 0.42f, 0.12f);   // v039 heat: 달궈진 금속 (발광은 처음엔 꺼짐, 쓰는 쪽이 켬)
 
         private struct Built { public Mesh Mesh; public Material[] Mats; }
@@ -33,6 +37,7 @@ namespace ProjectN
         // v043 판재 텍스처 (파일, 한 장 크기 m)
         private static bool Panel(string kind, out string file, out float size)
         {
+            if (kind != null && kind.StartsWith("ms_")) { file = kind; size = -1f; return true; }   // v082 모함 판재 (크기는 그림에서)
             switch (kind)
             {
                 case "panelLight": file = "panel_light"; size = 8f; return true;
@@ -51,7 +56,7 @@ namespace ProjectN
             bool atlas = file.EndsWith("_atlas") || file.EndsWith("_atlas_emi");
             if (t != null && atlas && t.width >= 1024) { t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 8; t.mipMapBias = -0.3f; }   // v047 큰 그림 아틀라스(EN06 2048px): 매끈하게 + 밉
             else if (t != null && atlas) { t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Point; t.anisoLevel = 0; t.mipMapBias = -0.5f; }   // v047 작은 도트 아틀라스(HERO01 512px): 도트 그대로
-            else if (t != null && file.StartsWith("mt_")) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Point; t.anisoLevel = 0; }   // v058 유인 포탑: 정거장 밀도(1px = 5cm) 도트 그대로 (정거장 벽과 같은 점 필터)
+            else if (t != null && (file.StartsWith("mt_") || file.StartsWith("ms_"))) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Point; t.anisoLevel = 0; }   // v082 모함 판재(ms_)도   // v058 유인 포탑: 정거장 밀도(1px = 5cm) 도트 그대로 (정거장 벽과 같은 점 필터)
             else if (t != null) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 4; t.mipMapBias = -0.6f; }   // v046 멀리서도 판 무늬가 덜 뭉개지게 (한 단계 고운 밉 쪽으로)
             panelTex[file] = t;
             return t;
@@ -64,6 +69,13 @@ namespace ProjectN
             if (tiles.TryGetValue(m, out Vector2 t)) return t;
             Texture bt = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : null;
             return bt != null ? new Vector2(bt.width * Hull.Px, bt.height * Hull.Px) : Vector2.one * 4f;
+        }
+
+        // v082 모함 판재 한 장 크기 (m) = 그림 크기 × MsPx
+        private static Vector2 MsTile(string file)
+        {
+            Texture2D t = PanelTex(file);
+            return t != null ? new Vector2(t.width, t.height) * MsPx : Vector2.one * 46.875f;
         }
 
         public static Color Col(MatJ m) => m != null && m.col != null && m.col.Length >= 3 ? new Color(m.col[0], m.col[1], m.col[2]) : new Color(0.6f, 0.62f, 0.66f);
@@ -88,7 +100,7 @@ namespace ProjectN
             bool isSkin = !fit && !panel && System.Enum.TryParse(kind, out skin);
             Texture2D st = isSkin ? Hull.Tex(skin) : null;
             if (st != null) tile = new Vector2(st.width * Hull.Px, st.height * Hull.Px);
-            else if (panel) tile = Vector2.one * psize;
+            else if (panel) tile = psize > 0f ? Vector2.one * psize : MsTile(pfile);
             else if (kind == "metal" || kind == "poly" || kind == "heat") tile = Vector2.one * GunTile;
             else if (kind == "atlas") tile = Vector2.one * 24f;   // v047 UV는 그대로 씀 · 판재 잔해(ShardFx.Plates)만 이 크기로 아틀라스 한 귀퉁이를 붙임
 
@@ -169,6 +181,11 @@ namespace ProjectN
             {
                 m = GB.Lit(c, 0.3f);
                 Emit(m, c * 1.5f);
+            }
+            else if (kind == "window")
+            {
+                // v083 함교 창 유리 (사용자 MAT_EXODUS_BridgeGlass: 짙은 청록 · 알파 0.28): 반투명 · 빛 안 받음 · 양면
+                m = GB.AlphaUnlit(Texture2D.whiteTexture, new Color(c.r, c.g, c.b, 0.3f));
             }
             else m = GB.Lit(c, 0.2f);
             m.name = "Art_" + key;

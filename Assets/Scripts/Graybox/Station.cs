@@ -58,6 +58,16 @@ namespace ProjectN
         // v066 스테이지 클리어 뒤 '작전 종료'를 고름 (결과 창) · 무한 모드 추가 궤도 감소 (%/초)
         public bool Ended { get; private set; }
         public void EndOperation() { Ended = true; }
+        // v079 회수(철수): 요청하면 ExtractTime초 뒤 회수선 도착 → 그때까지 사령부가 버티면 성공 (채굴한 He-3 전부 모함으로) · 실패(파괴·궤도 이탈·작전 포기)는 GameFlow.FailKeep만
+        public const float ExtractTime = 60f;
+        public float ExtractAt { get; private set; } = -1f;
+        public bool Extracting => ExtractAt >= 0f && !Dead;
+        public bool Extracted { get; private set; }
+        public float ExtractLeft => ExtractAt >= 0f ? Mathf.Max(0f, ExtractAt - Time.time) : 0f;
+        public void RequestExtraction() { if (!Dead && ExtractAt < 0f) ExtractAt = Time.time + ExtractTime; }
+        // v079 이번 작전에서 얻은 He-3 (채집관 채굴 · 데브리 회수 · 적 처치 보상 · 환급·시험 지급은 빼고) = 모함으로 가져갈 몫
+        public float Mined { get; private set; }
+        public void EarnHe3(float amount) { He3 += amount; Mined += amount; }
         public float ExtraDecay { get; set; }
 
         // 모듈 상태가 바뀌면 (잔해·분리·복구·코어 파괴)
@@ -97,6 +107,7 @@ namespace ProjectN
         void Update()
         {
             if (Dead || Core == null) return;
+            if (ExtractAt >= 0f && Time.time >= ExtractAt) { Extracted = true; Ended = true; return; }   // v079 회수 성공
             float dt = Time.deltaTime;
 
             // 동력 배분: 우선순위(추진기 → 테더 → 방어 → 요격 → 로봇팔) 순서로 남는 동력이 있으면 켬
@@ -144,6 +155,7 @@ namespace ProjectN
                 else if (m.Type == ModuleType.Thruster) push += m.Def.Stat[m.Level - 1] * m.ThrustMul;
             }
             He3 += He3Rate * dt;
+            Mined += He3Rate * dt;   // v079 채굴량
             decay += ExtraDecay;   // v066 무한 모드
             OrbitDecay = decay;
             OrbitRate = push - decay;
