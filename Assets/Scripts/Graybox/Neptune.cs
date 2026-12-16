@@ -16,6 +16,36 @@ namespace ProjectN
         public const float SpinDeg = 0.1f, CloudSpinDeg = 0.16f, RingSpinDeg = 0.03f;   // 도/초 (반지름이 2배라 예전 0.2의 절반 = 표면 흐름은 같음)
         public static readonly Vector3 TiltEuler = new Vector3(0f, 0f, 75f);
         public const float RingOpacity = 0.32f, RingForward = 1.6f, CloudDensity = 0.6f;
+        public const float Dim = 0.72f;   // v091 해왕성 전체 밝기 (표면 · 구름 · 대기 띠 · 고리) · 사용자: 조금 어두운 편이 나음
+        // v094 자전 = 인게임·메뉴 모두 8배 (고증보다 움직임) · 실제 시간으로 돎 (메뉴는 timeScale 0이라 v092의 메뉴 4배가 멈춰 있었음)
+        public const float SpinMul = 8f;
+        // v094 작은 폭풍들 (v092 대흑점은 너무 커서 뺌) · 구름층 셰이더 · 경도·위도 = 구름 그림 uv
+        //  A = (u, v, 경도 반지름°, 위도 반지름°) · B = (어둡기, 밝은 구름, 소용돌이, 씨앗) · 늦음 (0 = 구름과 같이 돎 · 1 = 제자리)
+        //  메인 메뉴 화면 = 위도 7~27° · 경도 u 0.99(가까이)~0.06(지평선) · 폭풍은 지평선 쪽(u가 큰 쪽)에서 넘어와 가까이로 지나감 → 처음 몇 분 동안 차례로 들어오게 둠
+        //  인게임 정거장 아래도 위도 15° 띠라 같은 폭풍이 지나감
+        public static readonly Vector4[] StormA =
+        {
+            new Vector4(0.995f, 0.592f, 1.3f, 0.9f),   // 작은 흑점 (처음 화면 가까이)
+            new Vector4(0.050f, 0.552f, 1.6f, 0.8f),   // 스쿠터 (처음 화면 지평선 쪽)
+            new Vector4(0.110f, 0.600f, 2.6f, 0.55f),  // 밝은 구름 줄
+            new Vector4(0.180f, 0.570f, 1.2f, 0.85f),  // 작은 흑점
+            new Vector4(0.270f, 0.615f, 1.5f, 0.75f),  // 스쿠터
+            new Vector4(0.330f, 0.560f, 2.4f, 0.5f),   // 밝은 구름 줄
+            new Vector4(0.450f, 0.600f, 1.4f, 0.95f),  // 작은 흑점
+            new Vector4(0.700f, 0.575f, 1.6f, 0.8f),   // 스쿠터
+        };
+        public static readonly Vector4[] StormB =
+        {
+            new Vector4(0.7f, 0.6f, 1.8f, 0.4f),
+            new Vector4(0f, 1f, 0.9f, 0.7f),
+            new Vector4(0f, 0.8f, 0.4f, 0.15f),
+            new Vector4(0.65f, 0.6f, 1.8f, 0.55f),
+            new Vector4(0f, 1f, 0.9f, 0.25f),
+            new Vector4(0f, 0.8f, 0.4f, 0.85f),
+            new Vector4(0.7f, 0.55f, 1.6f, 0.05f),
+            new Vector4(0f, 1f, 0.9f, 0.6f),
+        };
+        public static readonly float[] StormLag = { 0.6f, 0.4f, 0.5f, 0.6f, 0.45f, 0.5f, 0.55f, 0.4f };
 
         public static GameObject Build(Transform root)
         {
@@ -35,6 +65,8 @@ namespace ProjectN
                 nm = new Material(ps);
                 if (surf != null) nm.SetTexture("_BaseMap", surf);
                 if (det != null) nm.SetTexture("_DetailMap", det);
+                nm.SetColor("_Tint", new Color(Dim, Dim, Dim, 1f));
+                nm.SetColor("_AtmoColor", new Color(0.36f * Dim, 0.62f * Dim, Dim, 1f));
             }
             else
             {
@@ -42,7 +74,7 @@ namespace ProjectN
                 if (surf != null) nm.SetTexture("_BaseMap", surf);
             }
             GameObject neptune = GB.SphereHi("Neptune", root, Center, Radius * 2f, nm, tilt.eulerAngles);   // 촘촘한 구 (기본 구는 각져 보임)
-            neptune.AddComponent<Spin>().degPerSec = SpinDeg;
+            neptune.AddComponent<NeptuneSpin>().BaseDeg = SpinDeg;
 
             // 높은 구름층
             if (atm != null)
@@ -54,10 +86,13 @@ namespace ProjectN
                     cm.SetTexture("_BaseMap", atm);
                     if (det != null) cm.SetTexture("_DetailMap", det);
                     cm.SetVector("_Params", new Vector4(CloudDensity, 0.15f, 0.02f, 2.5f));
+                    cm.SetColor("_Color", new Color(0.94f * Dim, 0.97f * Dim, Dim, 1f));
                 }
                 else cm = GB.Additive(atm, new Color(0.78f, 0.86f, 0.92f));
                 GameObject clouds = GB.SphereHi("NeptuneClouds", root, Center, (Radius + CloudUp) * 2f, cm, tilt.eulerAngles);
-                clouds.AddComponent<Spin>().degPerSec = CloudSpinDeg;
+                NeptuneSpin cspin = clouds.AddComponent<NeptuneSpin>();
+                cspin.BaseDeg = CloudSpinDeg;
+                if (cs != null) cspin.Storms = cm;   // v094 폭풍 자리 · 시간을 매 프레임
             }
 
             // 대기 띠 (껍질 뒷면만 · 행성 가장자리 바로 바깥)
@@ -65,6 +100,7 @@ namespace ProjectN
             {
                 var am = new Material(ats);
                 am.SetVector("_Params", new Vector4(Mathf.Sqrt(1f - 1f / (AtmoScale * AtmoScale)), 2f, 1f, 0.8f));
+                am.SetColor("_Color", new Color(0.4f * Dim, 0.68f * Dim, Dim, 1f));
                 GB.SphereHi("NeptuneAtmosphere", root, Center, Radius * AtmoScale * 2f, am, tilt.eulerAngles, 128);
             }
 
@@ -77,6 +113,7 @@ namespace ProjectN
                 rm.SetTexture("_BaseMap", ring);
                 rm.SetVector("_Planet", new Vector4(Center.x, Center.y, Center.z, Radius));
                 rm.SetVector("_Params", new Vector4(RingOpacity, RingForward, 0.08f, 0.12f));
+                rm.SetColor("_Color", new Color(Dim, Dim, Dim, 1f));
                 var go = new GameObject("NeptuneRings", typeof(MeshFilter), typeof(MeshRenderer));
                 go.transform.SetParent(root, false);
                 go.transform.localPosition = Center;
@@ -86,7 +123,7 @@ namespace ProjectN
                 mr.sharedMaterial = rm;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = false;
-                go.AddComponent<Spin>().degPerSec = RingSpinDeg;
+                go.AddComponent<NeptuneSpin>().BaseDeg = RingSpinDeg;
             }
             return neptune;
         }
@@ -114,6 +151,48 @@ namespace ProjectN
             var m = new Mesh { name = "NeptuneRing", vertices = v, uv = uv, normals = n, triangles = tri };
             m.RecalculateBounds();
             return m;
+        }
+    }
+    // v092 해왕성 자전 · v094 실제 시간 · 8배 (인게임·메뉴 같음) · 구름층이면 폭풍 자리와 시간(_SpinT)을 구름 셰이더에 넣음 (_Time은 메뉴에서 멈춤)
+    public class NeptuneSpin : MonoBehaviour
+    {
+        public float BaseDeg = 0.1f;
+        public float Angle;          // 지금까지 돈 각 (°)
+        public Material Storms;
+        private static readonly int SpinTId = Shader.PropertyToID("_SpinT");
+        private static readonly int[] IdA = MakeIds("A"), IdB = MakeIds("B");
+
+        private static int[] MakeIds(string s)
+        {
+            var ids = new int[NeptuneBody.StormA.Length];
+            for (int i = 0; i < ids.Length; i++) ids[i] = Shader.PropertyToID($"_S{i}{s}");
+            return ids;
+        }
+
+        void Start() { Apply(); }
+
+        void Update()
+        {
+            float d = BaseDeg * NeptuneBody.SpinMul * Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            Angle += d;
+            transform.Rotate(Vector3.up, d, Space.Self);
+            Apply();
+        }
+
+        // 구름 uv에서 폭풍 경도 = 처음 자리 + 돈 만큼 × 늦음 → 세상에서 보면 구름의 (1 - 늦음)배로 지나감
+        private void Apply()
+        {
+            if (Storms == null) return;
+            Storms.SetFloat(SpinTId, Time.unscaledTime);
+            for (int i = 0; i < IdA.Length; i++)
+            {
+                Vector4 a = NeptuneBody.StormA[i];
+                a.x = Mathf.Repeat(a.x + Angle / 360f * NeptuneBody.StormLag[i], 1f);
+                a.z *= Mathf.Deg2Rad;
+                a.w *= Mathf.Deg2Rad;
+                Storms.SetVector(IdA[i], a);
+                Storms.SetVector(IdB[i], NeptuneBody.StormB[i]);
+            }
         }
     }
 }

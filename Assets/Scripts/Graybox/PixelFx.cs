@@ -13,6 +13,7 @@ namespace ProjectN
                             Explosion = "Fx_shell_explosion", Hit = "Fx_hit", Flame = "Fx_flame", Reticle = "Fx_reticle", Puff = "Fx_puff", Splat = "Fx_splat",
                             Pop = "Fx_pop", Starburst = "Fx_starburst", Blast = "Fx_envy_blast", PlayerHit = "Fx_player_hit", SmokePx = "Fx_smoke_px";
         public static int MaxActive = 220;
+        public static bool Unscaled;   // v088 출격 연출 동안 (시간이 멈춰도 실제 시간으로 재생)
 
         private class Clip { public Sprite[] frames; public float fps; public bool loop; }
         private class Live
@@ -30,7 +31,7 @@ namespace ProjectN
         private readonly Stack<SpriteRenderer> pool = new Stack<SpriteRenderer>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { instance = null; clips.Clear(); }
+        private static void ResetStatics() { instance = null; clips.Clear(); Unscaled = false; }
 
         public static Material SpriteMat()
         {
@@ -160,7 +161,7 @@ namespace ProjectN
 
         void LateUpdate()
         {
-            float dt = Time.deltaTime;
+            float dt = Unscaled ? Mathf.Min(Time.unscaledDeltaTime, 0.05f) : Time.deltaTime;
             for (int i = active.Count - 1; i >= 0; i--)
             {
                 Live l = active[i];

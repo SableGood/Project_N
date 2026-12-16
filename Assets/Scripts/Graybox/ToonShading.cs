@@ -4,6 +4,7 @@ using UnityEngine;
 namespace ProjectN
 {
     // v045 툰 셰이딩 (설정 '툰 셰이딩', 기본 켜기): 정거장 모듈 · 1인칭 무기·팔의 불투명 URP Lit 재질을 ProjectN/ToonLit로 바꿔 끼움
+    //  v089 아트 통일: 함선·모함·트리톤·파편 재질도 만들 때 Toonify (ArtModel · TritonArt · DebrisArt)
     //  - 재질 자체의 셰이더만 바꿈 → 재질 캐시·단계 재질 표(Hull.Retier)·속성 블록(손상 색·발광)이 그대로 동작. 반투명·Unlit·스프라이트·선은 그대로
     //  - 새로 생기는 재질(건설·업그레이드·테크 단계)은 ToonSweep(정거장)이 0.5초마다 훑어 바꿈 · 1인칭 무기는 꺼낼 때(OrbitCamera.ShowWeapon)
     //  - 셰이더가 없거나 이 GPU에서 못 쓰면 아무것도 안 바꿈 (Lit 그대로). 끄면 바꿨던 재질을 모두 되돌림
@@ -56,6 +57,13 @@ namespace ProjectN
             }
             rbuf.Clear();
             mbuf.Clear();
+        }
+
+        // v089 아트 통일: 정거장 밖 재질(적 함선 · 모함 · 트리톤 · 파편 …)도 만들 때 하나씩 툰으로 (설정이 꺼져 있으면 그대로)
+        public static Material Toonify(Material m)
+        {
+            if (m != null && GameSettings.Toon && Ready) Convert(m);
+            return m;
         }
 
         private static void Convert(Material m)

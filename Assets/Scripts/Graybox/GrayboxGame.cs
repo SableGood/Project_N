@@ -9,7 +9,7 @@ namespace ProjectN
     {
         void Awake()
         {
-            Upgrades.ResetAll();   // v057 슈트·OR-10N 강화는 한 판 동안만
+            Upgrades.ResetAll();   // v057 OR-15N·무기고 강화는 한 판 동안만 (v088 슈트는 모함에서 고른 그대로)
             Physics.gravity = Vector3.zero;
 
             RenderSettings.skybox = null;
@@ -42,6 +42,7 @@ namespace ProjectN
             StarField stars = BuildBackdrop(sun.transform.forward);
             Station station = Station.Build();
             station.gameObject.AddComponent<ToonSweep>();   // v045 정거장 모듈 툰 셰이딩 (새 재질도 0.5초마다)
+            station.gameObject.AddComponent<StationBeacons>();   // v092 충돌방지등 (깜빡이는 빨강·초록·흰 점)
             GameObject player = BuildPlayer();
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
@@ -67,6 +68,7 @@ namespace ProjectN
             Sfx.Create(orbit, tp, station, spawner);   // v052 소리·음악
 
             gameObject.AddComponent<GrayboxHUD>().Init(cam, pixel, orbit, tp, station, spawner, companion);
+            if (GameFlow.TestCraft != null) TestFlight.Begin(station, spawner);   // v102 우주선 탭 테스트 비행
         }
 
         private static GameObject BuildPlayer()
@@ -83,7 +85,12 @@ namespace ProjectN
 
             Transform t = p.transform;
             // v036 블렌더 로우폴리 우주복 (발밑 = 캡슐 아래끝). 모델 파일이 없으면 예전 그레이박스 상자
-            if (PlayerModel.Build(t, new Vector3(0f, -0.9f, 0f)) == null)
+            if (PlayerModel.Build(t, new Vector3(0f, -0.9f, 0f)) != null)
+            {
+                SuitDef sd = Upgrades.CurrentSuit;   // v088 모함 우주복 관리에서 고른 슈트
+                if (sd != null) PlayerModel.ApplySuit(sd.Model);
+            }
+            else
             {
                 Material suit = GB.Lit(new Color(0.90f, 0.90f, 0.88f));
                 GB.Prim(PrimitiveType.Capsule, "Body", t, Vector3.zero, new Vector3(0.8f, 0.9f, 0.8f), suit, default, false);

@@ -121,7 +121,7 @@ namespace ProjectN
             {
                 Color old = GUI.color;
                 GUI.color = new Color(1f, 1f, 1f, a);
-                GUI.DrawTexture(pr, portrait.Texture, ScaleMode.ScaleToFit, true);
+                PixelRender.DrawImage(pr, portrait.Texture);   // v089 PS1 색감
                 GUI.color = old;
             }
             else

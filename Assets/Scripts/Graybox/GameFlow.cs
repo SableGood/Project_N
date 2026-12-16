@@ -20,12 +20,23 @@ namespace ProjectN
         public const float FailKeep = 0.5f;
         private const string BankKey = "ShipHe3";
         public static int Bank => PlayerPrefs.GetInt(BankKey, 0);
+        // v088 모함 He-3 쓰기 (우주복 강화) · 모자라면 false
+        public static bool Spend(int n)
+        {
+            if (n < 0 || Bank < n) return false;
+            PlayerPrefs.SetInt(BankKey, Bank - n);
+            PlayerPrefs.Save();
+            return true;
+        }
         public struct Haul { public bool Has, Success; public int Mined, Gain; public string Node; }
         public static Haul LastHaul { get; private set; }
         private static bool introPending;   // v081 출격으로 연 판 = 첫머리에 출격 연출
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { Screen = FlowScreen.Title; Planet = "triton"; LastHaul = default; introPending = false; Cover = 0f; PendingDeploy = null; PendingShip = false; }
+        private static void ResetStatics() { Screen = FlowScreen.Title; Planet = "triton"; LastHaul = default; introPending = false; Cover = 0f; PendingDeploy = null; PendingShip = false; TestCraft = null; }
+        // v102 우주선 탭 '테스트 비행': 이 기체로 바로 격납고 출격 (적 물결 없음 · 표적 드론만 · 출격 연출 없음) · 끝 = 일시정지 → 모함
+        public static string TestCraft { get; private set; }
+        public static void StartTest(string code) => DeployAs(Planet, code);
 
         // ── v087 화면 전환: 검은 덮개 (ScreenCover가 맨 위에 그림 · 씬을 다시 읽어도 남음) ──
         //  출격 = 검정으로 덮은 뒤 씬을 다시 읽음 (예전엔 메뉴 창이 사라진 모함 안 화면이 한 프레임 보였음) → 출격 연출이 시작되면 연출의 검정이 이어받음
@@ -74,9 +85,11 @@ namespace ProjectN
         public static void CommitShip() { PendingShip = false; Screen = FlowScreen.Mothership; }
 
         // 출격: 검정으로 덮은 뒤 새 판으로 (v087 MenuCamera가 덮개를 다 덮으면 CommitDeploy)
-        public static void Deploy(string planet)
+        public static void Deploy(string planet) => DeployAs(planet, null);
+        private static void DeployAs(string planet, string test)
         {
             if (Busy) return;
+            TestCraft = test;   // v102 보통 출격이면 테스트 비행 표시를 지움
             PendingDeploy = planet;
             if (MenuCamera.Inst == null) CommitDeploy();
         }
@@ -85,7 +98,7 @@ namespace ProjectN
             Planet = PendingDeploy ?? Planet;
             PendingDeploy = null;
             Screen = FlowScreen.Playing;
-            introPending = true;
+            introPending = TestCraft == null;   // v102 테스트 비행은 출격 연출 없이
             Cover = 1f;
             Reload();
         }
@@ -95,6 +108,7 @@ namespace ProjectN
         {
             Screen = FlowScreen.Mothership;
             introPending = false;
+            TestCraft = null;
             Reload();
         }
 
@@ -145,10 +159,15 @@ namespace ProjectN
         private Quaternion rot;
         private float fov = 50f;
         private Transform suit, ship;
+        private string fighterCode;   // v095 왕복대 위 함재기
+        private PlayerModel.Rig suitRig;   // v088 정비창 우주복 = 우주복 관리에서 고른 슈트 (OR-10N은 숨김)
+        private int suitWorn = -1;
         private MenuHolo holo;       // v085 함교 홀로그램 · 정비창 용접 · 조병창 진열 무기
         private MenuWeld weld;
         private MenuWeapon weapon;
         public static string WeaponCode;   // 화기 관리에서 고른 무기 (GrayboxHUD가 매 프레임 알려 줌)
+        public static int SuitPreview = -1;   // v092 우주복 탭에서 미리 보는 잠긴 슈트 (-1 = 입은 슈트 · GrayboxHUD가 매 프레임)
+        public static string FighterShow;     // v095 우주선 탭에서 보는 함재기 (null = 출격 기체 · GrayboxHUD가 매 프레임)
         private float shipSize = 20f;
         private Mothership ms;
         private MenuFocus shown = MenuFocus.Title, lightsFor = MenuFocus.Title;
@@ -156,7 +175,7 @@ namespace ProjectN
         public static float Dim { get; private set; }   // v081 자리 옮김 어둡게 (GrayboxHUD가 화면 위·메뉴 창 아래에 그림)
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { Focus = MenuFocus.Title; Dim = 0f; WeaponCode = null; Inst = null; }
+        private static void ResetStatics() { Focus = MenuFocus.Title; Dim = 0f; WeaponCode = null; SuitPreview = -1; FighterShow = null; Inst = null; }
 
         void Awake() { Inst = this; }
 
@@ -174,14 +193,14 @@ namespace ProjectN
             DeployCinematic.StowPipe(station);   // 우물에 실린 정거장: 채집관(480m)은 접어 둠
             ms.Lights(RoomOf(Focus));
             lightsFor = Focus;
-            HeroShip h = HeroShip.Spawn(ms.W(Mothership.HeroSeat), ms.transform.rotation, true);
-            if (h != null) ship = h.transform;
+            ShowFighter(Fighters.Selected.Code);   // v095 캐터펄트 왕복대 위 = 고른 함재기 (예전 HERO01 · HERO01은 컷씬용으로 남음)
             // v085 우주복 = 정비창 로봇팔 행거에 걸림 (발이 바닥에서 0.35m 뜸 · 모델 뿌리는 발 0.9m 위) · 에어록(카메라) 쪽을 봄
             var go = new GameObject("MenuSuit");
             go.transform.SetParent(ms.transform, false);
             go.transform.localPosition = Mothership.SuitHang + Vector3.up * 0.9f;
-            if (PlayerModel.Build(go.transform, new Vector3(0f, -0.9f, 0f), false) == null) Destroy(go);
-            else suit = go.transform;
+            suitRig = PlayerModel.Build(go.transform, new Vector3(0f, -0.9f, 0f), false);
+            if (suitRig == null) Destroy(go);
+            else { suit = go.transform; DressSuit((int)Upgrades.Suit); }
             holo = MenuHolo.Create(ms.transform, Mothership.Holo);
             weld = MenuWeld.Create(ms.transform, Mothership.ToolTipL, Mothership.ToolTipR);
             weapon = MenuWeapon.Create(ms.transform, Mothership.WeaponSpot);
@@ -190,8 +209,9 @@ namespace ProjectN
         // ── v084 메인 메뉴 구도: 해왕성을 크게 (화면 아래 2/3) · 모함과 우물 속 정거장은 오른쪽 가운데 · 트리톤은 그 오른쪽 위 ──
         //  정거장에서 트리톤 반대쪽으로 800m 물러나 320m 위 → 정거장 쪽에서 왼쪽으로 14°(배가 오른쪽에) · 10° 더 내려다봄 (해왕성 테두리가 화면 가운데쯤)
         //  v087 모함 대신 정거장만 (모함은 가끔 멀리 지나감) → 정거장 가까이: 125m 물러나 92m 위 (정거장이 해왕성을 배경으로 · 채집관이 해왕성 쪽으로 드리움)
-        public const float TitleAz = -40f, TitleDist = 125f, TitleUp = 92f, TitleYaw = -16f, TitlePitch = 8f, TitleFov = 50f;
-        private const float TritonX = 20f, TritonY = 17f, TritonDist = 3600f;   // 메뉴 동안 트리톤: 화면 가운데에서 오른쪽 20° · 위 17°
+        //  v088 두 배쯤 멀리 (250m 물러나 160m 위 · 6° 덜 내려다봄) → 트리톤이 해왕성 테두리 위 하늘에 또렷이 (오른쪽 24° · 위 14° · 2.4km)
+        public const float TitleAz = -40f, TitleDist = 250f, TitleUp = 160f, TitleYaw = -16f, TitlePitch = 2f, TitleFov = 50f;
+        private const float TritonX = 24f, TritonY = 14f, TritonDist = 2400f;   // 메뉴 동안 트리톤: 화면 가운데에서 오른쪽 · 위
         private Vector3 titleTd = Vector3.forward;   // 정거장에서 본 트리톤 수평 방향 (처음 자리)
 
         private void TitleView(float tt, bool sway, out Vector3 tp, out Vector3 look)
@@ -221,8 +241,41 @@ namespace ProjectN
             tri.transform.rotation = Quaternion.LookRotation((center.position - at).normalized, tri.Up);   // 밝은 앞면(+z)이 정거장 쪽
         }
 
+        // v095 캐터펄트 왕복대 위 함재기 (모함 자식 · 바닥이 왕복대에 닿게 · 기수 = 모함 앞)
+        private void ShowFighter(string code)
+        {
+            fighterCode = code;
+            if (ship != null) Destroy(ship.gameObject);
+            ship = null;
+            FighterDef d = Fighters.Of(code);
+            if (ms == null || d == null || !d.Ready) return;
+            if (code == Fighters.Hero)
+            {
+                // v096 HERO01 = 예전처럼 결합 상태로 (HeroShip · 모함 자식은 아님 → 자리는 LateUpdate가 맞춤)
+                HeroShip h = HeroShip.Spawn(ms.W(Mothership.HeroSeat), ms.transform.rotation, true);
+                if (h != null) ship = h.transform;
+                return;
+            }
+            // v102 게임과 같은 FighterShip (무장창 문 닫힘 · 분사구 빛) · 자리는 PoseFighter
+            FighterShip f = FighterShip.Spawn(d, ms.W(Mothership.RailStart + Vector3.up * (ShipModel.Size(d.Model).y * 0.5f + 0.12f)), ms.transform.rotation);
+            if (f == null) return;
+            f.transform.SetParent(ms.transform, true);
+            ship = f.transform;
+        }
+
+        // v096 왕복대 위 자세: 우주선 탭에서 마우스로 돌린 만큼 (MenuTurn) · 기울이면 바닥에 박히지 않게 가운데를 올림
+        private void PoseFighter()
+        {
+            Transform mt = ms.transform;
+            bool turn = shown == MenuFocus.Ships;
+            Vector3 sz = ShipModel.Size(fighterCode == Fighters.Hero ? "HERO01" : Fighters.Of(fighterCode)?.Model ?? fighterCode);
+            float lift = fighterCode == Fighters.Hero ? Mothership.HeroLift : sz.y * 0.5f + 0.12f;
+            ship.position = ms.W(Mothership.RailStart + Vector3.up * lift);
+            ship.rotation = (turn ? MenuTurn.Rot(mt.up) : Quaternion.identity) * mt.rotation;   // v099 세로축으로만
+        }
+
         // v085 화면 돌림 (메뉴 창을 피해 대상을 옮김: + yaw = 대상이 왼쪽으로 · + pitch = 대상이 위로)
-        public const float HoloPitch = 12f, HoloYaw = 15f, WeaponYaw = 9f, SuitYaw = 8f;
+        public const float HoloPitch = 17f, HoloYaw = 15f, WeaponYaw = 9f, SuitYaw = 8f;   // v088 성도가 위로 넓어져 홀로그램을 조금 더 위로 (12 → 17)
 
         // v083 시설 → 모함 안 방 (조명)
         private static Mothership.Room RoomOf(MenuFocus f) =>
@@ -322,8 +375,11 @@ namespace ProjectN
                 }
                 case MenuFocus.Ships:
                 {
+                    // v098 함재기가 HERO01(폭 15m)보다 크면 그만큼 물러남 (2배 키운 함재기 = 길이 18~28m)
+                    Vector3 fsz = ShipModel.Size(fighterCode == Fighters.Hero ? "HERO01" : Fighters.Of(fighterCode)?.Model ?? "HERO01");
+                    float fk = Mathf.Clamp(Mathf.Max(fsz.x, fsz.z) / 15f, 1f, 2f);
                     Vector3 sp = ms.W(Mothership.HeroSeat + new Vector3(1.5f, 0f, 0f));
-                    tp = ms.W(Mothership.HeroSeat + new Vector3(-6f + 1.5f * Mathf.Sin(tt * 0.09f), 1.4f, 14f));
+                    tp = ms.W(Mothership.HeroSeat + new Vector3((-6f + 1.5f * Mathf.Sin(tt * 0.09f)) * Mathf.Min(fk, 1.3f), 1.4f * fk, 14f * fk));
                     look = (sp - tp).normalized;
                     tf = 52f;
                     shift = Quaternion.Euler(0f, 10f, 0f);
@@ -373,9 +429,15 @@ namespace ProjectN
             Dim = fade;
             if (ms != null) SetTitleWorld(shown == MenuFocus.Title);
             if (ms != null && lightsFor != shown) { lightsFor = shown; ms.Lights(RoomOf(shown)); }   // v083 어두운 사이에 방 조명을 바꿈
+            MenuTurn.Tick();   // v099 화기·우주선 탭 마우스 끌기
+            string fwant = shown == MenuFocus.Ships && !string.IsNullOrEmpty(FighterShow) ? FighterShow : Fighters.Selected.Code;
+            if (ms != null && fwant != fighterCode) ShowFighter(fwant);   // v095 우주선 탭에서 고르면 바로 바뀜
+            if (ms != null && ship != null) PoseFighter();
             // v085 보는 방의 연출만 켬
             if (holo != null) holo.gameObject.SetActive(shown == MenuFocus.Missions);
             if (weld != null) weld.gameObject.SetActive(shown == MenuFocus.Suits);
+            int suitWant = shown == MenuFocus.Suits && SuitPreview >= 0 ? SuitPreview : (int)Upgrades.Suit;
+            if (suitRig != null && suitWorn != suitWant) DressSuit(suitWant);   // v088 우주복에서 바꿔 입음 · v092 잠긴 슈트 미리 보기
             if (weapon != null)
             {
                 weapon.gameObject.SetActive(shown == MenuFocus.Weapons);
@@ -464,6 +526,15 @@ namespace ProjectN
         }
 
         void OnDestroy() { Dim = 0f; TritonApproach.Hold = false; if (Inst == this) Inst = null; }
+
+        // v088 정비창 우주복 = 고른 슈트 · OR-10N(스캐너 팔)은 숨김
+        private void DressSuit(int kind)
+        {
+            suitWorn = kind;
+            PlayerModel.ApplySuit(suitRig, Upgrades.ModelOf((SuitKind)kind));   // v092 기본형 = 처음 모델
+            if (suitRig.OrionBase != null) suitRig.OrionBase.gameObject.SetActive(false);
+            if (suitRig.Arm1 != null) suitRig.Arm1.gameObject.SetActive(false);
+        }
 
         // v087 메인 메뉴 배경 = 정거장만 (모함은 숨김 · 채집관 펼침 · 가끔 모함·적·별똥별·우주복이 지나감) · 모함 화면 = 우물에 실린 정거장
         private void SetTitleWorld(bool on)

@@ -13,6 +13,8 @@ namespace ProjectN
     //    창 크기·MSAA가 바뀌면 0.15초 뒤 다시 만듦. MSAA(2x·4x, 설정)는 RT 안에서만 → 얇은 트러스·포신 외곽 깜빡임을 줄이고 화면엔 점 필터 그대로
     //    (URP 에셋 MSAA가 켜져 있어야 함: PC_RPAsset m_MSAA 4. 화면에 직접 그리는 카메라는 allowMSAA를 끔)
     //  - v044 배경 기본 = 원본 해상도 (별·해왕성이 돌 때 지글거림 없음), 설정은 GameSettings
+    //  - v089 아트 통일: 배경 기본 = 도트 (정거장과 같은 격자 · 배경 카메라는 늘 따로 그림 = 먼 해왕성이 메인 카메라 먼 거리에서 잘리지 않음)
+    //    합성은 PS1 마감 셰이더 하나로 (ProjectN/PS1Composite: 겹치기 + 채널 32단계 + 4×4 디더, 설정 'PS1 색감') → Draw(GrayboxHUD.OnGUI)
     [DefaultExecutionOrder(100)]   // OrbitCamera가 자리를 잡은 뒤 배경 카메라를 맞춤
     [RequireComponent(typeof(Camera))]
     public class PixelRender : MonoBehaviour
@@ -30,13 +32,18 @@ namespace ProjectN
         public int Height => Heights[Mathf.Clamp(heightIndex, 0, Heights.Length - 1)];
         public Texture Output => On ? rt : null;
         public Texture BackdropOutput => Hybrid ? bdRt : null;
-        public bool Hybrid => On && backdrop != BackdropMode.Pixel;
+        public bool Hybrid => On;   // v089 도트 배경도 따로 그림 (같은 격자)
         // 별 크기 맞춤용: 배경이 실제로 그려지는 세로 픽셀 수
         public int BackdropPixelHeight => !On ? Screen.height : backdrop == BackdropMode.Pixel ? Height : backdrop == BackdropMode.Native ? Screen.height : Height * fineScale;
         public string BackdropName => backdrop == BackdropMode.Pixel ? "도트" : backdrop == BackdropMode.Native ? "원본" : $"고운 도트 ×{fineScale}";
 
         private Camera cam, bdCam;
         private RenderTexture rt, bdRt;
+        private static Material ps1Mat, ps1Ui;
+        private static bool ps1Tried;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { ps1Mat = ps1Ui = null; ps1Tried = false; }
         private Color space;
         private readonly System.Collections.Generic.Dictionary<int, RenderTexture> pool = new System.Collections.Generic.Dictionary<int, RenderTexture>();
         private int poolW, poolH, poolMsaa, lastW, lastH;
@@ -157,7 +164,7 @@ namespace ProjectN
             if (cam.targetTexture != rt) cam.targetTexture = rt;
 
             if (!hybrid) return;
-            int bh = backdrop == BackdropMode.Native ? Screen.height : Height * fineScale;
+            int bh = backdrop == BackdropMode.Native ? Screen.height : backdrop == BackdropMode.Fine ? Height * fineScale : rt.height;
             int bw = Mathf.Max(1, Mathf.RoundToInt(bh * (float)Screen.width / Mathf.Max(1, Screen.height)));
             FilterMode bf = backdrop == BackdropMode.Native ? FilterMode.Bilinear : FilterMode.Point;
             if (bdRt == null || bdRt.width != bw || bdRt.height != bh)
@@ -169,6 +176,66 @@ namespace ProjectN
             }
             bdRt.filterMode = bf;
             if (bdCam.targetTexture != bdRt) bdCam.targetTexture = bdRt;
+        }
+
+        // v089 PS1 마감 셰이더 (없으면 null → 예전처럼 그냥 그림)
+        private static void EnsurePs1()
+        {
+            if (ps1Tried) return;
+            ps1Tried = true;
+            Shader s = Shader.Find("ProjectN/PS1Composite");
+            if (s == null || !s.isSupported) { Debug.LogWarning("[PixelRender] ProjectN/PS1Composite 셰이더 없음 → PS1 색감 없이 그림"); return; }
+            ps1Mat = new Material(s) { name = "PS1Composite" };
+            ps1Mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+            ps1Mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.Zero);
+            ps1Ui = new Material(s) { name = "PS1Ui" };
+            ps1Ui.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            ps1Ui.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            ps1Ui.SetFloat("_KeepAlpha", 1f);
+            ps1Ui.SetFloat("_HasBack", 0f);
+        }
+
+        // v091 리니어 프로젝트면 늘 감마로 바꿔 냄: 카메라 RT는 리니어 포맷이어도 안에 든 값이 리니어 빛 · sRGB 그림도 읽으면 리니어로 풀림 → IMGUI는 감마로 씀
+        //  (v090은 isDataSRGB일 때만 바꿨는데 정거장 RT(RenderTextureDescriptor)가 리니어 포맷이라 그대로 나가 v089처럼 어둡고 진했음)
+        private static bool ToGamma(Texture t) => QualitySettings.activeColorSpace == ColorSpace.Linear;
+
+        // v089 화면 전체 (OnGUI Repaint): 배경 + 정거장 화면 + PS1 색감을 한 번에
+        public void Draw(Rect full)
+        {
+            Texture bd = BackdropOutput;
+            EnsurePs1();
+            if (ps1Mat != null && rt != null)
+            {
+                ps1Mat.SetTexture("_BackTex", bd != null ? bd : Texture2D.blackTexture);
+                ps1Mat.SetFloat("_HasBack", bd != null ? 1f : 0f);
+                ps1Mat.SetFloat("_Retro", GameSettings.Retro ? 1f : 0f);
+                ps1Mat.SetVector("_Grid", new Vector4(rt.width, rt.height, 0f, 0f));
+                ps1Mat.SetFloat("_ToGamma", ToGamma(rt) ? 1f : 0f);   // v089b IMGUI는 감마로 씀
+                Graphics.DrawTexture(full, rt, ps1Mat);
+                return;
+            }
+            if (bd != null) GUI.DrawTexture(full, bd, ScaleMode.StretchToFill, false);
+            GUI.DrawTexture(full, Output, ScaleMode.StretchToFill, bd != null);
+        }
+
+        // v089 UI 그림(모듈 그림 · 적 그림 · 초상화 · 3D 미리보기)도 같은 PS1 색감으로: 그림 도트 격자에 디더 · 알파 그대로 · 화면 맞춤(비율 유지)
+        public static void DrawImage(Rect r, Texture t, ScaleMode mode = ScaleMode.ScaleToFit)
+        {
+            if (t == null) return;
+            EnsurePs1();
+            if (ps1Ui == null || !GameSettings.Retro || !GameSettings.Pixel || Event.current.type != EventType.Repaint) { GUI.DrawTexture(r, t, mode, true); return; }
+            if (mode == ScaleMode.ScaleToFit)
+            {
+                float ta = t.width / (float)Mathf.Max(1, t.height), ra = r.width / Mathf.Max(1f, r.height);
+                if (ta > ra) { float h = r.width / ta; r = new Rect(r.x, r.y + (r.height - h) * 0.5f, r.width, h); }
+                else { float w = r.height * ta; r = new Rect(r.x + (r.width - w) * 0.5f, r.y, w, r.height); }
+            }
+            Color gc = GUI.color;
+            ps1Ui.SetVector("_Tint", new Vector4(gc.r, gc.g, gc.b, gc.a));   // 잠금 회색 · 꺼진 칸 흐리게 (GUI.color = 감마 값 그대로 · SetColor는 리니어로 바꿔 버림)
+            ps1Ui.SetFloat("_ToGamma", ToGamma(t) ? 1f : 0f);
+            ps1Ui.SetFloat("_Retro", 1f);
+            ps1Ui.SetVector("_Grid", new Vector4(t.width, t.height, 0f, 0f));
+            Graphics.DrawTexture(r, t, ps1Ui);
         }
 
         private static void Free(ref RenderTexture t)

@@ -19,7 +19,13 @@ namespace ProjectN
     //   무장 = 좌클릭 위 포탑 기관포 (조준점 쪽으로 돌며 좌우 번갈아 초당 12발 · 과열 약 6.5초) · 플레어·Tab 없음
     //   F = 자동 귀환 (오토 파일럿이 착함까지, 다시 F = 수동 조종) · 에너지 90초 · 선체는 충돌로 깎임 (격납 중 회복)
     //   작전 구역: 정거장에서 650m 경고 · 800m 넘지 못함 · 정거장 겉면은 부딪히면 미끄러지고 세게 부딪히면 선체 손상
-    public class HangarModule : MonoBehaviour
+    //  v100 조종 개편 · 격납고 기체 = 모함 우주선 탭에서 고른 기체 (HERO01 또는 함재기 FighterShip) · v102 조작은 아래 ManualFly 설명 (마우스 에임은 멀미로 뺌)
+    //   마우스 = 조준 방향 (카메라가 그쪽을 봄) · 기수는 그쪽으로 기체 선회력만큼 돎 · 옆으로 돌면 저절로 그쪽으로 기울여 당겨 돎 (비행기처럼)
+    //   W/S = 스로틀 올림·내림 (손 떼도 그대로 · S로 뒤로 25%까지) · X = 스로틀 0 · A/D = 기울이기(롤) · Q/E = 옆 · Space/Ctrl = 위아래 · Shift = 부스트
+    //   비행 보조: 속도가 기수 쪽(스로틀 × 순항 속도)으로 모이고 옆 미끄러짐은 빨리 지움 · 손으로 기울이지 않으면 정거장 위쪽 기준으로 수평을 되찾음
+    //   무장: 터렛 기체(HERO01 · Drift) = 조준점으로 돌며 쏨 · 고정 무장 기체 = 기수 방향 (300m에서 모임) → HUD 기수 십자 · 리드 조준점
+    //   기체 스탯(우주선 탭 1~5칸): 속도 → 순항 26+8×(부스트 ×1.9) · 가속 → 15+10× · 선회 → 15+25×°/초 · 내구 → 충돌 피해 ÷
+    public partial class HangarModule : MonoBehaviour   // v101 무장 = HangarModule.Guns.cs
     {
         public enum Mode { Docked, Launching, Escort, Returning, Landing, Manual }
         public const float SortieTime = 60f, RechargeTime = 20f, SlideTime = 2.8f, Speed = 46f, Turn = 115f, ShotGap = 0.09f, AutoRange = 200f;   // v060 더 빠르고 넓게 (24 → 46m/s · 75 → 115°/s)
@@ -34,7 +40,7 @@ namespace ProjectN
         public Mode State { get; private set; } = Mode.Docked;
         public float Energy01 { get; private set; } = 1f;
         public bool AutoLaunch { get; set; } = true;
-        public HeroShip Ship => ship;
+        public Craft Ship => ship;
         public StationSection Section => sec;
 
         // ── v061 직접 조종: 탄 격납고 (한 번에 하나) · 카메라(OrbitCamera.PilotCam)가 매 프레임 넣는 값 · HUD가 읽는 값 ──
@@ -80,7 +86,21 @@ namespace ProjectN
 
         private StationSection sec;
         private ModuleFactory.HangarRig rig;
-        private HeroShip ship;
+        private Craft ship;
+        private float dockLift;   // v100 함재기는 HERO01과 높이가 달라 격납 자리를 올리고 내림
+        private Vector3 DockPos => rig.dock.position + rig.root.up * dockLift;
+        // v100 기체 스탯 (FighterDef 1~5칸 · 없으면 HERO01 = 3)
+        private int St(System.Func<FighterDef, int> f) => ship != null && ship.Def != null ? f(ship.Def) : 3;
+        public float Cruise => 26f + St(d => d.Spd) * 8f;
+        public float BoostMax => Cruise * 1.9f;
+        public float AccelK => 15f + St(d => d.Acc) * 10f;
+        public float TurnRate => 15f + St(d => d.Turn) * 25f;
+        public float RollRate => 110f + St(d => d.Turn) * 20f;
+        private float HullMul => 3f / Mathf.Max(1, St(d => d.Hull));
+        public float Throttle01 => throttle;
+        public Vector3 PilotUp { get; set; } = Vector3.up;   // 카메라 위 (OrbitCamera가 넣음)
+        public float Converge => 300f;                      // 고정 무장이 모이는 거리
+        private float throttle;
         private Material guideDim;
         private float t, nextShot, bank;
         private int gun;
@@ -92,7 +112,7 @@ namespace ProjectN
         // v061 직접 조종 상태
         private Vector3 vel;
         private Quaternion nose = Quaternion.identity;
-        private float boost = 1f, lastBoost = -99f, heat, lastHeatShot = -99f, shake, launchCam, tilt, nextPuff;
+        private float boost = 1f, lastBoost = -99f, heat, lastHeatShot = -99f, shake, launchCam, nextPuff;
         private bool boosting, boostLock, overheated, catapultStarted, zoneWarned, rcsInit;
         private Vector3 rcsPos, rcsVel, rcsAcc, rcsFwd;   // v061 자세 제어 분사 (움직임에서 가속·도는 빠르기를 읽음)
         private static readonly Collider[] near = new Collider[16];
@@ -103,7 +123,14 @@ namespace ProjectN
             sec = s; rig = r;
             if (guideHot == null) guideHot = GB.Unlit(new Color(1f, 0.8f, 0.4f));
             guideDim = rig.guide != null && rig.guide.Length > 0 ? rig.guide[0].sharedMaterial : null;
-            ship = HeroShip.Spawn(rig.dock.position, rig.root.rotation, true);
+            // v100 모함 우주선 탭에서 고른 기체 (함재기는 바닥 기준으로 높이를 맞춤 · HERO01 가운데 높이 1.54m)
+            FighterDef fd = GameFlow.TestCraft != null ? Fighters.Of(GameFlow.TestCraft) : Fighters.Selected;   // v102 테스트 비행 = 그 기체
+            if (fd != null && fd.Code != Fighters.Hero)
+            {
+                FighterShip f = FighterShip.Spawn(fd, rig.dock.position, rig.root.rotation);
+                if (f != null) { dockLift = f.Size.y * 0.5f + 0.1f - 1.54f; f.transform.position = DockPos; ship = f; }
+            }
+            if (ship == null) ship = HeroShip.Spawn(rig.dock.position, rig.root.rotation, true);
         }
 
         public string StatusText => State switch
@@ -135,8 +162,13 @@ namespace ProjectN
             zoneWarned = false;
             launchCam = 1f;
             nose = rig.root.rotation;
-            bank = tilt = 0f;
-            Sfx.At("mt.hatch", rig.dock.position, 0.8f, 0.8f);
+            bank = 0f;
+            Sfx.At("mt.hatch", DockPos, 0.8f, 0.8f);
+            throttle = 0f;
+            aimRot = nose;   // v104 조준 = 기수에서 시작
+            keyRate = Vector3.zero;
+            gunsReady = false;   // v101 무장 다시 읽음
+            ResetSkill();        // v103
             return true;
         }
 
@@ -164,7 +196,7 @@ namespace ProjectN
             switch (State)
             {
                 case Mode.Docked:
-                    ship.transform.SetPositionAndRotation(rig.dock.position, rig.root.rotation);
+                    ship.transform.SetPositionAndRotation(DockPos, rig.root.rotation);
                     if (sec.Operational)
                     {
                         Energy01 = Mathf.Min(1f, Energy01 + dt / RechargeTime);
@@ -183,7 +215,7 @@ namespace ProjectN
                     t += dt / SlideTime;
                     float e = Mathf.SmoothStep(0f, 1f, t);
                     Vector3 exit = mouth + fwd * 10f;
-                    ship.transform.SetPositionAndRotation(Vector3.Lerp(rig.dock.position, exit, e * e), rig.root.rotation);
+                    ship.transform.SetPositionAndRotation(Vector3.Lerp(DockPos, exit, e * e), rig.root.rotation);
                     ship.Thrust(1f);
                     Guide(t);
                     if (t >= 1f) { State = Mode.Escort; heading = fwd; }
@@ -202,8 +234,10 @@ namespace ProjectN
 
                 case Mode.Manual:
                     Energy01 = Mathf.Max(0f, Energy01 - dt / PilotSortie);
+                    SkillTick(st, dt);   // v103 고유 스킬 (R)
                     ManualFly(st, dt);
-                    ManualGun(st, dt);
+                    if (ship is FighterShip) CraftGunsTick(st, dt);   // v101 함재기 = 단 무장대로
+                    else ManualGun(st, dt);
                     Guide(-1f);
                     if (Energy01 <= 0f || Hull01 <= 0f || !sec.Operational || st.Dead)
                     {
@@ -239,7 +273,7 @@ namespace ProjectN
                 {
                     t += dt / (SlideTime * 1.3f);
                     float e = Mathf.SmoothStep(0f, 1f, t);
-                    ship.transform.SetPositionAndRotation(Vector3.Lerp(slideFrom, rig.dock.position, e), Quaternion.Slerp(slideFromRot, rig.root.rotation, Mathf.Clamp01(t * 2f)));
+                    ship.transform.SetPositionAndRotation(Vector3.Lerp(slideFrom, DockPos, e), Quaternion.Slerp(slideFromRot, rig.root.rotation, Mathf.Clamp01(t * 2f)));
                     ship.Thrust(0.5f);
                     Guide(1f - t);
                     if (t >= 1f) State = Mode.Docked;
@@ -268,12 +302,13 @@ namespace ProjectN
             float yaw = Vector3.SignedAngle(rcsFwd, s.forward, s.up) / dt / 90f;
             rcsFwd = s.forward;
             Vector3 la = s.InverseTransformDirection(rcsAcc), lv = s.InverseTransformDirection(v);
-            Vector3 push = la / (CruiseSpeed * 2.5f) + lv / CruiseSpeed * 0.15f;
+            Vector3 push = la / (Cruise * 2.5f) + lv / Cruise * 0.15f;
             ship.Rcs(push, yaw, dt);
         }
 
         private void StartReturn()
         {
+            ResetSkill();   // v103 스킬 끔 (미사일 · 앵커 · 무장창)
             State = Mode.Returning;
             heading = ship.transform.forward;
             Trigger = false;
@@ -283,7 +318,9 @@ namespace ProjectN
         {
             State = Mode.Manual;
             vel = heading * Speed;
-            nose = Quaternion.LookRotation(ship.transform.forward, Vector3.up);
+            nose = ship.transform.rotation;
+            aimRot = nose;   // v104 조준 = 기수에서 시작
+            keyRate = Vector3.zero;
             Alerts.Push("수동 조종", HeroCol, 1.4f);
         }
 
@@ -291,7 +328,7 @@ namespace ProjectN
         private void LaunchAboard(float dt, Vector3 fwd, Vector3 mouth)
         {
             t += dt;
-            Vector3 dock = rig.dock.position, exit = mouth + fwd * 12f;
+            Vector3 dock = DockPos, exit = mouth + fwd * 12f;
             if (t < PrepTime)
             {
                 float p = t / PrepTime;
@@ -317,54 +354,98 @@ namespace ProjectN
             if (u < 1f) return;
             float exitSpeed = 2f * Vector3.Distance(dock, exit) / CatapultTime;
             State = Mode.Manual;
-            vel = fwd * Mathf.Min(exitSpeed, CruiseSpeed);
+            vel = fwd * Mathf.Min(exitSpeed, Cruise);
             nose = rig.root.rotation;
-            Alerts.Push("HERO01 발진 · 직접 조종", HeroCol, 2f);
+            aimRot = nose;   // v104 조준 = 기수에서 시작
+            keyRate = Vector3.zero;
+            Alerts.Push($"{ship.Title} 발진 · 직접 조종", HeroCol, 2f);
         }
 
-        // ── v061 직접 조종 비행 ──
+        // ── v102 직접 조종 비행 (사용자: v100 마우스 에임은 멀미 · 조작이 어려움) ──
+        //  조준 = 늘 기수 (화면 가운데 · 카메라는 기체 뒤에 붙음) · 마우스 = 기체를 바로 돌림 (기체 선회력까지 · 남은 만큼은 다음 프레임)
+        //  A/D = 좌우 선회(yaw) · Q/E = 기울이기(roll) · W = 전진 · S = 후진(40%) · 손 떼면 멈춤 (예전처럼) · X = 급정지 · Space/Ctrl 위아래 · Shift 부스트
+        //  저절로 기울이기·수평 맞추기 없음 (화면이 혼자 돌지 않게)
+        // v104 마우스 = 조준(화면 가운데)을 바로 돌림 → 기체가 선회력만큼 조준을 따라 돎 (예전 방식) · 조준은 기수에서 MaxLead°까지
+        public const float MaxLead = 30f;
+        public void AddSteer(Vector2 deg)
+        {
+            if (guided != null) { guided.AddSteer(deg); return; }
+            if (State != Mode.Manual) return;
+            aimRot = Unit(aimRot * Quaternion.Euler(-deg.y, deg.x, 0f));   // 조준 자신의 축 (오일러 아님 → 위아래로 한 바퀴 가능)
+            if (Quaternion.Angle(nose, aimRot) > MaxLead) aimRot = Unit(Quaternion.RotateTowards(nose, aimRot, MaxLead));
+        }
+
+        // v105 쿼터니언을 매번 길이 1로 (곱하기가 쌓이면 길이가 늘고 · Inverse = 켤레라 nose*q*Inverse(nose)에서 커지다가 NaN이 됨)
+        public static Quaternion Unit(Quaternion q)
+        {
+            float m = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+            if (!(m > 1e-6f) || float.IsInfinity(m)) return Quaternion.identity;
+            return new Quaternion(q.x / m, q.y / m, q.z / m, q.w / m);
+        }
+
+        private static bool Finite(Vector3 v) => !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) || float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
+        private Quaternion aimRot = Quaternion.identity;
+        // 카메라가 보는 방향: 수동 조종 = 조준 · 그 밖(발진·귀환·착함) = 기체
+        public Quaternion PilotAimRot => State == Mode.Manual ? aimRot : ship != null ? ship.transform.rotation : aimRot;
+        private Vector3 keyRate;    // A/D·Q/E 도는 빠르기 (부드럽게 붙고 풀림)
+
         private void ManualFly(Station st, float dt)
         {
             float now = Time.time;
             bool input = !GrayboxHUD.Paused;
-            float ix = input ? (GB.Held(Key.D) ? 1f : 0f) - (GB.Held(Key.A) ? 1f : 0f) : 0f;
-            float iz = input ? (GB.Held(Key.W) ? 1f : 0f) - (GB.Held(Key.S) ? 1f : 0f) : 0f;
-            float iy = input ? (GB.Held(Key.Space) ? 1f : 0f) - (GB.Held(Key.LeftCtrl) || GB.Held(Key.RightCtrl) ? 1f : 0f) : 0f;
+            if (Guiding) input = false;   // v103 크루즈 미사일 유도 중 = 기체는 제자리 (은신)
+            float fw = input ? (GB.Held(Key.W) ? 1f : 0f) - (GB.Held(Key.S) ? 1f : 0f) : 0f;
+            float yawKey = input ? (GB.Held(Key.D) ? 1f : 0f) - (GB.Held(Key.A) ? 1f : 0f) : 0f;
+            float rollKey = input ? (GB.Held(Key.Q) ? 1f : 0f) - (GB.Held(Key.E) ? 1f : 0f) : 0f;   // Q = 왼쪽으로 기울임 (Unity z+)
+            float lift = input ? (GB.Held(Key.Space) ? 1f : 0f) - (GB.Held(Key.LeftCtrl) || GB.Held(Key.RightCtrl) ? 1f : 0f) : 0f;
+            bool brake = input && GB.Held(Key.X) || Anchored || Stealthed;   // v103 앵커·은신 = 멈춤
             Transform s = ship.transform;
-            Vector3 look = PilotLook.sqrMagnitude > 0.5f ? PilotLook.normalized : s.forward;
-            Vector3 right = Vector3.Cross(Vector3.up, look);
-            if (right.sqrMagnitude < 1e-3f) right = s.right;
-            right.Normalize();
-            Vector3 up = Vector3.Cross(look, right);
-            Vector3 want = look * iz + right * ix + up * iy;
-            if (want.sqrMagnitude > 1f) want.Normalize();
-            bool moving = want.sqrMagnitude > 0.01f;
 
-            // 부스트: Shift (움직일 때만) · 다 쓰면 30%까지 찰 때까지 못 씀
+            // 부스트: Shift (앞으로 갈 때만) · 다 쓰면 30%까지 찰 때까지 못 씀
             bool wasBoost = boosting;
-            boosting = input && moving && !boostLock && boost > 0f && (GB.Held(Key.LeftShift) || GB.Held(Key.RightShift));
+            boosting = input && fw > 0f && !brake && !boostLock && boost > 0f && (GB.Held(Key.LeftShift) || GB.Held(Key.RightShift));
             if (boosting) { boost = Mathf.Max(0f, boost - dt / BoostTime); lastBoost = now; if (boost <= 0f) boostLock = true; }
             else if (now - lastBoost > BoostDelay) boost = Mathf.Min(1f, boost + dt / BoostRegen);
             if (boostLock && boost >= 0.3f) boostLock = false;
             if (boosting && !wasBoost)
             {
                 Sfx.At("hero.launch", s.position, 0.6f, 1.45f);
-                shake = Mathf.Max(shake, 0.3f);
+                shake = Mathf.Max(shake, 0.2f);
             }
 
-            float max = boosting ? BoostSpeed : CruiseSpeed;
-            float acc = !moving ? Brake : boosting ? BoostAccel : Accel;
-            // 관성 보정: 바라는 방향과 어긋난 속도는 더 빨리 지움 (미끄러지지 않고 꺾임)
-            Vector3 goal = want * max;
-            Vector3 off = vel - goal;
-            if (moving)
+            // v104 선회: A/D·Q/E = 기체와 조준을 함께 돌림 (부드럽게 붙고 풀림) → 기수가 선회력(초당)만큼 조준을 따라 돎 · 저절로 기울이기 없음
+            float tr = TurnRate * SkillTurnMul * (boosting ? 0.8f : 1f) * dt;
+            Vector3 wantKey = new Vector3(0f, yawKey * TurnRate * SkillTurnMul * 0.7f, rollKey * RollRate);
+            keyRate = Vector3.MoveTowards(keyRate, wantKey, (TurnRate + RollRate) * 3f * dt);
+            nose = Unit(nose);
+            aimRot = Unit(aimRot);
+            Quaternion kd = Unit(nose * Quaternion.Euler(keyRate * dt) * Quaternion.Inverse(nose));   // 기체 축 기준 돌림을 세계 기준으로
+            nose = Unit(kd * nose);
+            aimRot = Unit(kd * aimRot);
+            Quaternion r = Unit(Quaternion.RotateTowards(nose, aimRot, tr));
+            nose = r;
+            s.rotation = r;
+            Vector3 fwd = r * Vector3.forward;
+            throttle = Mathf.Clamp(Vector3.Dot(vel, fwd) / Cruise, -0.4f, 1.9f);   // HUD 막대 (앞 속도 / 순항)
+
+            // 비행 보조 (예전처럼): 누르는 동안 그쪽으로 · 손 떼면 멈춤 · 옆 미끄러짐은 더 빨리 지움 · X = 세게 멈춤
+            float spdWant = (brake ? 0f : boosting ? BoostMax : fw > 0f ? Cruise : fw < 0f ? -Cruise * 0.4f : 0f) * SkillSpeedMul;
+            if (DriftOn)
             {
-                Vector3 wn = want.normalized;
-                Vector3 par = wn * Vector3.Dot(off, wn), perp = off - par;
-                off = Vector3.MoveTowards(par, Vector3.zero, acc * dt) + Vector3.MoveTowards(perp, Vector3.zero, acc * 1.6f * dt);
+                // v103 벡터 드리프트: 비행 보조 끔 · 관성 그대로 (W/S만 기수 쪽으로 밀고 · 아주 조금씩 줄어듦)
+                vel += fwd * (fw * AccelK * dt) + (r * Vector3.up) * (lift * AccelK * 0.5f * dt);
+                vel *= Mathf.Exp(-0.08f * dt);
+                if (vel.magnitude > BoostMax) vel = vel.normalized * BoostMax;
             }
-            else off = Vector3.MoveTowards(off, Vector3.zero, acc * dt);
-            vel = goal + off;
+            else
+            {
+                Vector3 goal = fwd * spdWant + (r * Vector3.up) * (brake ? 0f : lift * Cruise * 0.5f);
+                Vector3 off = vel - goal;
+                Vector3 par = fwd * Vector3.Dot(off, fwd), perp = off - par;
+                float acc = AccelK * SkillAccelMul * (boosting ? 1.9f : brake ? 2.5f : fw == 0f && lift == 0f ? 0.85f : 1f);
+                off = Vector3.MoveTowards(par, Vector3.zero, acc * dt) + Vector3.MoveTowards(perp, Vector3.zero, acc * 1.4f * dt);
+                vel = goal + off;
+            }
 
             // 작전 구역
             Vector3 c = st.transform.position, rel = s.position - c;
@@ -378,21 +459,11 @@ namespace ProjectN
                 if (outv > 0f) vel -= n * outv;
             }
 
+            if (!Finite(vel)) vel = Vector3.zero;   // v105 안전장치
             MoveShip(vel * dt);
 
-            // 기수: 보는 쪽으로 (초당 NoseTurn°까지, 부드럽게) · 도는 쪽·옆으로 미는 쪽으로 기울임 · 위아래로 밀면 기수가 살짝 들림
-            Vector3 before = nose * Vector3.forward;
-            Quaternion wantRot = Quaternion.LookRotation(look, Vector3.up);
-            nose = Quaternion.RotateTowards(nose, Quaternion.Slerp(nose, wantRot, 1f - Mathf.Exp(-7f * dt)), NoseTurn * dt);
-            Vector3 after = nose * Vector3.forward;
-            float yawRate = Vector3.SignedAngle(Vector3.ProjectOnPlane(before, Vector3.up), Vector3.ProjectOnPlane(after, Vector3.up), Vector3.up) / dt;
-            bank = Mathf.Lerp(bank, Mathf.Clamp(-yawRate * 0.3f - ix * 22f, -55f, 55f), 1f - Mathf.Exp(-4f * dt));
-            tilt = Mathf.Lerp(tilt, -iy * 7f + (iz < 0f ? 4f : 0f), 1f - Mathf.Exp(-4f * dt));
-            s.rotation = nose * Quaternion.Euler(tilt, 0f, bank);
-
-            // 분사구: 순항 = 속도만큼 · 부스트 = 가장 밝게 + 불꽃
-            float sp01 = Mathf.Clamp01(vel.magnitude / CruiseSpeed);
-            ship.Thrust(boosting ? 2f : 0.3f + 0.9f * sp01);
+            // 분사구: 앞 속도만큼 · 부스트 = 가장 밝게 + 불꽃
+            ship.Thrust(Stealthed ? 0f : boosting || Breaking ? 2f : 0.3f + 0.9f * Mathf.Clamp01(Mathf.Abs(throttle)));   // v103 은신 = 분사구 끔
             if (boosting) Exhaust(-s.forward, 0.035f);
         }
 
@@ -402,7 +473,8 @@ namespace ProjectN
             Transform s = ship.transform;
             Vector3 p = s.position;
             float d = delta.magnitude;
-            if (d > 1e-5f && Physics.SphereCast(p, ShipRadius, delta / d, out RaycastHit h, d + 0.2f, GB.StationMask, QueryTriggerInteraction.Ignore))
+            float rad = ship.Radius;   // v100 기체마다
+            if (d > 1e-5f && Physics.SphereCast(p, rad, delta / d, out RaycastHit h, d + 0.2f, GB.StationMask, QueryTriggerInteraction.Ignore))
             {
                 p += delta / d * Mathf.Max(0f, h.distance - 0.2f);
                 float into = -Vector3.Dot(vel, h.normal);
@@ -413,8 +485,9 @@ namespace ProjectN
                 }
             }
             else p += delta;
+            if (!Finite(p)) return;   // v105 안전장치 (NaN 위치는 넣지 않음)
             // 이미 겹쳤으면 밀어냄 (상자·볼록 충돌체만)
-            int n = Physics.OverlapSphereNonAlloc(p, ShipRadius * 0.9f, near, GB.StationMask, QueryTriggerInteraction.Ignore);
+            int n = Physics.OverlapSphereNonAlloc(p, rad * 0.9f, near, GB.StationMask, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
                 Collider col = near[i];
@@ -422,8 +495,8 @@ namespace ProjectN
                 Vector3 cp = col.ClosestPoint(p);
                 Vector3 o = p - cp;
                 float m = o.magnitude;
-                if (m < 1e-3f || m >= ShipRadius * 0.9f) continue;
-                p = cp + o / m * (ShipRadius * 0.9f);
+                if (m < 1e-3f || m >= rad * 0.9f) continue;
+                p = cp + o / m * (rad * 0.9f);
             }
             s.position = p;
         }
@@ -432,7 +505,7 @@ namespace ProjectN
         {
             if (Time.time - LastCrashTime < 0.3f) return;
             LastCrashTime = Time.time;
-            Hull01 = Mathf.Max(0f, Hull01 - (into - 12f) * 0.012f - 0.03f);
+            Hull01 = Mathf.Max(0f, Hull01 - ((into - 12f) * 0.012f + 0.03f) * HullMul * HullTakenMul);   // v100 내구 스탯 · v103 앵커 방어막
             shake = Mathf.Max(shake, Mathf.Clamp01(into / 40f) + 0.3f);
             WeaponFx.HitSpark(at, (ship.transform.position - at).normalized, 2.5f);
             GrayboxFx.Burst(at, 1.6f, Flame);
@@ -440,13 +513,16 @@ namespace ProjectN
             Alerts.Push($"충돌 · 선체 {Hull01 * 100f:0}%", new Color(1f, 0.45f, 0.35f), 1.4f);
         }
 
+        private static readonly Vector3[] HeroPuffs = { new Vector3(0f, -0.54f, -7.4f), new Vector3(-2.44f, -0.68f, -7.6f), new Vector3(2.44f, -0.68f, -7.6f) };
+
         // 분사구 뒤 불꽃 (사출·부스트)
         private void Exhaust(Vector3 back, float gap)
         {
             if (Time.time < nextPuff) return;
             nextPuff = Time.time + gap;
             Transform s = ship.transform;
-            foreach (Vector3 lp in new[] { new Vector3(0f, -0.54f, -7.4f), new Vector3(-2.44f, -0.68f, -7.6f), new Vector3(2.44f, -0.68f, -7.6f) })
+            Vector3[] pts = ship is HeroShip ? HeroPuffs : new[] { new Vector3(0f, 0f, -ship.Radius * 1.5f) };   // v100 함재기 = 뒤 가운데
+            foreach (Vector3 lp in pts)
                 GrayboxFx.Puff(s.TransformPoint(lp), back * Random.Range(10f, 16f) + vel * 0.6f + Random.insideUnitSphere * 1.5f, Random.Range(0.35f, 0.6f), Flame, Random.Range(0.15f, 0.3f));
         }
 
@@ -454,7 +530,8 @@ namespace ProjectN
         private void ManualGun(Station st, float dt)
         {
             float now = Time.time;
-            ship.AimTurret(AimPoint, dt);
+            bool turret = ship.HasTurret;   // v100 터렛 기체(HERO01 · Drift) = 조준점으로 · 아니면 기수 고정 무장
+            if (turret) ship.AimTurret(AimPoint, dt);
             if (now - lastHeatShot > CoolDelay) heat = Mathf.Max(0f, heat - CoolRate * dt);
             if (overheated && heat <= HeatRecover) overheated = false;
             if (!Trigger || overheated || GrayboxHUD.Paused) return;
@@ -465,7 +542,8 @@ namespace ProjectN
             if (heat >= 1f) { heat = 1f; overheated = true; Sfx.At("mt.hatch", ship.transform.position, 0.7f, 1.8f); }
             Transform mz = ship.Muzzle(gun++);
             Vector3 from = mz.position;
-            Vector3 dir = MannedTurret.Spread(ship.TurretForward, 0.45f);
+            Vector3 fixedDir = (ship.transform.position + ship.transform.forward * Converge - from).normalized;   // 기수 방향 · Converge m에서 모임
+            Vector3 dir = MannedTurret.Spread(turret ? ship.TurretForward : fixedDir, 0.45f);
             Vector3 to = from + dir * PilotRange;
             int mask = (1 << GB.DebrisLayer) | GB.StationMask;
             if (Physics.Raycast(from, dir, out RaycastHit h, PilotRange, mask, QueryTriggerInteraction.Ignore))

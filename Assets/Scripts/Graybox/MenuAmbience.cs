@@ -16,6 +16,8 @@ namespace ProjectN
         public const float FighterFirst = 20f, FighterMin = 30f, FighterMax = 50f;
         public const float MeteorFirst = 4f, MeteorMin = 5f, MeteorMax = 11f;
         public const float SuitFirst = 26f, SuitMin = 60f, SuitMax = 95f;
+        // v092 너무 잘 보였음 → 더 멀리 (m): 모함 650~900 → 1900~2600 · 배틀크루저 1300~1700 → 3000~3800 · 우주복 7~10 → 30~45
+        public const float ShipZ0 = 1900f, ShipZ1 = 2600f, CruiserZ0 = 3000f, CruiserZ1 = 3800f, SuitZ0 = 30f, SuitZ1 = 45f;
 
         private Camera cam;
         private float tShip, tCruiser, tFighter, tMeteor, tSuit;
@@ -101,7 +103,7 @@ namespace ProjectN
         private void ShipPass()
         {
             bool ltr = Random.value < 0.5f;
-            float z = Random.Range(650f, 900f), y = Random.Range(0.08f, 0.2f);
+            float z = Random.Range(ShipZ0, ShipZ1), y = Random.Range(0.08f, 0.2f);
             Vector3 a = View(ltr ? -1.1f : 1.4f, y, z), b = View(ltr ? 1.4f : -1.1f, y - 0.04f, z * 0.92f);
             Vector3 d = (b - a).normalized;
             Mothership ms = Mothership.Spawn(a, Quaternion.LookRotation(d, Vector3.up));
@@ -118,7 +120,7 @@ namespace ProjectN
             if (ShipModel.Build("EN06", go.transform) == null) { Destroy(go); return; }
             go.transform.localScale = Vector3.one * 2f;
             bool ltr = Random.value < 0.5f;
-            float z = Random.Range(1300f, 1700f), y = Random.Range(0.18f, 0.28f);
+            float z = Random.Range(CruiserZ0, CruiserZ1), y = Random.Range(0.18f, 0.28f);
             Add(go, View(ltr ? -1.2f : 1.5f, y, z), View(ltr ? 1.5f : -1.2f, y + 0.03f, z), 40f, true);
         }
 
@@ -169,14 +171,14 @@ namespace ProjectN
             };
         }
 
-        // 우주복: 화면 오른쪽 가까이 (7~10m) 천천히 떠 지나가며 돎 · 등 추진기를 가끔 뿜음
+        // 우주복: 화면 오른쪽 (v092 30~45m · 예전 7~10m) 천천히 떠 지나가며 돎 · 등 추진기를 가끔 뿜음
         private void SuitDrift()
         {
             var go = new GameObject("MenuSuitDrift");
             if (PlayerModel.Build(go.transform, new Vector3(0f, -0.9f, 0f), false) == null) { Destroy(go); return; }
-            float z = Random.Range(7f, 10f);
+            float z = Random.Range(SuitZ0, SuitZ1);
             bool up = Random.value < 0.5f;
-            Vector3 a = View(Random.Range(0.55f, 0.75f), up ? -0.7f : 0.7f, z), b = View(Random.Range(0.25f, 0.95f), up ? 0.7f : -0.7f, z + 2f);
+            Vector3 a = View(Random.Range(0.55f, 0.75f), up ? -0.7f : 0.7f, z), b = View(Random.Range(0.25f, 0.95f), up ? 0.7f : -0.7f, z + 6f);
             Mover m = Add(go, a, b, Random.Range(16f, 22f), false);
             go.transform.rotation = Random.rotation;
             m.Spin = new Vector3(Random.Range(-14f, 14f), Random.Range(-20f, 20f), Random.Range(-10f, 10f));
@@ -185,7 +187,7 @@ namespace ProjectN
             {
                 if (mv.T < nextPuff) return;
                 nextPuff = mv.T + Random.Range(2.5f, 5f);
-                ShipFlame.Puff(mv.Go.transform.position - mv.Go.transform.forward * 0.4f, -mv.Go.transform.forward, 0.5f);
+                ShipFlame.Puff(mv.Go.transform.position - mv.Go.transform.forward * 0.4f, -mv.Go.transform.forward, 0.8f);
             };
         }
     }

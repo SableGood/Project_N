@@ -133,9 +133,11 @@ namespace ProjectN
         }
 
         // v063 슈트 바꿔 입기: 지금 모델(Last)의 같은 이름 부위에 그 슈트의 메시·재질을 끼움 (관절 자리·애니메이션 그대로)
-        public static bool ApplySuit(string path)
+        public static bool ApplySuit(string path) => ApplySuit(Last, path);
+
+        // v088 아무 모델에나 (메뉴 정비창 행거의 우주복)
+        public static bool ApplySuit(Rig rig, string path)
         {
-            Rig rig = Last;
             if (rig == null || rig.Root == null || string.IsNullOrEmpty(path)) return false;
             if (!suits.TryGetValue(path, out ModelJ mj) || mj == null)
             {
@@ -158,7 +160,7 @@ namespace ProjectN
                 for (int s = 0; s < ms.Length; s++) ms[s] = Mat(o.subs[s].mat);
                 mr.sharedMaterials = ms;
             }
-            Version++;
+            if (rig == Last) Version++;
             return true;
         }
 

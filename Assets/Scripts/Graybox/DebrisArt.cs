@@ -158,7 +158,7 @@ namespace ProjectN
                 if (src == null) Debug.LogWarning("[DebrisArt] 텍스처 없음: Resources/Debris/ice_cracks_pixel");
                 m.SetColor("_BaseColor", new Color(0.5f * tint.r, 0.5f * tint.g, 0.5f * tint.b) * (val + 0.3f));
                 if (src != null) m.SetTexture("_BaseMap", src);
-                return m;
+                return ToonShading.Toonify(m);
             }
             Color32[] p = src.GetPixels32();
             for (int i = 0; i < p.Length; i++)
@@ -174,7 +174,7 @@ namespace ProjectN
             t.SetPixels32(p);
             t.Apply(true, true);
             m.SetTexture("_BaseMap", t);
-            return m;
+            return ToonShading.Toonify(m);   // v089 정거장과 같은 세 단계 명암
         }
 
         // 각진 파편 메시 (지름 약 1)

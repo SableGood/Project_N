@@ -334,8 +334,7 @@ namespace ProjectN
         {
             float before = SuitHp;
             SuitHp = Mathf.Min(SuitMax, before * Upgrades.SuitHpMul);
-            SuitDef d = Upgrades.SuitOf(k);
-            if (d != null) PlayerModel.ApplySuit(d.Model);
+            PlayerModel.ApplySuit(Upgrades.ModelOf(k));   // v092 기본형이면 처음 모델로 되돌림
         }
 
         void OnDestroy() { Upgrades.SuitChanged -= OnSuitChanged; }
@@ -343,6 +342,7 @@ namespace ProjectN
         void Awake()
         {
             Upgrades.SuitChanged += OnSuitChanged;
+            SuitHp = SuitMax;   // v088 모함에서 고른 슈트 (전투형 = 체력 +40%)로 시작
             rb = GetComponent<Rigidbody>();
             // v047 단색 선 → 꼬인 케이블 무늬(생명줄) · 앞으로 흐르는 빔(수리)
             rope = NewLine("Lifeline", 0.1f, null);

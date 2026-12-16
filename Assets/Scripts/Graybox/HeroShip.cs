@@ -17,7 +17,7 @@ namespace ProjectN
     //  - 분리 Undock (4.8초): 걸쇠 열림(0~0.5) → 날개 45° 펼침(0.2~1.4) → 링 반쪽이 앞 경첩에서 26° 벌어짐(0.8~2.2)
     //    → 본체가 뒤로 17m 빠짐(2.0~4.0, 링 추진기 꺼짐) → 링 닫힘(3.8~4.8). 결합 Dock은 거꾸로 (본체가 뒤에서 들어와 날개를 세움)
     //    (벌어짐 26°: 날개 끝·지지대가 링에 걸리지 않는 최소 20° + 여유, ArtSource/Blend/tools/hero_clearance.py로 확인)
-    public class HeroShip : MonoBehaviour
+    public class HeroShip : Craft   // v100 조종 기체 공통 바탕 (FighterShip과 같은 자리에 씀)
     {
         public enum Dock { Docked, Undocking, Undocked, Docking }
         public const string Code = "HERO01";
@@ -28,18 +28,19 @@ namespace ProjectN
         public Transform Body { get; private set; }
         public Transform RingL { get; private set; }
         public Transform RingR { get; private set; }
-        public Vector3 GunL { get; private set; } = new Vector3(-4f, 0f, 6f);   // v060 무장 자리 (기체 기준)
-        public Vector3 GunR { get; private set; } = new Vector3(4f, 0f, 6f);
-        public Vector3 RailL { get; private set; } = new Vector3(-6f, 0f, 0f);
-        public Vector3 RailR { get; private set; } = new Vector3(6f, 0f, 0f);
+        // v060 무장 자리 GunL·GunR·RailL·RailR (기체 기준) = Craft
 
         public static HeroShip Test { get; private set; }   // 시험 창이 만든 것
-        // v061 위 포탑
-        public Transform TurretYaw { get; private set; }
-        public Transform TurretPitch { get; private set; }
+        // v061 위 포탑 (TurretYaw · TurretPitch = Craft)
         private readonly Transform[] muzzles = new Transform[2];
-        public Transform Muzzle(int i) => muzzles[i & 1] != null ? muzzles[i & 1] : transform;
-        public Vector3 Eye => transform.TransformPoint(EyeLocal);   // 1인칭 조종석 (기체 기준)
+        public override Transform Muzzle(int i) => muzzles[i & 1] != null ? muzzles[i & 1] : transform;
+        public override Vector3 Eye => transform.TransformPoint(EyeLocal);   // 1인칭 조종석 (기체 기준)
+        public override string Title => "HERO01";
+        public override Vector4[] Nozzles => HeroNozzles;
+        public override Vector3[] RcsPoints => HeroRcs;
+        public override float SeatLift => 1.7f;
+        private static readonly Vector4[] HeroNozzles = { new Vector4(0f, -0.54f, -7.4f, 0.5f), new Vector4(-2.44f, -0.68f, -7.6f, 0.75f), new Vector4(2.44f, -0.68f, -7.6f, 0.75f) };
+        private static readonly Vector3[] HeroRcs = { new Vector3(-5.1f, -0.68f, 5.8f), new Vector3(5.1f, -0.68f, 5.8f), new Vector3(-5.1f, -0.68f, -5.5f), new Vector3(5.1f, -0.68f, -5.5f) };
         private static readonly Vector3 EyeLocal = new Vector3(0f, 1.05f, 3.9f);
         private float turYaw, turEl;
         private bool hidden;
@@ -70,6 +71,7 @@ namespace ProjectN
             go.transform.SetPositionAndRotation(pos, rot);
             var h = go.AddComponent<HeroShip>();
             if (!h.Build()) { Destroy(go); return null; }
+            h.Def = Fighters.Of(Fighters.Hero);   // v100 스탯 (우주선 탭과 같은 값)
             h.SetPose(docked ? 0f : Duration);
             h.State = docked ? Dock.Docked : Dock.Undocked;
             return h;
@@ -227,7 +229,7 @@ namespace ProjectN
 
         // v061 자세 제어 분사: push = 기체 기준 '밀어야 하는 쪽' (가속 + 속도 조금) · yaw = 도는 빠르기 (+ 오른쪽, 1 ≈ 초당 90°)
         //  선외 활동 배낭 분사와 같은 규칙: 미는 쪽 반대로 뿜을 수 있는 분사구만, 그쪽으로 조금 꺾여
-        public void Rcs(Vector3 push, float yaw, float dt)
+        public override void Rcs(Vector3 push, float yaw, float dt)
         {
             float pw = push.magnitude;
             Vector3 jl = pw > 0.08f ? -push / pw : Vector3.zero;
@@ -253,7 +255,7 @@ namespace ProjectN
         }
 
         // v061 포탑을 world 쪽으로 (선회 무제한 · 부앙 -8° ~ 75°). 없으면 false
-        public bool AimTurret(Vector3 world, float dt)
+        public override bool AimTurret(Vector3 world, float dt)
         {
             if (TurretYaw == null) return false;
             Transform par = TurretYaw.parent;
@@ -266,12 +268,12 @@ namespace ProjectN
             TurretPitch.localRotation = Quaternion.Euler(-turEl, 0f, 0f);
             return true;
         }
-        public void StowTurret(float dt) { if (TurretYaw != null) AimTurret(TurretPitch.position + TurretYaw.parent.forward * 100f, dt); }
+        public override void StowTurret(float dt) { if (TurretYaw != null) AimTurret(TurretPitch.position + TurretYaw.parent.forward * 100f, dt); }
         // 포탑이 지금 겨눈 방향 (총구)
-        public Vector3 TurretForward => TurretPitch != null ? TurretPitch.forward : transform.forward;
+        public override Vector3 TurretForward => TurretPitch != null ? TurretPitch.forward : transform.forward;
 
         // v061 이 화면에서만 숨김 (1인칭 조종석)
-        public void SetHidden(bool on)
+        public override void SetHidden(bool on)
         {
             if (on == hidden) return;
             hidden = on;
@@ -279,7 +281,7 @@ namespace ProjectN
         }
 
         // v061 분사구 밝기: 0 = 대기 · 1 = 순항 · 2 = 부스트
-        public void Thrust(float k)
+        public override void Thrust(float k)
         {
             if (Mathf.Abs(k - thrust) < 0.02f) return;
             thrust = k;

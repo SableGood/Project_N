@@ -210,6 +210,24 @@ Unity 6000.3.24f1 · URP · Input System 전용.
 - 셰이더가 값으로 읽는 그림(잔무늬·짙기)은 RGB에 넣으면 sRGB 가져오기에서 0.5가 0.21로 바뀜 → 알파 채널에 넣을 것 (알파는 sRGB 변환 없음 · .meta를 안 건드려도 됨).
 - `SceneManager.LoadScene`은 다음 프레임에 읽음 → 그 사이 한 프레임은 바뀐 상태(메뉴 창 없음)로 옛 화면이 그려짐. 씬을 바꾸기 전엔 검정으로 먼저 덮을 것 (`GameFlow.Cover`).
 - 한 오브젝트엔 렌더러가 하나뿐 (MeshRenderer가 있는 데에 LineRenderer를 붙이면 null) → 꼬리 선은 자식 오브젝트에.
+- `PixelFx`·`FxSprite`는 `Time.deltaTime` → 시간을 멈춘 연출(timeScale 0) 중엔 그림이 멈춤. 연출에서 쓰려면 `PixelFx.Unscaled = true` (끝나면 false).
+- 모함(MS01)에서 움직일 부품은 `export_vessel.py`의 `part_of`/`PIVOTS`(또는 `vessel_detail` `add(..., part)`)로 관절 자리를 원점으로 따로 내보냄 → Unity에서 `ship.Find(이름)`으로 돌림.
+- **아트 규칙 (v089 PS1 3D 통일 · v090 고침)** — 새로 만드는 것도 따를 것:
+  - 통일은 화면 처리로: 3D는 전부 PixelRender 낮은 해상도(기본 360p) · 배경도 같은 격자 · 마감 = `PS1Composite`(채널 32단계 + 4×4 디더). UI 3D 그림도 `PixelRender.DrawImage`로.
+  - 정거장 · 적 함선 · 기체 · 포탑 · 우주복 · 파편 = ToonLit 세 단계 (새 Lit 재질은 `ToonShading.Toonify`). 모함 EXODUS는 Lit (실내 = 방 조명).
+  - 해왕성 · 트리톤 같은 큰 천체는 그림을 깎지 말 것 (v089에서 색 줄임 · 점 필터 · 딱딱한 띠 · 툰을 넣었더니 블록 무늬 · 네온 띠 · 과녁 모양 고리가 생김 → v086 그대로 되돌림). 구에 툰을 쓰면 빛이 등 뒤에서 올 때 동심원 띠가 생김.
+- IMGUI(OnGUI)는 감마 값을 그대로 화면에 씀 (sRGB 쓰기 없음). `Graphics.DrawTexture` + 직접 만든 셰이더는 리니어 프로젝트면 읽은 값을 **늘** `LinearToGammaSpace`로 바꿔 내야 함 — 카메라 RT는 리니어 포맷(`RenderTextureDescriptor`)이어도 안에 든 값이 리니어 빛 (`isDataSRGB`로 가르면 안 됨: v090이 그래서 v089처럼 어둡고 진했음). 색을 넘길 땐 `SetColor`(리니어로 바꿔 버림) 대신 `SetVector`.
+- 셰이더에서 `pow(x, 2.0)`는 x가 음수면 NaN (exp2(log2 x)) → 제곱은 `x * x`. 구 uv 위 효과(폭풍 등)는 uv를 새로 만들지 말고 제자리 uv에 차이를 더해야 경도 이음매에서 밉맵 선이 안 생김.
+- 해왕성 폭풍: 대흑점(경도 2.6°)은 너무 커서 어색 → 작은 흑점·스쿠터·밝은 구름 줄만 (v094, 경도 1.2~2.6° · 위도 0.5~1°).
+- 메뉴·모함 화면은 `Time.timeScale = 0` → 메뉴 배경에서 움직일 것은 `Time.unscaledDeltaTime`, 셰이더는 `_Time` 대신 스크립트가 넣는 실제 시간 (v092 메뉴 자전 4배가 실제로는 멈춰 있었음).
+- 함재기 데이터 = `Fighters.cs` (무장은 `CraftWeaponDef` — 개인 화기 `WeaponDef`와 이름이 겹치지 않게). 사용자 .blend에 묶인 그림이 까만색일 수 있음 → 내보내기 전에 그림 평균값을 확인 (v095 Drift·Lancer).
+- 모함 메뉴 진열 모델(화기 회전판 · 캐터펄트 함재기)은 `MenuTurn`(마우스 끌기)으로 돎 → 새 진열물도 같은 값을 쓰고, 회전 중심 = 모델 가운데.
+- 입력은 새 Input System만: `UnityEngine.Input.*` 쓰면 매 프레임 InvalidOperationException → `GB.LMB` · `GB.MouseDelta` · `Keyboard.current` 등 (v097).
+- 메뉴 마우스 끌기는 IMGUI 이벤트(MouseDown/Drag)로 하지 말 것 (v096~v097 안 됨) → `Mouse.current`로 직접 (`MenuTurn.Tick`). 함재기 크기 상한 = 격납고 폭 16m (v099).
+- 조종 기체는 `Craft`(HeroShip · FighterShip) 하나로 다룸 — HangarModule · OrbitCamera · 조종 HUD에서 HeroShip 형을 직접 쓰지 말 것. 조종은 마우스 = 기체를 바로 돌림 (`HangarModule.AddSteer`) · 카메라는 기체 뒤에 붙음 · 화면이 혼자 기울면 멀미 (v100 마우스 에임 · 저절로 기울이기는 사용자가 뺌, v102).
+- 함재기 고유 스킬은 HangarModule.Skills.cs 배율(SkillTurnMul 등)로 조종·사격에 끼움 · Debris.All을 돌며 부술 땐 뒤에서부터 인덱스로 (도는 중 목록이 바뀜).
+- 조종 조준(v104): 마우스 → HangarModule.aimRot · 기수가 RotateTowards로 따라감 · 카메라는 PilotAimRot을 그대로 · A/D·Q/E는 기체·조준 함께 돌림. 사용자는 조준과 기체가 따로 노는 방식(v102)을 싫어함.
+- 매 프레임 누적하는 쿼터니언은 꼭 정규화 (HangarModule.Unit) — Quaternion.Inverse는 켤레라 q*x*Inverse(q)에서 길이가 거듭 커져 NaN(v105).
 - 죽은 적은 그 프레임에 Destroy됨 → 참조로 생사를 볼 땐 `x != null && x.Alive`가 거짓인지(살아 있음 아님)로 판정, `x != null && !x.Alive`는 영영 참이 안 됨.
 
 ## 구조 정리 후보 (v040 검수, 컨텐츠가 더 쌓인 뒤)

@@ -598,7 +598,7 @@ namespace ProjectN
             ModuleSlot ab = player.AimBuild;   // v069 정비형 원격 건설
             if ((t == null && hub == null && hg == null && am == null && ab == null) || player.Reeling) return;
             float cx = Mathf.Round(Screen.width * 0.5f), y = Mathf.Round(Screen.height * 0.5f + 70f * k);
-            string key = "F", tx = t != null ? $"탑승 · {t.Name}" : hg != null ? (hg.BoardBlock == null ? "탑승 출격 · HERO01" : hg.BoardBlock)
+            string key = "F", tx = t != null ? $"탑승 · {t.Name}" : hg != null ? (hg.BoardBlock == null ? "탑승 출격 · " + (hg.Ship != null ? hg.Ship.Title : "HERO01") : hg.BoardBlock)
                 : am != null ? (!am.Usable ? "무기고 작동 불가 (손상·동력)" : "무기고 상점 (무기·소모품·강화)")
                 : hub != null ? $"탑승 · {hub.Def.Name}" : ab.Module != null ? $"원격 강화 · {ModuleName(ab.Module)}" : "원격 건설 · " + SlotLabel(ab);
             float kw = Mathf.Round(uL * 1.5f), tw = label.CalcSize(new GUIContent(tx)).x;
@@ -717,7 +717,7 @@ namespace ProjectN
                 Rect img = new Rect(pr.x + pad * 0.6f, py, pr.width - pad * 1.2f, Mathf.Round((pr.width - pad * 1.2f) * 0.6f));
                 Texture tex = fe.Model != null ? WeaponPreview.Show(fe.Model) : null;
                 if (fe.Model == null) WeaponPreview.Hide();
-                if (tex != null) GUI.DrawTexture(img, tex, ScaleMode.ScaleToFit, true);
+                if (tex != null) PixelRender.DrawImage(img, tex);   // v089 PS1 색감
                 else Text(img, fe.Model != null ? "모델 불러오는 중" : "", small, Dim, TextAnchor.MiddleCenter);
                 py = img.yMax + 8f * k;
                 Text(new Rect(pr.x + pad * 0.6f, py, pr.width - pad * 1.2f, uL * 1.6f), fe.Name, title, Color.white, TextAnchor.MiddleLeft);

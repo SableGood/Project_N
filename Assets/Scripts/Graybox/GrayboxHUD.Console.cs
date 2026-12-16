@@ -223,7 +223,7 @@ namespace ProjectN
             Debris tg = player.SelectedTarget;
             if (preview != null) { if (tg != null) preview.ShowObject(tg.transform); else preview.Show(m); }   // v057 적·데브리도
             Rect img = new Rect(r.x + 6f * k, r.y + 6f * k, r.width - 12f * k, r.height - 12f * k);
-            if (preview != null && preview.Ready) GUI.DrawTexture(img, preview.Texture, ScaleMode.ScaleToFit, true);
+            if (preview != null && preview.Ready) PixelRender.DrawImage(img, preview.Texture);   // v089 PS1 색감
             else Text(img, slot == null ? "선택 없음" : "확장 가능", small, DimText, TextAnchor.MiddleCenter, false);
             float t = Mathf.Max(2f, Mathf.Round(2f * k)), l = Mathf.Round(9f * k);
             Fill(new Rect(r.xMax - l + 1f, r.y - 1f, l, t), Accent); Fill(new Rect(r.xMax - t + 1f, r.y - 1f, t, l), Accent);
@@ -414,48 +414,40 @@ namespace ProjectN
             return why.Length <= 6 ? why : "막힘";
         }
 
-        private Cmd PageCmd(UpTrack tr)
+        // v057 OR-15N 강화 창 열기 (v088 슈트 강화는 모함 우주복 관리로 옮김)
+        private Cmd OrionPageCmd()
         {
             int done = 0, total = 0;
             bool any = false;
-            bool suit = tr == UpTrack.Suit;
-            bool pick = suit ? Upgrades.Suit == SuitKind.None : Upgrades.Orion == OrionKind.None;   // v063 슈트 종류 · v065 OR-15N 갈래를 아직 안 고름
-            foreach (UpgradeDef u in suit ? Upgrades.SuitUpgrades() : Upgrades.OrionUpgrades())
+            bool pick = Upgrades.Orion == OrionKind.None;   // v065 OR-15N 갈래를 아직 안 고름
+            foreach (UpgradeDef u in Upgrades.OrionUpgrades())
             {
                 done += Upgrades.Lv(u.Code);
                 total += u.Max;
                 if (Upgrades.CanBuy(station, u, out _)) any = true;
             }
-            if (pick) any |= suit ? Upgrades.CanChooseSuit(station, out _) : Upgrades.CanChooseOrion(station, out _);
-            SuitDef sd = Upgrades.CurrentSuit;
+            if (pick) any |= Upgrades.CanChooseOrion(station, out _);
             OrionDef od = Upgrades.CurrentOrion;
             return new Cmd
             {
-                label = suit ? (sd != null ? sd.Short : "슈트 강화") : (od != null ? $"OR {od.Short}" : Upgrades.OrionName), sub = pick ? (suit ? "종류 선택" : "갈래 선택") : $"{done}/{total}", enabled = true, buy = any, icon = suit ? 8 : 9,
-                tex = TechIcons.Get(suit ? "SUIT" : "ORION"),   // v058 슈트·OR 모델 그림
-                act = () => cmdPage = suit ? 1 : 2,
-                tipA = suit ? (pick ? "슈트 종류 고르기: 정비형 · 전투형 · 기동형 (그 판 동안 고정)" : $"{sd.Name} 강화 창 · {sd.Passive}")
-                    : pick ? "OR-15N 갈래 고르기: 광학 센서 증강 · 자율 방어 보조 · 원격 전술 링크 (그 판 동안 고정) · 공통 보조 강화도 여기서" : $"OR-15N {od.Name} 강화 창 · {od.Passive}",
+                label = od != null ? $"OR {od.Short}" : Upgrades.OrionName, sub = pick ? "갈래 선택" : $"{done}/{total}", enabled = true, buy = any, icon = 9,
+                tex = TechIcons.Get("ORION"),   // v058 OR 모델 그림
+                act = () => cmdPage = 2,
+                tipA = pick ? "OR-15N 갈래 고르기: 광학 센서 증강 · 자율 방어 보조 · 원격 전술 링크 (그 판 동안 고정) · 공통 보조 강화도 여기서" : $"OR-15N {od.Name} 강화 창 · {od.Passive}",
                 tipB = "단계마다 사령부 레벨이 필요 (사령부 강화 = 해금)",
             };
         }
 
-        // v063 슈트 종류 고르기: Q 정비형 · W 전투형 · E 기동형 (첫 슈트 강화, 그 판 동안 고정)
-        private void BuildSuitPick()
+        // v088 입은 슈트 (누를 수 없음 · 고르기·강화는 모함 우주복 관리)
+        private static Cmd SuitInfoCmd()
         {
-            bool can = Upgrades.CanChooseSuit(station, out string why);
-            for (int i = 0; i < Upgrades.Suits.Length; i++)
+            SuitDef sd = Upgrades.CurrentSuit;
+            return new Cmd
             {
-                SuitDef d = Upgrades.Suits[i];
-                Put(i, new Cmd
-                {
-                    label = d.Short, sub = can ? $"{Upgrades.SuitCost}" : why, enabled = can, buy = can, icon = d.Icon,
-                    act = () => Upgrades.ChooseSuit(station, d.Kind),
-                    tipA = $"{d.Name} · He-3 {Upgrades.SuitCost} · {d.Passive} (고르면 이 판 동안 바꿀 수 없음)",
-                    tipB = d.Desc,
-                });
-            }
-            Put(7, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "사령부 명령으로 돌아감", tipB = null });
+                label = sd != null ? sd.Short : "표준", sub = "착용 중", enabled = false, on = true, icon = sd != null ? sd.Icon : 8, tex = TechIcons.Get("SUIT"),
+                tipA = sd != null ? $"{sd.Name} · {sd.Passive}" : "표준 우주복",
+                tipB = "슈트 종류·강화는 모함 '우주복'에서 (모함 He-3)",
+            };
         }
 
         // v065 탑승 중 고른 적·데브리: Q = OR-15N 전술 표지 (원격 전술 링크 갈래)
@@ -507,13 +499,12 @@ namespace ProjectN
             };
         }
 
-        // v057 슈트 / OR 강화 창: 윗 두 줄 5칸 = 강화 · C = 뒤로 (Esc도) · v065 OR-15N = 갈래 전용 둘 + 공통 넷 (6칸) + Z 갈래 표시
-        private void BuildUpgradePage(UpTrack tr)
+        // v057 OR 강화 창: 윗 두 줄 = 강화 · C = 뒤로 (Esc도) · v065 OR-15N = 갈래 전용 둘 + 공통 넷 (6칸) + Z 갈래 표시 · v088 슈트 강화는 모함으로
+        private void BuildUpgradePage()
         {
-            if (tr == UpTrack.Suit && Upgrades.Suit == SuitKind.None) { BuildSuitPick(); return; }   // v063
-            if (tr == UpTrack.Orion && Upgrades.Orion == OrionKind.None) { BuildOrionPick(); return; }   // v065
-            int i = 0, cap = tr == UpTrack.Orion ? 6 : 5;
-            foreach (UpgradeDef u in tr == UpTrack.Suit ? Upgrades.SuitUpgrades() : Upgrades.OrionUpgrades())
+            if (Upgrades.Orion == OrionKind.None) { BuildOrionPick(); return; }   // v065
+            int i = 0, cap = 6;
+            foreach (UpgradeDef u in Upgrades.OrionUpgrades())
             {
                 if (i >= cap) break;
                 UpgradeDef u2 = u;
@@ -528,11 +519,8 @@ namespace ProjectN
                     tipB = max ? u.Effect[u.Max - 1] : $"{u.Effect[lv]} · {u.Desc}",
                 });
             }
-            SuitDef sd = Upgrades.CurrentSuit;
-            if (tr == UpTrack.Suit && sd != null && i < 5)   // v063 입은 슈트 (누를 수 없음)
-                Put(4, new Cmd { label = sd.Short, sub = "착용 중", enabled = false, on = true, icon = sd.Icon, tipA = $"{sd.Name} · {sd.Passive}", tipB = sd.Desc });
             OrionDef od = Upgrades.CurrentOrion;
-            if (tr == UpTrack.Orion && od != null)   // v065 고른 갈래 (누를 수 없음)
+            if (od != null)   // v065 고른 갈래 (누를 수 없음)
                 Put(6, new Cmd { label = od.Short, sub = "갈래", enabled = false, on = true, icon = od.Icon, tipA = $"OR-15N {od.Name} · {od.Passive}", tipB = od.Desc });
             Put(7, new Cmd { label = "뒤로", sub = "Esc", enabled = true, icon = 6, act = () => cmdPage = 0, tipA = "사령부 명령으로 돌아감", tipB = null });
         }
@@ -592,7 +580,8 @@ namespace ProjectN
                 if (pmt != null && pmt.AuxUnlocked) { BuildAuxPage(pmt, cmdPage - 3); return; }
                 cmdPage = 0;
             }
-            if (m != null && m.IsHub && cmdPage != 0) { BuildUpgradePage(cmdPage == 1 ? UpTrack.Suit : UpTrack.Orion); return; }
+            if (m != null && m.IsHub && cmdPage == 1) cmdPage = 0;   // v088 슈트 강화 창 없음
+            if (m != null && m.IsHub && cmdPage != 0) { BuildUpgradePage(); return; }
             if (m == null)
             {
                 int bi = 0;
@@ -635,9 +624,9 @@ namespace ProjectN
             }
             if (m.IsHub)
             {
-                // v057 사령부: E 슈트 강화 창 · R OR-10N 강화 창 (스타크래프트 일꾼 B·V처럼)
-                Put(1, PageCmd(UpTrack.Suit));
-                Put(2, PageCmd(UpTrack.Orion));
+                // v057 사령부: W 입은 슈트 (v088 강화는 모함) · E OR-15N 강화 창 (스타크래프트 일꾼 B·V처럼)
+                Put(1, SuitInfoCmd());
+                Put(2, OrionPageCmd());
                 // 윗면 유인 포탑 — 비었으면 가운데 줄에 3종 건설, 지었으면 그 포탑 고르기
                 ModuleSlot top = TopSlot();
                 if (top != null && top.Module == null)
@@ -714,7 +703,7 @@ namespace ProjectN
                 {
                     label = "탑승 출격", sub = hb == null ? "직접 조종" : docked ? $"{hg.Energy01 * 100f:0}%" : "출격 중", enabled = hb == null, buy = hb == null, icon = 3,
                     act = () => player.BoardHero(hg),
-                    tipA = "HERO01에 타서 격납고에서 발진 · 직접 조종", tipB = hb ?? "WASD 이동 · Space/Ctrl 위아래 · Shift 부스트 · 좌클릭 기관포 · V·휠 시점 · F 자동 귀환",
+                    tipA = $"{(hg.Ship != null ? hg.Ship.Title : "HERO01")}에 타서 격납고에서 발진 · 직접 조종", tipB = hb ?? "마우스 = 조준 (기체가 따라 돎) · W/S 전진·후진 · A/D 좌우 선회 · Q/E 기울이기 · Space/Ctrl 위아래 · Shift 부스트 · 좌클릭 사격 · R 고유 스킬 · V·휠 시점 · F 자동 귀환",
                 });
             }
             // v064 대형 모듈: 무기고 = 보급 안내 · 위상 방벽 = 실드 · 드론 베이 = W 임무 바꾸기 (자동 → 방공 → 수리)
@@ -911,7 +900,7 @@ namespace ProjectN
                 float side = Mathf.Max(8f, Mathf.Min(r.width - 10f * k, labTop - r.y - 4f * k));
                 Color old = GUI.color;
                 GUI.color = new Color(1f, 1f, 1f, c.enabled ? 1f : 0.4f);
-                GUI.DrawTexture(new Rect(r.center.x - side * 0.5f, r.y + 2f * k, side, side), c.tex, ScaleMode.ScaleToFit, true);
+                PixelRender.DrawImage(new Rect(r.center.x - side * 0.5f, r.y + 2f * k, side, side), c.tex);
                 GUI.color = old;
                 float sp = Mathf.Max(1f, Mathf.Round(1.4f * k));
                 Icon(c.icon, Mathf.Round(r.xMax - sp * 7f - 4f * k), Mathf.Round(r.y + 4f * k), sp, new Color(ic.r, ic.g, ic.b, a));

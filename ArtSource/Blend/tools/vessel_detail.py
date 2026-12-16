@@ -126,6 +126,7 @@ def screen_quad(c, n, w, h, cell):
 # ── 3) 덧붙이는 모델 ──
 def L(base, x, y, z): return np.asarray(base, float) + np.array([x, y, z]) / S   # m 단위 → 블렌더
 
+PIVOTS = {}   # v088 따로 내보내는 부품의 관절 자리 (suit_hanger가 채움)
 SUIT_BASE = (0.0, 5.95, 1.32)      # 정비창 바닥 (우주복 발밑 · 에어록 쪽 앞 = −y)
 SUIT_LIFT = 0.35                    # 우주복 발이 바닥에서 뜬 높이 (m)
 TABLE_BASE = (-2.35, 6.35, 3.19)    # 조병창 무기 진열 탁자 바닥 가운데
@@ -161,14 +162,16 @@ def suit_hanger(add):
     add("trim", box(P(0, 0.47, 1.15), np.array([0.42, 0.04, 0.06]) / S))
     add("dark", cyl(P(0.14, 0.55, 1.1), P(0.22, 1.35, 0.45), 0.05 / S, 6))             # 탯줄 배선
     add("dark", cyl(P(-0.12, 0.55, 1.3), P(-0.26, 1.42, 0.6), 0.04 / S, 6))
-    # 작은 공구 팔 두 개 (왼쪽 = 하늘색 용접 · 오른쪽 = 주황 절단)
-    for s, glow in ((1, "blue"), (-1, "amber")):
-        add("yellow", cyl(P(1.35 * s, 0.2, 0.0), P(1.35 * s, 0.2, 0.42), 0.25 / S, 10))
-        add("yellow", seg(P(1.35 * s, 0.2, 0.42), P(1.45 * s, 0.35, 1.7), 0.17 / S, 0.17 / S))
-        add("trim", box(P(1.45 * s, 0.35, 1.7), np.array([0.13, 0.13, 0.13]) / S))
-        add("trim", seg(P(1.45 * s, 0.35, 1.7), P(0.9 * s, -0.1, 1.32), 0.12 / S, 0.12 / S, (0, 0, 1)))
-        add("console", box(P(0.84 * s, -0.13, 1.29), np.array([0.08, 0.06, 0.06]) / S))
-        add(glow, box(P(0.75 * s, -0.15, 1.27), np.array([0.025, 0.025, 0.025]) / S))
+    # 작은 공구 팔 두 개 (왼쪽 = 하늘색 용접 · 오른쪽 = 주황 절단) · v088 받침 · 윗팔 · 아래팔(공구)을 따로 (메뉴에서 우주복 여기저기를 찾아 용접)
+    for s, glow, side in ((1, "blue", "L"), (-1, "amber", "R")):
+        nm = "ToolArm" + side + "_"
+        PIVOTS[nm + "Base"] = P(1.35 * s, 0.2, 0.0); PIVOTS[nm + "Upper"] = P(1.35 * s, 0.2, 0.42); PIVOTS[nm + "Fore"] = P(1.45 * s, 0.35, 1.7)
+        add("yellow", cyl(P(1.35 * s, 0.2, 0.0), P(1.35 * s, 0.2, 0.42), 0.25 / S, 10), nm + "Base")
+        add("yellow", seg(P(1.35 * s, 0.2, 0.42), P(1.45 * s, 0.35, 1.7), 0.17 / S, 0.17 / S), nm + "Upper")
+        add("trim", box(P(1.45 * s, 0.35, 1.7), np.array([0.13, 0.13, 0.13]) / S), nm + "Upper")
+        add("trim", seg(P(1.45 * s, 0.35, 1.7), P(0.9 * s, -0.1, 1.32), 0.12 / S, 0.12 / S, (0, 0, 1)), nm + "Fore")
+        add("console", box(P(0.84 * s, -0.13, 1.29), np.array([0.08, 0.06, 0.06]) / S), nm + "Fore")
+        add(glow, box(P(0.75 * s, -0.15, 1.27), np.array([0.025, 0.025, 0.025]) / S), nm + "Fore")
     # 조명대 두 개 (받침 위 비춤)
     for s in (-1, 1):
         add("trim", cyl(P(1.95 * s, 1.25, 0), P(1.95 * s, 1.25, 3.55), 0.07 / S, 6))

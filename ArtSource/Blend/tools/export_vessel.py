@@ -9,6 +9,7 @@
 #          GuideLight(통로 천장 주황 유도등) · EngineGlow(이온 추진기 고리 4개, 추력에 따라 밝기)
 #          v083 BridgeGlass(함교 앞·옆 창 유리, 사용자 MAT_EXODUS_BridgeGlass → 반투명 kind "window")
 #  v083 사용자 새 모델: 뒤 선체 안 2층 = 정비창(RepairBay, 아래) · 조병창(Armory, 위) · 함교 안 2층(L1 홀로 탁자·서버 / L2 조타석·함장석)
+#  v088 정비창 로봇팔(사용자 RoboArm 받침·아래팔·윗팔) · 우주복 공구 팔 둘(받침·윗팔·아래팔) = 관절 자리를 원점으로 따로 내보냄 → 메뉴에서 움직임 (MenuWeld)
 #  v085 방 안 디테일 (vessel_detail.py): 소품 재질(정거장 밀도 소품 텍스처 interior_tex.py) · 화면 그림 · 우주복 행거 · 무기 진열 탁자 · 홀로 투사기 · 배관·등
 #  - 기준점(경첩 · 캐터펄트 · 우물 · 분사구 · 함교)은 Unity 좌표로 찍어 줌 → Mothership.cs 상수 (C# 줄 그대로)
 #  실행: python ArtSource/Blend/tools/export_vessel.py
@@ -85,7 +86,11 @@ def part_of(n):
     if n.startswith("Catapult_EMRail_Glow"): return "RailGlow"
     if n.startswith("Catapult_BayGuideLight"): return "GuideLight"
     if n.endswith("_IonPlasmaRing"): return "EngineGlow"
+    if n.startswith("RepairBay_RoboArm_"): return n[len("RepairBay_"):]   # v088 정비창 로봇팔 (받침 · 아래팔 · 윗팔) = 관절마다 따로 (메뉴에서 움직임)
     return "Hull"
+
+# v088 따로 움직이는 부품의 축(관절) 자리 (블렌더 좌표) → 부품 원점 (없으면 부품 상자 가운데)
+PIVOTS = {"RoboArm_Base": (-1.45, 6.65, 1.32), "RoboArm_Lower": (-1.45, 6.65, 1.54), "RoboArm_Upper": (-1.2, 6.72, 2.12)}
 
 def box_uv(p, n):
     # 사용자 스크립트 apply_box_uv_to_patch와 같은 투영 (블렌더 좌표 · 좌우 대칭 |x|) · 단위 = 게임 m (한 장 = 46.875m)
@@ -104,6 +109,8 @@ def export(groups, s):
     mats, parts = {}, []
     for name, t in sorted(groups.items()):
         pp = np.array([p for _, pts, *_ in t for p in pts]); pc = (pp.min(0) + pp.max(0)) * 0.5
+        pv = PIVOTS.get(name, vd.PIVOTS.get(name))
+        if pv is not None: pc = bs.U(np.array(pv, float))   # v088 관절 자리
         V, N, UV, subs = [], [], [], {}
         for mat, pts, fn, *ex in t:
             key = mat["name"]
@@ -191,6 +198,7 @@ if __name__ == "__main__":
     groups = {}
     for name, tris in r.meshes():
         part = part_of(name)
+        if name == "Bridge_L2_HoloBeam": continue   # v088 탁자 위 하늘색 빛기둥 (메뉴 홀로그램 아래 큰 하늘색 덩어리로 보여 거슬림) → 없앰 (투사 빛줄기는 게임이 그림)
         if vd.is_screen(name):   # v085 화면 그림
             for mi, t, n, uv in screen_tris(name, [[np.array(p, float) for p in t] for _, t in tris]):
                 groups.setdefault("Hull", []).append((mi, [bs.U(p) for p in t], bs.U(n), uv))
@@ -209,18 +217,20 @@ if __name__ == "__main__":
             pk = patch_of(r.uvs[name][k])
             kind, col, emi = THEME[pk]
             mi = {"name": "Mat_MS_" + pk, "kind": kind, "col": lin(col), "emi": emi}
+            if name in ("Bridge_L2_HoloScreen", "Bridge_L1_HoloTop") and pk == "thruster_blue":   # v088 홀로 탁자 윗면: 너무 밝은 하늘색 → 어둑한 청록
+                mi = {"name": "Mat_MS_holo_table", "kind": "glow", "col": lin((0.12, 0.3, 0.38)), "emi": 0.8}
             room = interior(name, t, n / l) if part == "Hull" else None
             if room is not None:
                 kind, col = INT[room]
                 mi = {"name": "Mat_MS_int_" + room, "kind": kind, "col": lin(col), "emi": 0.0}
-            elif part == "Hull":
+            elif part == "Hull" or part.startswith("RoboArm_"):
                 pm = vd.prop_mat(name, n / l)   # v085 방 안 소품 재질
                 if pm is not None: mi = vd.MAT[pm]
             groups.setdefault(part, []).append((mi, [bs.U(p) for p in t], bs.U(n / l)))
-    def add(key, items):   # v085 덧붙이는 모델
+    def add(key, items, part="Hull"):   # v085 덧붙이는 모델 · v088 part = 따로 움직이는 부품
         for it in items:
             t, n = it[0], it[1]; uv = it[2] if len(it) > 2 else None
-            groups.setdefault("Hull", []).append((vd.MAT[key], [bs.U(np.asarray(p, float)) for p in t], bs.U(np.asarray(n, float)), uv))
+            groups.setdefault(part, []).append((vd.MAT[key], [bs.U(np.asarray(p, float)) for p in t], bs.U(np.asarray(n, float)), uv))
     nh = len(groups.get("Hull", []))
     vd.build(add)
     print("  detail +%d tris" % (len(groups["Hull"]) - nh))

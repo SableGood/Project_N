@@ -42,7 +42,9 @@ namespace ProjectN
         public bool Piloting => Mode == View.Pilot;
         // v061 조종 시점 휠 (0 = 멀리 뒤 · 0.75 = 가까이 뒤 · 1 = 조종석). V는 1인칭 ↔ 마지막 3인칭 거리
         private float heroZoom, heroZoomTarget, heroChase = 0.25f, heroCamDist = -1f, heroFov = -1f;
-        private HeroShip pilotShip;
+        private Craft pilotShip;
+        private Quaternion pilotAim = Quaternion.identity;   // v100 마우스 에임 (조종) · 오일러가 아니라 돌림 그대로 → 위아래로 한 바퀴 돌 수 있음
+        private Vector3 pilotUp = Vector3.up;                // v100 카메라 위 = 기체 위를 천천히 따라감
         public float HeroZoom => heroZoom;
         // v057 탑승 중 V: 다음 선외 활동 시점(1인칭/3인칭)을 바꿔 둠
         public void ToggleEvaView()
@@ -231,8 +233,12 @@ namespace ProjectN
                     Vector2 d = GB.MouseDelta;
                     mouseDelta = d;
                     float sens = sensitivity * (Mode == View.Gun ? 1f - Mathf.Max(0f, gunZoom) * 0.35f : Mode == View.Pilot ? 1f - Mathf.Max(0f, heroZoom - 0.75f) * 0.8f : 1f);   // v060 사수: 휠로 당기면 조금 느리게
-                    fpYaw += d.x * sens;
-                    fpPitch = Mathf.Clamp(fpPitch - d.y * sens, -85f, Mode == View.Gun ? (MannedTurret.Active != null ? MannedTurret.Active.DownLimit : MannedTurret.MaxDown) : 85f);   // v058 사수: 아래로 30°까지 (개틀링 22°)
+                    if (Mode == View.Pilot) HangarModule.Piloted?.AddSteer(d * sens);   // v104 조종: 마우스 = 조준을 돌림 → 기체가 따라 돎
+                    else
+                    {
+                        fpYaw += d.x * sens;
+                        fpPitch = Mathf.Clamp(fpPitch - d.y * sens, -85f, Mode == View.Gun ? (MannedTurret.Active != null ? MannedTurret.Active.DownLimit : MannedTurret.MaxDown) : 85f);   // v058 사수: 아래로 30°까지 (개틀링 22°)
+                    }
                 }
                 float pk = 1f - Mathf.Exp(-9f * Time.deltaTime);
                 punch = Mathf.Lerp(punch, 0f, pk);   // 시점 튐은 곧 돌아옴
@@ -361,15 +367,27 @@ namespace ProjectN
             if (hg == null || hg.Ship == null) return transform.position;   // 내리는 중 (TetherPlayer가 시점을 돌려놓음)
             float dt = Time.deltaTime;
             Transform s = hg.Ship.transform;
-            // 발진·착함: 격납고 정면으로 (부드럽게) — 마우스 몫은 무시
-            if (hg.LockLook)
+            // v103 Delta 크루즈 미사일 유도: 카메라가 미사일 뒤로 (마우스 = 미사일을 돌림)
+            if (hg.Guided != null)
             {
-                Vector3 lf = hg.LockDir;
-                float ly = Mathf.Atan2(lf.x, lf.z) * Mathf.Rad2Deg, lp = -Mathf.Asin(Mathf.Clamp(lf.y, -1f, 1f)) * Mathf.Rad2Deg;
-                fpYaw = Mathf.MoveTowardsAngle(fpYaw, ly, 200f * dt);
-                fpPitch = Mathf.MoveTowards(fpPitch, lp, 200f * dt);
-                rot = Quaternion.Euler(fpPitch, fpYaw, 0f);
+                Transform gm = hg.Guided.transform;
+                pilotAim = Quaternion.Slerp(pilotAim, gm.rotation, 1f - Mathf.Exp(-10f * dt));
+                rot = pilotAim;
+                hg.Ship.SetHidden(false);
+                hg.Trigger = false;
+                hg.PilotLook = rot * Vector3.forward;
+                fov = GameSettings.FpFov + 8f;
+                heroFov = fov;
+                Vector3 gp = gm.position - rot * Vector3.forward * 10f + rot * Vector3.up * 2.6f;
+                if (hg.Shake > 0f && !paused) gp += Random.insideUnitSphere * (hg.Shake * 0.2f);
+                return gp;
             }
+            // 카메라 = 기체 뒤 · 기울임(roll)은 Q/E로만 생기므로 화면이 혼자 돌지 않음 (v102)
+            // v104 수동 조종 = 카메라가 조준을 그대로 봄 (화면 가운데 = 조준 · 기체가 그쪽으로 따라 돎) · 발진·귀환 = 기체를 부드럽게 따라감
+            if (hg.State == HangarModule.Mode.Manual) pilotAim = hg.PilotAimRot;
+            else pilotAim = Quaternion.Slerp(pilotAim, hg.PilotAimRot, 1f - Mathf.Exp(-12f * dt));
+            pilotUp = pilotAim * Vector3.up;
+            rot = pilotAim;
             float sc = paused ? 0f : GB.Scroll;
             if (sc != 0f)
             {
@@ -394,8 +412,8 @@ namespace ProjectN
             if (hg.Shake > 0f && !paused) pos += Random.insideUnitSphere * (hg.Shake * 0.22f);
             hg.Ship.SetHidden(z1 > 0.8f);   // 조종석: 기체 숨김 (이 화면에서만)
             // 시야각: 빠를수록·부스트면 넓게
-            float sp01 = Mathf.Clamp01(hg.SpeedNow / HangarModule.BoostSpeed);
-            float goalFov = GameSettings.FpFov + 2f + sp01 * 6f + (hg.Boosting ? 8f : 0f) + (hg.Catapult ? 6f : 0f);
+            float sp01 = Mathf.Clamp01(hg.SpeedNow / hg.BoostMax);
+            float goalFov = GameSettings.FpFov + 2f + sp01 * 3f + (hg.Boosting ? 4f : 0f) + (hg.Catapult ? 4f : 0f);   // v102 멀미: 속도에 따라 넓어지는 폭을 절반으로
             heroFov = heroFov < 0f ? goalFov : Mathf.Lerp(heroFov, goalFov, 1f - Mathf.Exp(-4f * dt));
             fov = heroFov;
             // 조준: 화면 가운데 (적·데브리·정거장)
@@ -410,6 +428,7 @@ namespace ProjectN
                 adist = Vector3.Distance(s.position, h.point);
             }
             hg.PilotLook = dir;
+            hg.PilotUp = pilotUp;
             hg.AimPoint = aim;
             hg.AimDebris = ad;
             hg.AimDist = adist;
@@ -904,13 +923,22 @@ namespace ProjectN
                 // v061 기체 정면에서 시작 · 지난번 시점 (조종석 / 3인칭 거리)
                 pilotShip = HangarModule.Piloted.Ship;
                 Vector3 f = pilotShip.transform.forward;
+                pilotAim = pilotShip.transform.rotation;   // v100
+                pilotUp = pilotShip.transform.up;
                 fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
                 fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, -85f, 85f);
                 heroChase = Mathf.Clamp(PlayerPrefs.GetFloat("pn.herochase", 0.25f), 0f, 0.75f);
                 heroZoom = heroZoomTarget = PlayerPrefs.GetInt("pn.heroview", 0) == 1 ? 1f : heroChase;
                 heroCamDist = heroFov = -1f;
             }
-            else if (old == View.Gun || old == View.Pilot) fpPitch = Mathf.Clamp(fpPitch, -85f, 85f);   // v057 포탑에서 내림: 보던 쪽 그대로
+            else if (old == View.Pilot)
+            {
+                // v100 조종에서 내림: 마지막 조준 방향 그대로
+                Vector3 f = pilotAim * Vector3.forward;
+                fpYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+                fpPitch = Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg, -85f, 85f);
+            }
+            else if (old == View.Gun) fpPitch = Mathf.Clamp(fpPitch, -85f, 85f);   // v057 포탑에서 내림: 보던 쪽 그대로
             else if (old == View.Board)
             {
                 // 에어록을 나서며 바깥을 봄

@@ -98,7 +98,10 @@ namespace ProjectN
 
         private bool Build()
         {
-            List<GameObject> ps = ShipModel.Build(Code, transform);
+            List<GameObject> ps;
+            ArtModel.NoToon = true;   // v089b 모함은 Lit 그대로 (실내 = 방 조명)
+            try { ps = ShipModel.Build(Code, transform); }
+            finally { ArtModel.NoToon = false; }
             if (ps == null) return false;
             mpb = new MaterialPropertyBlock();
             hatchPivot = new GameObject("HatchPivot").transform;

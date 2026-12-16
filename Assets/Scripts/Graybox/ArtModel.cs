@@ -27,6 +27,7 @@ namespace ProjectN
 
         private struct Built { public Mesh Mesh; public Material[] Mats; }
         private static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
+        public static bool NoToon;   // v089b 모함 EXODUS: 툰 안 함 (안은 방 조명으로 밝힘 · 툰의 해왕성 반사광이 실내를 푸르게 물들였음)
         private static readonly Dictionary<string, Built> built = new Dictionary<string, Built>();
         private static readonly Dictionary<Material, Vector2> tiles = new Dictionary<Material, Vector2>();   // v043 재질 → 텍스처 한 장 크기 (판재 잔해 UV)
         private static readonly Dictionary<string, Texture2D> panelTex = new Dictionary<string, Texture2D>();
@@ -54,10 +55,10 @@ namespace ProjectN
             if (panelTex.TryGetValue(file, out Texture2D t) && t != null) return t;
             t = Resources.Load<Texture2D>("Ships/Tex/" + file);
             bool atlas = file.EndsWith("_atlas") || file.EndsWith("_atlas_emi");
-            if (t != null && atlas && t.width >= 1024) { t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 8; t.mipMapBias = -0.3f; }   // v047 큰 그림 아틀라스(EN06 2048px): 매끈하게 + 밉
+            if (t != null && atlas && t.width >= 1024) { t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Point; t.anisoLevel = 0; t.mipMapBias = -0.3f; }   // v047 큰 그림 아틀라스(EN06 2048px) · v089 PS1 통일: 점 필터 (밉은 가까운 단계 하나)
             else if (t != null && atlas) { t.wrapMode = TextureWrapMode.Clamp; t.filterMode = FilterMode.Point; t.anisoLevel = 0; t.mipMapBias = -0.5f; }   // v047 작은 도트 아틀라스(HERO01 512px): 도트 그대로
             else if (t != null && (file.StartsWith("mt_") || file.StartsWith("ms_"))) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Point; t.anisoLevel = 0; }   // v082 모함 판재(ms_)도   // v058 유인 포탑: 정거장 밀도(1px = 5cm) 도트 그대로 (정거장 벽과 같은 점 필터)
-            else if (t != null) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 4; t.mipMapBias = -0.6f; }   // v046 멀리서도 판 무늬가 덜 뭉개지게 (한 단계 고운 밉 쪽으로)
+            else if (t != null) { t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Point; t.anisoLevel = 0; t.mipMapBias = -0.6f; }   // v046 멀리서도 판 무늬가 덜 뭉개지게 (한 단계 고운 밉 쪽으로) · v089 점 필터
             panelTex[file] = t;
             return t;
         }
@@ -104,7 +105,7 @@ namespace ProjectN
             else if (kind == "metal" || kind == "poly" || kind == "heat") tile = Vector2.one * GunTile;
             else if (kind == "atlas") tile = Vector2.one * 24f;   // v047 UV는 그대로 씀 · 판재 잔해(ShardFx.Plates)만 이 크기로 아틀라스 한 귀퉁이를 붙임
 
-            string key = kind + "_" + ColorUtility.ToHtmlStringRGB(c) + "_" + (j != null ? j.emi : 0f).ToString("0.0") + (kind == "atlas" && j != null ? "_" + j.tex : "");
+            string key = kind + "_" + ColorUtility.ToHtmlStringRGB(c) + "_" + (j != null ? j.emi : 0f).ToString("0.0") + (kind == "atlas" && j != null ? "_" + j.tex : "") + (NoToon ? "_lit" : "");
             if (mats.TryGetValue(key, out Material m) && m != null) return m;
             if (kind == "atlas")
             {
@@ -188,6 +189,7 @@ namespace ProjectN
                 m = GB.AlphaUnlit(Texture2D.whiteTexture, new Color(c.r, c.g, c.b, 0.3f));
             }
             else m = GB.Lit(c, 0.2f);
+            if (!NoToon && kind != "visor" && kind != "glass" && kind != "lens") ToonShading.Toonify(m);   // v089 아트 통일: 함선·모함도 정거장과 같은 세 단계 명암 (반사가 주인공인 유리·바이저·렌즈는 Lit 그대로)
             m.name = "Art_" + key;
             mats[key] = m;
             tiles[m] = tile;
@@ -268,6 +270,13 @@ namespace ProjectN
             if (j != null && (j.parts == null || j.parts.Length == 0)) j = null;
             models[code] = j;
             return j;
+        }
+
+        // v095 모델 크기 (폭 · 높이 · 길이, 뿌리 = 가운데)
+        public static Vector3 Size(string code)
+        {
+            ModelJ j = Load(code);
+            return j != null && j.size != null && j.size.Length >= 3 ? new Vector3(j.size[0], j.size[1], j.size[2]) : Vector3.one * 4f;
         }
 
         public static List<GameObject> Build(string code, Transform parent)

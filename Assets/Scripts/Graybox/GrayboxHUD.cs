@@ -204,11 +204,9 @@ namespace ProjectN
         {
             if (Event.current.type == EventType.Repaint && pixel != null && pixel.Output != null)
             {
-                // 배경(고운 해상도) 먼저, 그 위에 정거장 화면(투명 바탕)을 겹침
+                // 배경 먼저, 그 위에 정거장 화면(투명 바탕)을 겹침 · v089 PS1 색감(채널 32단계 + 디더)까지 한 번에
                 Rect full = new Rect(0f, 0f, Screen.width, Screen.height);
-                Texture bd = pixel.BackdropOutput;
-                if (bd != null) GUI.DrawTexture(full, bd, ScaleMode.StretchToFill, false);
-                GUI.DrawTexture(full, pixel.Output, ScaleMode.StretchToFill, bd != null);
+                pixel.Draw(full);
                 // v081 모함 안 자리를 옮길 때 잠깐 어둡게 (메뉴 창 아래)
                 if (GameFlow.InMenu && MenuCamera.Dim > 0.001f)
                 {
@@ -1386,7 +1384,7 @@ namespace ProjectN
                 Rect ir = new Rect(c.x + ip, c.y + ip, side, side);
                 Fill(ir, new Color(0f, 0f, 0f, 0.25f));
                 Texture tex = TechIcons.ForModule(ty);   // v058 사령부·코어·테더·추진기·격납고도 (지금 정거장에 있는 걸 찍음)
-                if (tex != null) GUI.DrawTexture(ir, tex, ScaleMode.ScaleToFit, true);
+                if (tex != null) PixelRender.DrawImage(ir, tex);   // v089 PS1 색감
                 else
                 {
                     float px = Mathf.Max(2f, Mathf.Round(3f * k));
@@ -1429,7 +1427,7 @@ namespace ProjectN
             Fill(ir, new Color(0f, 0f, 0f, 0.28f));
             Frame(ir, new Color(EnemyCol.r, EnemyCol.g, EnemyCol.b, 0.25f), 1f);
             Texture et = TechIcons.ForEnemy(e.Code);
-            if (et != null) GUI.DrawTexture(ir, et, ScaleMode.ScaleToFit, true);
+            if (et != null) PixelRender.DrawImage(ir, et);
             else Text(ir, "모델 없음\n(나타나면 찍힘)", small, DimText, TextAnchor.MiddleCenter);
             float y0 = y;
             if (def != null)
@@ -1553,7 +1551,7 @@ namespace ProjectN
                 if (icon != null)
                 {
                     float isz = bh - 4f;
-                    GUI.DrawTexture(new Rect(b.x + 3f, b.y + 2f, isz, isz), icon, ScaleMode.ScaleToFit, true);
+                    PixelRender.DrawImage(new Rect(b.x + 3f, b.y + 2f, isz, isz), icon);
                     ix = b.x + isz + 8 * k;
                     iw = b.xMax - 8 * k - ix;
                 }
@@ -1577,7 +1575,7 @@ namespace ProjectN
             {
                 float bs = Mathf.Min(info.height - 8 * k, TechIcons.Size * 2f * Mathf.Max(1f, Mathf.Round(k)));
                 Fill(new Rect(info.x + 4 * k, info.y + 4 * k, bs, bs), new Color(0f, 0f, 0f, 0.3f));
-                GUI.DrawTexture(new Rect(info.x + 4 * k, info.y + 4 * k, bs, bs), big, ScaleMode.ScaleToFit, true);
+                PixelRender.DrawImage(new Rect(info.x + 4 * k, info.y + 4 * k, bs, bs), big);
                 lx = info.x + bs + 14 * k;
                 lw = info.xMax - 10 * k - lx;
             }

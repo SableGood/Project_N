@@ -10,7 +10,8 @@ namespace ProjectN
     //  - 전환 비네팅: 부드러운 이동 동안 화면 가장자리를 어둡게 (기본 켜기)
     //  - v045 툰 셰이딩 (정거장 모듈 · 1인칭 무기·팔, 기본 켜기, ToonShading)
     //  - v052 소리: 전체 · 효과음 · 음악 (끔 · 25 · 50 · 75 · 100%)
-    //  - 픽셀화(레트로 도트 / 선명: 원본 해상도) · 외곽선 부드럽게(MSAA 끄기·2x·4x 기본) · 배경 해상도(도트·고운 도트·원본 기본) · 프레임(수직 동기화 기본·60·120·제한 없음)
+    //  - 픽셀화(레트로 도트 / 선명: 원본 해상도) · 외곽선 부드럽게(MSAA 끄기·2x·4x 기본) · 배경 해상도(도트 기본 v089 · 고운 도트 · 원본) · 프레임(수직 동기화 기본·60·120·제한 없음)
+    //  - v089 PS1 색감 (색 32단계 + 디더, 기본 켜기)
     public static class GameSettings
     {
         public static bool SmoothSwitch;
@@ -21,7 +22,8 @@ namespace ProjectN
         public static bool Vignette = true;
         public static bool Pixel = true;
         public static int Msaa = 4;           // 1 · 2 · 4
-        public static int Backdrop = 2;       // PixelRender.BackdropMode (0 도트 · 1 고운 도트 · 2 원본)
+        public static int Backdrop;           // PixelRender.BackdropMode (0 도트 · 1 고운 도트 · 2 원본) · v089 기본 도트 (아트 통일)
+        public static bool Retro = true;      // v089 PS1 색감: 화면 색을 채널 32단계로 + 4×4 디더 (PixelRender 합성)
         public static int Frame;              // 0 수직 동기화 · 1 60 · 2 120 · 3 제한 없음
         public static bool Toon = true;       // v045
         public static int Master = 3, Effects = 4, Bgm = 2;   // v052 소리 크기 단계 0 끔 · 1 25% · 2 50% · 3 75% · 4 100%
@@ -56,7 +58,15 @@ namespace ProjectN
             Pixel = PlayerPrefs.GetInt("pn.pixel", 1) == 1;
             Msaa = PlayerPrefs.GetInt("pn.msaa", 4);
             if (Msaa != 1 && Msaa != 2) Msaa = 4;
-            Backdrop = Mathf.Clamp(PlayerPrefs.GetInt("pn.backdrop", 2), 0, 2);
+            Backdrop = Mathf.Clamp(PlayerPrefs.GetInt("pn.backdrop", 0), 0, 2);
+            Retro = PlayerPrefs.GetInt("pn.retro", 1) == 1;
+            if (PlayerPrefs.GetInt("pn.artv", 0) < 1)   // v089 아트 통일: 예전 저장값(원본 해상도 배경)을 한 번 도트로
+            {
+                Backdrop = 0;
+                PlayerPrefs.SetInt("pn.artv", 1);
+                PlayerPrefs.SetInt("pn.backdrop", 0);
+                PlayerPrefs.Save();
+            }
             Frame = Mathf.Clamp(PlayerPrefs.GetInt("pn.frame", 0), 0, 3);
             Toon = PlayerPrefs.GetInt("pn.toon", 1) == 1;
             Master = Mathf.Clamp(PlayerPrefs.GetInt("pn.master", 3), 0, 4);
@@ -75,6 +85,7 @@ namespace ProjectN
             PlayerPrefs.SetInt("pn.pixel", Pixel ? 1 : 0);
             PlayerPrefs.SetInt("pn.msaa", Msaa);
             PlayerPrefs.SetInt("pn.backdrop", Backdrop);
+            PlayerPrefs.SetInt("pn.retro", Retro ? 1 : 0);
             PlayerPrefs.SetInt("pn.frame", Frame);
             PlayerPrefs.SetInt("pn.toon", Toon ? 1 : 0);
             PlayerPrefs.SetInt("pn.master", Master);

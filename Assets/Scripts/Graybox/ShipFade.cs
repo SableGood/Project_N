@@ -58,6 +58,11 @@ namespace ProjectN
             if (m == null) return null;
             if (fadeOf.TryGetValue(m, out Material f) && f != null) return f;
             f = new Material(m) { name = m.name + "_Fade" };
+            if (f.shader != null && f.shader.name == "ProjectN/ToonLit")   // v089 툰 재질(속성 이름이 Lit과 같음)은 투명 복사본만 URP Lit으로
+            {
+                Shader ls = Shader.Find("Universal Render Pipeline/Lit");
+                if (ls != null) f.shader = ls;
+            }
             f.SetFloat("_Surface", 1f);
             f.SetFloat("_Blend", 0f);
             f.SetOverrideTag("RenderType", "Transparent");

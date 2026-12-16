@@ -11,6 +11,8 @@ namespace ProjectN
     //   정비형 = 수리 +30% · 전투형 = 슈트 체력 +40% · 재장전 -15% · 기동형 = 선외 이동 +25%
     //   강화: 종류별 둘 + 공통 둘 (생명선 · 슈트 정비)
     //  v064 Armory = 전술 무기고 상점 전용 고급 장비 (선외 활동 중 무기고에서만 삼 · NeedCmd = 필요한 무기고 레벨)
+    //  v088 슈트 = 모함 '우주복 관리'에서 고르고 강화 (판 밖 · 이 PC에 저장 · 모함 He-3로 삼) — 판 안에서는 다른 할 일이 많아 늘 뒤로 밀렸음
+    //   종류는 언제든 공짜로 바꿈 · 강화 단계는 남음 (종류 전용 강화는 그 슈트를 입었을 때만 효과) · 사령부 레벨 조건 없음 (NeedCmd는 판 안 OR-15N·무기고만)
     public enum UpTrack { Suit, Orion, Armory }
     public enum SuitKind { None, Engineer, Heavy, Mobility }
     //  v065 OR-15N 갈래 3가지 (광학 센서 증강 · 자율 방어 보조 · 원격 전술 링크): 첫 OR-15N 강화 때 고르고 그 판 동안 고정. 고르면 OR 머리 부품이 바뀜
@@ -29,6 +31,7 @@ namespace ProjectN
         public SuitKind Kind;
         public string Name, Short, Passive, Desc, Model;
         public int Icon;
+        public int Unlock;   // v092 모함 He-3로 해금 (기본형 = 0)
     }
 
     public class UpgradeDef
@@ -45,15 +48,17 @@ namespace ProjectN
 
     public static class Upgrades
     {
-        // v063 슈트 종류 (고르는 값 = 첫 슈트 강화)
-        public const int SuitCost = 80, SuitNeedCmd = 1;
+        // v063 슈트 종류 · v088 모함 우주복 관리에서 고름 · v092 기본형 + 나머지는 모함 He-3로 해금 (값은 임시)
+        public const string BaseModel = "Player/player";
+        public static readonly SuitDef BaseSuit = new SuitDef { Kind = SuitKind.None, Name = "기본형 우주복", Short = "기본형", Icon = 8, Model = BaseModel,
+            Passive = "패시브 없음 · 공통 강화만", Desc = "표준 선외 활동복. 다른 슈트를 해금하면 그 슈트의 패시브와 전용 강화가 열림" };
         public static readonly SuitDef[] Suits =
         {
-            new SuitDef { Kind = SuitKind.Engineer, Name = "정비형 슈트", Short = "정비형", Icon = 1, Model = "Player/suit_engineer",
+            new SuitDef { Kind = SuitKind.Engineer, Name = "정비형 슈트", Short = "정비형", Icon = 1, Model = "Player/suit_engineer", Unlock = 150,
                 Passive = "수리 +30%", Desc = "작업 팔·작업등·공구 주머니. 수리 빔·절단기 수리가 빠르고, 강화로 모듈 건설·강화 비용을 줄임" },
-            new SuitDef { Kind = SuitKind.Heavy, Name = "전투형 슈트", Short = "전투형", Icon = 0, Model = "Player/suit_heavy",
+            new SuitDef { Kind = SuitKind.Heavy, Name = "전투형 슈트", Short = "전투형", Icon = 0, Model = "Player/suit_heavy", Unlock = 150,
                 Passive = "슈트 체력 +40% · 재장전 -15%", Desc = "중장갑 어깨·가슴·정강이 판. 오래 버티고 빨리 다시 쏨" },
-            new SuitDef { Kind = SuitKind.Mobility, Name = "기동형 슈트", Short = "기동형", Icon = 3, Model = "Player/suit_mobility",
+            new SuitDef { Kind = SuitKind.Mobility, Name = "기동형 슈트", Short = "기동형", Icon = 3, Model = "Player/suit_mobility", Unlock = 150,
                 Passive = "선외 이동 +25%", Desc = "팔·다리 부스터와 배낭 보조 분사구. 빠르게 정거장 둘레를 누빔" },
         };
 
@@ -129,9 +134,10 @@ namespace ProjectN
         private static readonly Dictionary<string, int> levels = new Dictionary<string, int>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { levels.Clear(); Suit = SuitKind.None; SuitChanged = null; Orion = OrionKind.None; OrionChanged = null; ResetShop(); }
+        private static void ResetStatics() { levels.Clear(); suitCache = -1; metaLv = null; SuitChanged = null; Orion = OrionKind.None; OrionChanged = null; ResetShop(); }
 
-        public static void ResetAll() { levels.Clear(); Suit = SuitKind.None; Orion = OrionKind.None; OrionChanged?.Invoke(OrionKind.None); ResetShop(); }
+        // 판 시작: 판 안 강화(OR-15N · 무기고)만 처음부터 (v088 슈트 종류·강화는 모함에서 고른 그대로)
+        public static void ResetAll() { levels.Clear(); Orion = OrionKind.None; OrionChanged?.Invoke(OrionKind.None); ResetShop(); }
 
         // ── v065 OR-15N 갈래 ──
         public const string OrionName = "OR-15N";
@@ -179,44 +185,121 @@ namespace ProjectN
             foreach (UpgradeDef u in All) if (u.Track == UpTrack.Orion && u.OKind == OrionKind.None) yield return u;
         }
 
-        // ── v063 슈트 종류 ──
-        public static SuitKind Suit { get; private set; } = SuitKind.None;
+        // ── v063 슈트 종류 · v088 모함 우주복 관리 (이 PC에 저장) ──
+        private const string SuitKey = "pn.suitKind", SuitLvKey = "pn.suitUp.";
+        private static int suitCache = -1;
+        private static Dictionary<string, int> metaLv;
+        public static SuitKind Suit
+        {
+            get
+            {
+                if (suitCache < 0) suitCache = Mathf.Clamp(PlayerPrefs.GetInt(SuitKey, 0), 0, 3);
+                return (SuitKind)suitCache;
+            }
+        }
         public static event System.Action<SuitKind> SuitChanged;
         public static SuitDef SuitOf(SuitKind k) => System.Array.Find(Suits, s => s.Kind == k);
         public static SuitDef CurrentSuit => SuitOf(Suit);
+        public static string ModelOf(SuitKind k) => SuitOf(k)?.Model ?? BaseModel;   // v092 기본형 = 처음 모델 (바꿔 입었던 걸 되돌림)
 
-        public static bool CanChooseSuit(Station st, out string why)
+        // v092 해금 (이 PC에 저장) · 예전 판(v088~v091)에 공짜로 입던 슈트나 전용 강화를 산 슈트는 해금된 것으로
+        private const string UnlockKey = "pn.suitUnlock.";
+        public static bool Unlocked(SuitKind k)
         {
-            why = null;
-            if (Suit != SuitKind.None) { why = "이미 골랐음"; return false; }
-            if (st == null || st.Dead) { why = "정거장 없음"; return false; }
-            if (st.CommandLevel < SuitNeedCmd) { why = $"사령부 Lv{SuitNeedCmd} 필요"; return false; }
-            if (st.He3 < SuitCost) { why = $"He-3 {SuitCost} 필요"; return false; }
-            return true;
+            if (k == SuitKind.None) return true;
+            if (PlayerPrefs.GetInt(UnlockKey + (int)k, 0) == 1) return true;
+            bool had = Suit == k;
+            foreach (UpgradeDef u in All) if (u.Track == UpTrack.Suit && u.Kind == k && Owned(u.Code) > 0) had = true;
+            if (had) { PlayerPrefs.SetInt(UnlockKey + (int)k, 1); PlayerPrefs.Save(); }
+            return had;
         }
 
-        public static bool ChooseSuit(Station st, SuitKind k)
+        public static string UnlockBlock(SuitKind k)
         {
             SuitDef d = SuitOf(k);
-            if (d == null || !CanChooseSuit(st, out _)) return false;
-            if (!st.SpendHe3(SuitCost)) return false;
-            Suit = k;
+            if (d == null || Unlocked(k)) return "해금됨";
+            if (GameFlow.Bank < d.Unlock) return $"모함 He-3 {d.Unlock} 필요";
+            return null;
+        }
+
+        // 해금하면 바로 입음
+        public static bool UnlockSuit(SuitKind k)
+        {
+            SuitDef d = SuitOf(k);
+            if (d == null || UnlockBlock(k) != null || !GameFlow.Spend(d.Unlock)) return false;
+            PlayerPrefs.SetInt(UnlockKey + (int)k, 1);
+            PlayerPrefs.Save();
             Sfx.Play("st.upgrade");
-            Comms.Say($"슈트 교체: {d.Name}. {d.Passive}.", CommsKind.Info, 4.5f);
-            SuitChanged?.Invoke(k);
+            SetSuit(k);
             return true;
         }
 
-        // 이 슈트에서 살 수 있는 강화 (종류별 먼저, 공통 다음)
-        public static IEnumerable<UpgradeDef> SuitUpgrades()
+        // 우주복: 종류 바꿔 입기 (해금한 것만 · 공짜 · 언제든)
+        public static void SetSuit(SuitKind k)
         {
-            foreach (UpgradeDef u in All) if (u.Track == UpTrack.Suit && u.Kind != SuitKind.None && u.Kind == Suit) yield return u;
+            if (k == Suit || !Unlocked(k)) return;
+            suitCache = (int)k;
+            PlayerPrefs.SetInt(SuitKey, suitCache);
+            PlayerPrefs.Save();
+            SuitChanged?.Invoke(k);
+        }
+
+        // 산 단계 (입은 종류와 상관없이)
+        public static int Owned(string code)
+        {
+            if (metaLv == null)
+            {
+                metaLv = new Dictionary<string, int>();
+                foreach (UpgradeDef u in All) if (u.Track == UpTrack.Suit) metaLv[u.Code] = Mathf.Clamp(PlayerPrefs.GetInt(SuitLvKey + u.Code, 0), 0, u.Max);
+            }
+            return metaLv.TryGetValue(code, out int v) ? v : 0;
+        }
+
+        // 모함에서 다음 단계를 살 수 있나 (안 되면 이유) · 값 = 모함 He-3
+        public static string MetaBlock(UpgradeDef u)
+        {
+            int lv = Owned(u.Code);
+            if (lv >= u.Max) return "최고 단계";
+            if (u.Kind != SuitKind.None && !Unlocked(u.Kind)) return "슈트 해금 필요";   // v092
+            if (u.Kind != SuitKind.None && u.Kind != Suit) return "다른 슈트 전용";
+            if (GameFlow.Bank < u.Cost[lv]) return $"모함 He-3 {u.Cost[lv]} 필요";
+            return null;
+        }
+
+        public static bool MetaBuy(UpgradeDef u)
+        {
+            if (u == null || u.Track != UpTrack.Suit || MetaBlock(u) != null) return false;
+            int lv = Owned(u.Code);
+            if (!GameFlow.Spend(u.Cost[lv])) return false;
+            metaLv[u.Code] = lv + 1;
+            PlayerPrefs.SetInt(SuitLvKey + u.Code, lv + 1);
+            PlayerPrefs.Save();
+            Sfx.Play("st.upgrade");
+            return true;
+        }
+
+        // 이 슈트에서 살 수 있는 강화 (종류별 먼저, 공통 다음) · v092 보고 있는 슈트 (잠긴 슈트도 미리 봄)
+        public static IEnumerable<UpgradeDef> SuitUpgrades() => SuitUpgrades(Suit);
+        public static IEnumerable<UpgradeDef> SuitUpgrades(SuitKind kind)
+        {
+            foreach (UpgradeDef u in All) if (u.Track == UpTrack.Suit && u.Kind != SuitKind.None && u.Kind == kind) yield return u;
             foreach (UpgradeDef u in All) if (u.Track == UpTrack.Suit && u.Kind == SuitKind.None) yield return u;
         }
 
-        public static int Lv(string code) => levels.TryGetValue(code, out int v) ? v : 0;
+        // 지금 효과가 나는 단계 (v088 슈트 강화 = 모함에서 산 단계 · 종류 전용은 그 슈트를 입었을 때만)
+        public static int Lv(string code)
+        {
+            UpgradeDef u = Get(code);
+            if (u != null && u.Track == UpTrack.Suit) return u.Kind != SuitKind.None && u.Kind != Suit ? 0 : Owned(code);
+            return levels.TryGetValue(code, out int v) ? v : 0;
+        }
 
-        public static UpgradeDef Get(string code) => System.Array.Find(All, u => u.Code == code);
+        private static Dictionary<string, UpgradeDef> byCode;
+        public static UpgradeDef Get(string code)
+        {
+            if (byCode == null) { byCode = new Dictionary<string, UpgradeDef>(); foreach (UpgradeDef u in All) byCode[u.Code] = u; }
+            return byCode.TryGetValue(code, out UpgradeDef d) ? d : null;
+        }
 
         public static IEnumerable<UpgradeDef> Track(UpTrack t)
         {
@@ -230,8 +313,7 @@ namespace ProjectN
             why = null;
             if (lv >= u.Max) { why = "최고 단계"; return false; }
             if (st == null || st.Dead) { why = "정거장 없음"; return false; }
-            if (u.Track == UpTrack.Suit && Suit == SuitKind.None) { why = "슈트 종류 먼저"; return false; }   // v063
-            if (u.Kind != SuitKind.None && u.Kind != Suit) { why = "다른 슈트 전용"; return false; }
+            if (u.Track == UpTrack.Suit) { why = "모함 우주복 탭"; return false; }   // v088 판 밖에서만
             if (u.OKind != OrionKind.None && u.OKind != Orion) { why = Orion == OrionKind.None ? "갈래 먼저" : "다른 갈래 전용"; return false; }   // v065
             if (u.Track == UpTrack.Armory)   // v064 무기고 레벨
             {
@@ -252,7 +334,7 @@ namespace ProjectN
             if (!st.SpendHe3(CostOf(u, lv))) return false;
             levels[u.Code] = lv + 1;
             Sfx.Play("st.upgrade");
-            Comms.Say($"{(u.Track == UpTrack.Suit ? "슈트" : u.Track == UpTrack.Armory ? "장비" : OrionName)} 강화 완료: {u.Name} {lv + 1}단계. {u.Effect[lv]}.", CommsKind.Info, 4.5f);
+            Comms.Say($"{(u.Track == UpTrack.Armory ? "장비" : OrionName)} 강화 완료: {u.Name} {lv + 1}단계. {u.Effect[lv]}.", CommsKind.Info, 4.5f);
             return true;
         }
 
@@ -260,11 +342,10 @@ namespace ProjectN
         public static string UnlockText(int lv)
         {
             var names = new List<string>();
-            if (lv == SuitNeedCmd && Suit == SuitKind.None) names.Add("슈트 종류");
             if (lv == OrionNeedCmd && Orion == OrionKind.None) names.Add("OR-15N 갈래");   // v065
             foreach (UpgradeDef u in All)
             {
-                if (u.Kind != SuitKind.None && u.Kind != Suit) continue;   // v063 다른 슈트 전용은 빼고
+                if (u.Track == UpTrack.Suit) continue;                      // v088 슈트 강화는 모함에서
                 if (u.Track == UpTrack.Armory) continue;                    // v064 무기고 상점은 무기고 레벨
                 if (u.OKind != OrionKind.None && u.OKind != Orion) continue; // v065 다른 OR-15N 갈래 전용은 빼고
                 for (int i = 0; i < u.Max; i++)

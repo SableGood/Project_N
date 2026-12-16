@@ -9,6 +9,8 @@ namespace ProjectN
     //  가운데 큰 글씨: 발진 준비 3·2·1 → 발진 · 자동 귀환 중 · 착함 · 작전 구역 경계 · 에너지 부족
     //  왼쪽 아래 = 기체 상태 창 (정거장 뷰 상태 창처럼): 선체 · 에너지(남은 초) · 부스트 · 기관포 열 · 속도·정거장 거리 · 정거장 코어·궤도
     //  오른쪽 아래 = 무장·조작 창
+    //  v100 조종 개편: 고정 무장 기체는 기수 십자(무장이 모이는 300m 점) · 표적 괄호(조준원 가까운 적) · 이름 = 고른 기체
+    //  v102 가운데 원 = 기수 (카메라가 기체 뒤에 붙음) · 왼쪽 세로 막대 = 앞 속도 (순항 = 위 끝 · 아래 = 후진)
     public partial class GrayboxHUD
     {
         private static readonly Color HeroDim = new Color(0.22f, 0.68f, 0.58f), HeroBg = new Color(0.01f, 0.09f, 0.08f, 0.45f);
@@ -47,8 +49,60 @@ namespace ProjectN
                 Seg(vs + new Vector2(r0, 0f), vs + new Vector2(r0 + 9f * k, 0f), vc, t);
                 Seg(vs + new Vector2(0f, -r0), vs + new Vector2(0f, -r0 - 6f * k), vc, t);
             }
+            // v100 고정 무장: 기수 십자 (무장이 모이는 점) · 조준원을 이것에 겹치면 맞음
+            if (!hg.Ship.HasTurret && ScreenOf(s.position + s.forward * hg.Converge, out Vector2 gs))
+            {
+                float q = 7f * k, t = Mathf.Max(1f, 1.4f * k);
+                Color gcl = new Color(1f, 1f, 1f, 0.85f);
+                Seg(gs + new Vector2(-q, 0f), gs + new Vector2(-q * 0.35f, 0f), gcl, t);
+                Seg(gs + new Vector2(q * 0.35f, 0f), gs + new Vector2(q, 0f), gcl, t);
+                Seg(gs + new Vector2(0f, -q), gs + new Vector2(0f, -q * 0.35f), gcl, t);
+                Seg(gs + new Vector2(0f, q * 0.35f), gs + new Vector2(0f, q), gcl, t);
+            }
+            // v100 표적 괄호: 조준원에서 가장 가까운 적 (화면 반지름 R 안 · 800m 안)
+            Debris lockT = HeroLockTarget(hg, cx, cy, R);
+            if (lockT != null && !hg.LockLook && ScreenOf(lockT.transform.position, out Vector2 ls))
+            {
+                float q = 18f * k, t = Mathf.Max(1f, 1.4f * k), l = q * 0.45f;
+                Color lc = EnemyCol;
+                foreach (Vector2 sg in new[] { new Vector2(-1f, -1f), new Vector2(1f, -1f), new Vector2(-1f, 1f), new Vector2(1f, 1f) })
+                {
+                    Vector2 c0 = ls + new Vector2(sg.x * q, sg.y * q);
+                    Seg(c0, c0 - new Vector2(sg.x * l, 0f), lc, t);
+                    Seg(c0, c0 - new Vector2(0f, sg.y * l), lc, t);
+                }
+                float dd = Vector3.Distance(s.position, lockT.transform.position);
+                Text(new Rect(ls.x - uL * 4f, ls.y + q + 2f * k, uL * 8f, uS * 1.3f), $"{dd:0}m", tiny, lc, TextAnchor.MiddleCenter, false);
+                // v101 리드 조준점 (탄속 있는 무장): 표적이 갈 곳 = 탄이 닿는 시간 뒤 (상대 속도)
+                if (hg.LeadSpeed > 0f)
+                {
+                    Vector3 rv = lockT.Velocity - hg.Velocity, tp = lockT.transform.position;
+                    float tt = dd / hg.LeadSpeed;
+                    for (int it = 0; it < 2; it++) tt = Vector3.Distance(s.position, tp + rv * tt) / hg.LeadSpeed;
+                    if (ScreenOf(tp + rv * tt, out Vector2 lp))
+                    {
+                        float dq = 6f * k, lt = Mathf.Max(1f, 1.3f * k);
+                        Seg(lp + new Vector2(0f, -dq), lp + new Vector2(dq, 0f), lc, lt);
+                        Seg(lp + new Vector2(dq, 0f), lp + new Vector2(0f, dq), lc, lt);
+                        Seg(lp + new Vector2(0f, dq), lp + new Vector2(-dq, 0f), lc, lt);
+                        Seg(lp + new Vector2(-dq, 0f), lp + new Vector2(0f, -dq), lc, lt);
+                        Seg(ls, lp, new Color(lc.r, lc.g, lc.b, 0.35f), Mathf.Max(1f, k));
+                    }
+                }
+            }
+            // v100 스로틀 (조준원 왼쪽 세로 막대): 위 = 앞으로 · 가운데 아래 짧은 칸 = 뒤로
+            {
+                float tw = Mathf.Max(3f, Mathf.Round(6f * k)), thh = R * 0.9f, tx = Mathf.Round(cx - R * 1.12f), ty = Mathf.Round(cy - thh * 0.5f);
+                float zero = ty + thh * 0.8f;   // 0 위치 (아래 20% = 뒤)
+                Fill(new Rect(tx, ty, tw, thh), new Color(1f, 1f, 1f, 0.1f));
+                float th1 = Mathf.Clamp(hg.Throttle01, -0.4f, 1f);
+                if (th1 >= 0f) Fill(new Rect(tx, zero - thh * 0.8f * th1, tw, thh * 0.8f * th1), hg.Boosting ? Color.white : HeroCol);
+                else Fill(new Rect(tx, zero, tw, thh * 0.8f * -th1), ChunkCol);
+                Fill(new Rect(tx - 3f * k, zero, tw + 6f * k, Mathf.Max(1f, k)), Color.white);
+                Text(new Rect(tx - uL * 4.4f, ty - uS * 1.5f, uL * 9f, uS * 1.4f), hg.Boosting ? "부스트" : th1 < -0.02f ? "후진" : $"전진 {th1 * 100f:0}%", tiny, hg.Boosting ? Color.white : th1 < 0f ? ChunkCol : HeroCol, TextAnchor.MiddleCenter, false);
+            }
             // 포탑이 실제로 겨눈 곳
-            if (hg.Ship.TurretPitch != null && ScreenOf(hg.Ship.TurretPitch.position + hg.Ship.TurretForward * Mathf.Clamp(hg.AimDist, 30f, 400f), out Vector2 ts))
+            if (hg.Ship.HasTurret && hg.Ship.TurretPitch != null && ScreenOf(hg.Ship.TurretPitch.position + hg.Ship.TurretForward * Mathf.Clamp(hg.AimDist, 30f, 400f), out Vector2 ts))
             {
                 float q = 5f * k;
                 Frame(new Rect(ts.x - q, ts.y - q, q * 2f, q * 2f), new Color(1f, 1f, 1f, 0.55f), Mathf.Max(1f, th * 0.5f));
@@ -113,6 +167,8 @@ namespace ProjectN
             else if (hg.ZoneDist > HangarModule.ZoneWarn && Mathf.Repeat(Time.time, 0.8f) < 0.5f) { big1 = "작전 구역 경계"; big1c = ChunkCol; }
             else if (hg.SortieLeft < 12f && Mathf.Repeat(Time.time, 0.8f) < 0.5f) { big1 = $"에너지 부족 · {hg.SortieLeft:0}초 뒤 자동 귀환"; big1c = ChunkCol; }
             else if (hg.Overheated) { big1 = "과열 · 냉각 중"; big1c = Threat; }
+            if (hg.Guiding) { big1 = $"크루즈 미사일 유도 · 마우스로 조종 · {CruiseMissile.Life * (1f - hg.Guided.Age01):0}초"; big1c = HeroCol; }   // v103
+            else if (hg.Stealthed && big1 == null) { big1 = "은신"; big1c = HeroDim; }
             if (big1 != null) Text(new Rect(cx - 300f * k, cy + R * 0.5f - uL * 2f, 600f * k, uL * 1.6f), big1, title, big1c, TextAnchor.MiddleCenter);
             if (cockpit) Text(new Rect(cx - 200f * k, cy - R - uS * 2f, 400f * k, uS * 1.4f), "조종석 · V 3인칭", tiny, HeroDim, TextAnchor.MiddleCenter, false);
 
@@ -130,7 +186,7 @@ namespace ProjectN
             Fill(new Rect(r.x, r.y, r.width, Mathf.Max(1f, Mathf.Round(k))), new Color(HeroCol.r, HeroCol.g, HeroCol.b, 0.55f));
             float x = r.x + 10f * k, y = r.y + pad, cw = r.width - 20f * k, labW = uL * 3.6f, valW = uL * 4.8f, bh = Mathf.Max(3f, Mathf.Round(6f * k));
             float barW = cw - labW - valW;
-            Text(new Rect(x, y, cw, lh), "HERO01", title, HeroCol, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, cw, lh), hg.Ship.Title, title, HeroCol, TextAnchor.MiddleLeft);
             Text(new Rect(x, y, cw, lh), $"격납고 Lv{hg.Level} · " + (hg.State == HangarModule.Mode.Manual ? "F 자동 귀환" : hg.State == HangarModule.Mode.Returning ? "F 수동 조종" : hg.StatusText), small, HeroDim, TextAnchor.MiddleRight);
             y += lh;
             void Row(string name, float v01, Color c, string val)
@@ -159,20 +215,76 @@ namespace ProjectN
         private void DrawHeroWeapon(HangarModule hg, float k)
         {
             float w = Mathf.Round(380f * k), lh = Mathf.Round(uL * 1.3f), pad = Mathf.Round(8f * k);
-            float ph = lh * 4f + pad * 2f;
+            float ph = lh * 6f + pad * 2f;
             Rect pr = new Rect(Screen.width - w - 16f * k, Screen.height - ph - (uT * 1.5f + 10f * k), w, ph);
             Fill(pr, HeroBg);
             Fill(new Rect(pr.x, pr.y, pr.width, Mathf.Max(1f, Mathf.Round(k))), new Color(HeroCol.r, HeroCol.g, HeroCol.b, 0.55f));
             float x = pr.x + 10f * k, y = pr.y + pad, cw = pr.width - 20f * k;
-            Text(new Rect(x, y, cw, lh), "위 포탑 기관포", title, HeroCol, TextAnchor.MiddleLeft);
+            bool turret = hg.Ship.HasTurret;
+            Text(new Rect(x, y, cw, lh), HeroWeaponName(hg), title, HeroCol, TextAnchor.MiddleLeft);
             Text(new Rect(x, y, cw, lh), $"유효 사거리 {hg.EffRange:0}m", small, HeroDim, TextAnchor.MiddleRight);
             y += lh;
-            Text(new Rect(x, y, cw, lh), hg.Overheated ? "과열 · 식을 때까지 사격 불가" : "좌클릭 연사 · 조준점 쪽으로 포탑이 돎", label, hg.Overheated ? Threat : Color.white, TextAnchor.MiddleLeft);
+            string howTo = hg.NoWeapons ? "무장 없음 · 모함 우주선 탭에서 달기" : turret ? "좌클릭 연사 · 조준원 쪽으로 터렛이 돎" : "좌클릭 연사 · 기수 십자를 표적에 겹침";
+            if (hg.LeadSpeed > 0f && !hg.NoWeapons) howTo += " · ◇ = 리드";
+            Text(new Rect(x, y, cw, lh), hg.Overheated ? "과열 · 식을 때까지 사격 불가" : howTo, label, hg.Overheated || hg.NoWeapons ? Threat : Color.white, TextAnchor.MiddleLeft);
             y += lh;
             float bh = Mathf.Max(3f, Mathf.Round(6f * k));
             Bar(new Rect(x, y + (lh - bh) * 0.5f, cw, bh), 1f - hg.Heat01, hg.Overheated ? Threat : hg.Heat01 > 0.7f ? ChunkCol : HeroCol);
             y += lh;
-            Text(new Rect(x, y, cw, lh), "WASD · Space/Ctrl 위아래 · Shift 부스트 · V·휠 시점 · F 귀환", small, HeroDim, TextAnchor.MiddleLeft);
+            // v103 고유 스킬 (R)
+            {
+                string sn = hg.SkillName;
+                string st = sn == null ? "R · 고유 스킬 없음" : hg.Skill == HangarModule.SkillState.Active ? $"R · {sn} · 사용 중" + (hg.Ship.Def.Code == "F11" ? " (R 해제)" : hg.Guiding ? $" · 미사일 {CruiseMissile.Life * (1f - hg.Guided.Age01):0}초" : $" {hg.SkillLeft:0.0}초")
+                    : hg.Skill == HangarModule.SkillState.Cooldown ? $"R · {sn} · 재사용 {hg.SkillLeft:0}초" : $"R · {sn} · 준비";
+                Color sc2 = hg.Skill == HangarModule.SkillState.Active ? Color.white : hg.Skill == HangarModule.SkillState.Ready ? HeroCol : HeroDim;
+                Text(new Rect(x, y, cw, lh), st, label, sc2, TextAnchor.MiddleLeft);
+                y += lh;
+            }
+            Text(new Rect(x, y, cw, lh), "마우스 = 조준 (기체가 따라 돎) · W 전진 · S 후진 · X 급정지 · Shift 부스트", small, HeroDim, TextAnchor.MiddleLeft);
+            y += lh;
+            Text(new Rect(x, y, cw, lh), "A/D 선회 · Q/E 기울이기 · Space/Ctrl 위아래 · R 스킬 · V·휠 시점 · F 귀환", small, HeroDim, TextAnchor.MiddleLeft);
+        }
+
+        // v100 무장 이름: HERO01 = 위 포탑 기관포 · 함재기 = 단 무장 (같은 것끼리 묶음 · 사격 동작은 아직 공통 기관포)
+        private static string HeroWeaponName(HangarModule hg)
+        {
+            FighterDef d = hg.Ship.Def;
+            if (d == null || d.Code == Fighters.Hero) return "위 포탑 기관포";
+            var names = new System.Collections.Generic.List<string>();
+            var counts = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < d.Slots.Length; i++)
+            {
+                CraftWeaponDef w = Fighters.Equipped(d, i);
+                string n = w != null ? w.Name : "비어 있음";
+                int at = names.IndexOf(n);
+                if (at < 0) { names.Add(n); counts.Add(1); } else counts[at]++;
+            }
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < names.Count; i++) sb.Append(i > 0 ? " · " : "").Append(names[i]).Append(counts[i] > 1 ? " ×" + counts[i] : "");
+            return sb.ToString();
+        }
+
+        // v100 표적 괄호: 조준원(화면 가운데)에서 가장 가까운 적 · 화면 반지름 R 안 · 800m 안 (0.2초마다 다시 고름)
+        private Debris heroLock;
+        private float heroLockAt = -1f;
+
+        private Debris HeroLockTarget(HangarModule hg, float cx, float cy, float R)
+        {
+            if (hg.Ship is FighterShip) return hg.LockTarget != null && hg.LockTarget.Alive ? hg.LockTarget : null;   // v101 함재기 = 무장 락온과 같은 표적
+            if (Time.time < heroLockAt && heroLock != null && heroLock.Alive) return heroLock;
+            heroLockAt = Time.time + 0.2f;
+            heroLock = null;
+            float best = R * R;
+            Vector3 sp = hg.Ship.transform.position;
+            foreach (Debris d in Debris.All)
+            {
+                if (d == null || !d.Alive || d.Kind != TargetKind.Enemy) continue;
+                if ((d.transform.position - sp).sqrMagnitude > 800f * 800f) continue;
+                if (!ScreenOf(d.transform.position, out Vector2 p)) continue;
+                float dd = (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy);
+                if (dd < best) { best = dd; heroLock = d; }
+            }
+            return heroLock;
         }
     }
 }

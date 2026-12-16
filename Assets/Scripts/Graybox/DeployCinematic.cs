@@ -17,7 +17,8 @@ namespace ProjectN
     //     ② 사출: 경사로 앞 왼쪽에서 통로 안을 들여다봄 · HERO01이 레일을 따라 (v084 세 배 빠르게, 끝 속도 270m/s) 튀어나와 옆을 스쳐 감 · 뒤로 모함 너머 트리톤
     //     ③ v087 정거장 반대편에서 오는 HERO01을 길 옆에 세운 카메라로 봄 · 다가오기 전에 뒤쪽 모함이 해치를 닫고 번쩍 초광속으로 사라짐
     //        · 기체가 카메라 옆을 스쳐 지나가면 카메라가 따라 돌아 해왕성 쪽 · 정거장이 아직 멀 때 검정
-    //     v087 ① 천장 발진 신호판 (대기 → 준비 → 발진) · ② 레일 불똥 · 게임 첫머리: 사령부 윗면의 HERO01이 천천히 떠올라 빠르게 떠남
+    //     v087 게임 첫머리: 사령부 윗면의 HERO01이 천천히 떠올라 빠르게 떠남
+    //     v088 ① 2초: 해치가 열리는 동시에 레일 등이 뒤에서 앞으로 켜짐 (신호판 뺌) · ② 2초 고정 카메라 · 이미 발진 중 · 레일 불꽃 = 총구 화염 도트 그림
     //  우주답게: 바깥 컷은 흔들림 없음(진공 · 카메라도 떠 있는 것) · 소리는 기계·경보·교신 위주 · 큰 것은 느리게 · 감속은 역분사
     //  RocheCinematic과 같은 틀: 시간 멈춤(timeScale 0, 연출은 실제 시간) · 위아래 검은 띠 · Esc/스페이스 = 건너뛰기 · 클릭 = 다음 컷
     //  v086 교신 자막은 끔 (Subtitles = true면 다시 나옴)
@@ -36,7 +37,10 @@ namespace ProjectN
         // ── 길이 (초) ──
         public const float CutIn = 0.5f, CutOut = 0.45f, BackIn = 0.8f;
         public const float ShotA1 = 7f, ShotA2 = 7.5f, ShotA3 = 8f;
-        public const float ShotB1 = 6.5f, ShotB2 = 3.4f, LastFade = 1.2f;   // v086 ③④ → ③ 한 컷 (v087 ③ 길이 = BPassAt + BAfter)
+        public const float ShotB1 = 2.4f, ShotB2 = 2f, LastFade = 1.2f;   // v086 ③④ → ③ 한 컷 (v087 ③ 길이 = BPassAt + BAfter) · v088 ①② 2초씩 (끝 검정 포함)
+        public const float B1RailOn0 = 0.12f, B1RailOn1 = 0.75f;           // v088 ① 레일 등이 켜지는 동안 (컷 진행 0~1)
+        public const float B2Pre = 0.1f, B2CutIn = 0.12f;                   // v088 ② 컷이 시작될 때 이미 레일을 달린 시간 (초) · 검정에서 빨리 걷힘 (달리는 첫 순간이 보이게)
+        private static readonly Vector3 B2Aim = new Vector3(0f, -13.5f, 96f);   // v088 ② 고정 카메라가 보는 곳 (통로 안 · 배 기준)
         // ── A: 들어오는 거리(m) · 떠오르는 높이 · 떠날 때 가속(m/s²) · 점화 시각(초) ──
         public const float AArrive = 700f, ARise = 70f, ALeaveAcc = 26f, AIgnite = 2f;
         // v087 A①: 빈 하늘 → 이 시각에 초광속으로 튀어 들어옴 (늘어남이 풀리는 길이 · 그 뒤 미끄러져 멈추는 거리 m)
@@ -68,7 +72,7 @@ namespace ProjectN
         private Station station;
         private System.Action done;
         private Mothership ms;
-        private HeroShip hero;
+        private Craft hero;   // v102 모함 우주선 탭에서 고른 기체
         private string sayWho, sayLine;
         private float sayAt;
         private PipeRig pipe;
@@ -115,6 +119,8 @@ namespace ProjectN
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { inst = null; }
 
+        void OnDestroy() { if (running) PixelFx.Unscaled = false; }   // v088 연출 중 씬이 바뀌어도 도트 이펙트 시간을 되돌림
+
         public static void Play(Station st, Kind kind, System.Action onDone)
         {
             if (Active || RocheCinematic.Active || kind == Kind.Off) return;
@@ -135,6 +141,7 @@ namespace ProjectN
         {
             running = true;
             Time.timeScale = 0f;
+            PixelFx.Unscaled = true;   // v088 레일 불꽃 (총구 화염 그림)
             fade = 1f;
             sayLine = null;
             Transform stT = station != null ? station.transform : null;
@@ -162,6 +169,7 @@ namespace ProjectN
             camOn = false;
             sayLine = null;
             Time.timeScale = 1f;
+            PixelFx.Unscaled = false;
             running = false;   // 게임 입력·시간 되돌림 (검정에서 걷히는 동안은 화면만)
             done?.Invoke();
             if (depart && stT != null) StartCoroutine(HeroDepart(stT, (-litH + Vector3.up * 0.55f).normalized));   // v087 타고 온 HERO01이 떠남
@@ -301,62 +309,48 @@ namespace ProjectN
             ms.SetRail(0f);
             ms.SetThrust(0f);
             Vector3 seat = Mothership.HeroSeat;
-            hero = HeroShip.Spawn(ms.W(seat), rot, true);
+            hero = Craft.Spawn(ms.W(seat), rot);   // v102 고른 기체 (바닥이 왕복대에 닿게)
+            if (hero != null) { seat = Mothership.RailStart + Vector3.up * hero.SeatLift; hero.transform.position = ms.W(seat); }
             heroFlames.Clear();
             if (hero != null)
-                foreach (Vector4 f in HeroNozzles) heroFlames.Add(ShipFlame.Create(hero.transform, new Vector3(f.x, f.y, f.z), Vector3.back, f.w, 1.5f, 14f, Mothership.Amber, 12f));
+                foreach (Vector4 f in hero.Nozzles) heroFlames.Add(ShipFlame.Create(hero.transform, new Vector3(f.x, f.y, f.z), Vector3.back, f.w, 1.5f, 14f, Mothership.Amber, 12f));
 
-            // ① 격납고 (HERO01 뒤 왼쪽 위 · 앞 해치 쪽을 봄) · 해치가 열리면 추진기 점화 · v087 천장 신호판: 대기(빨강) → 준비(노랑) → 발진(초록)
+            // ① 격납고 (HERO01 뒤 왼쪽 위 · 앞 해치 쪽을 봄) · v088 2초: 함수 해치가 열리는 동시에 레일 등이 뒤에서 앞으로 켜짐 → 검정 (신호판은 뺌)
+            RailLights rl = RailLights.Create(ms.transform, seat.z - 10f, Mothership.Mouth.z - 2f);
             if (!skip)
             {
                 camOn = true;
                 camFov = 56f;
                 Vector3 lp = new Vector3(-7.5f, -11.5f, 31.2f), la = new Vector3(0.5f, -15.5f, 75f);
-                bool s0 = false, s1 = false, s2 = false, s3 = false;
-                LaunchSignal sig = LaunchSignal.Create(ms.transform, SignalAt, ms.W(lp + new Vector3(0.4f, 0.3f, 2f)) - ms.W(SignalAt));
-                int sigState = 0;
-                Say("EXODUS 관제", "격납고 감압 완료. 함수 해치 개방 — 갑판 요원은 대피.");
+                bool s0 = false, s1 = false, s2 = false;
                 yield return Shot(ShotB1, (t, clock) =>
                 {
-                    camPos = ms.W(lp + new Vector3(0.8f, 0.6f, 4f) * t);   // 기체 뒤에서 천천히 다가감
+                    camPos = ms.W(lp + new Vector3(0.3f, 0.2f, 1.5f) * t);   // 기체 뒤에서 아주 조금 다가감
                     camRot = Quaternion.LookRotation(ms.Dir(la - lp).normalized, ms.transform.up);
-                    if (!s0 && t > 0.03f) { s0 = true; ms.Warn(true); Sfx.Play("alarm", 0.5f, 0.9f); }
-                    ms.SetHatch(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.6f, t)));
-                    if (!s1 && t > 0.1f) { s1 = true; Sfx.Play("mt.hatch", 1f, 0.6f); Sfx.Play("st.dismantle", 0.7f, 0.5f); }
-                    ms.SetRail(Mathf.InverseLerp(0.5f, 0.8f, t));
-                    if (!s2 && t > 0.5f) { s2 = true; Sfx.Play("mt.charge", 0.9f, 0.8f); Say("EXODUS 관제", "캐터펄트 충전 완료. 발진 허가 — 행운을 빈다, 파일럿."); }
-                    // 추진기 점화: 가운데 먼저, 링 좌우가 뒤따름 · 링 자세 제어 분사 한 번 (점검)
-                    float ig = Mathf.InverseLerp(0.6f, 0.9f, t);
-                    for (int i = 0; i < heroFlames.Count; i++)
+                    if (!s0) { s0 = true; ms.Warn(true); Sfx.Play("alarm", 0.5f, 0.9f); Sfx.Play("mt.hatch", 1f, 0.6f); Sfx.Play("st.dismantle", 0.7f, 0.5f); }
+                    ms.SetHatch(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.85f, t)));
+                    float rk = Mathf.InverseLerp(B1RailOn0, B1RailOn1, t);
+                    ms.SetRail(rk);
+                    rl.Light(rk, clock);
+                    if (!s1 && t > B1RailOn0) { s1 = true; Sfx.Play("mt.charge", 0.9f, 0.8f); }
+                    if (!s2 && t > 0.55f && hero != null)   // 추진기 예열 (②에서 이미 발진 중)
                     {
-                        float ki = Mathf.Clamp01(ig * 1.6f - i * 0.3f);
-                        heroFlames[i].Set(ki * (0.35f + 0.08f * Mathf.Sin(clock * 40f + i)));   // 살짝 떨림
+                        s2 = true;
+                        Sfx.Play("hero.launch", 0.4f, 1.4f);
+                        foreach (Vector3 rp in hero.RcsPoints) ShipFlame.Puff(hero.transform.TransformPoint(rp), hero.transform.TransformDirection(new Vector3(Mathf.Sign(rp.x), 0f, 0f)), 1.6f);
                     }
-                    if (!s3 && t > 0.62f && hero != null)
-                    {
-                        s3 = true;
-                        Sfx.Play("hero.launch", 0.45f, 1.4f);
-                        foreach (Vector3 rp in HeroRcs) ShipFlame.Puff(hero.transform.TransformPoint(rp), hero.transform.TransformDirection(new Vector3(Mathf.Sign(rp.x), 0f, 0f)), 1.6f);
-                    }
+                    float ig = Mathf.InverseLerp(0.5f, 0.95f, t);
+                    for (int i = 0; i < heroFlames.Count; i++) heroFlames[i].Set(Mathf.Clamp01(ig * 1.6f - i * 0.3f) * (0.35f + 0.08f * Mathf.Sin(clock * 40f + i)));
                     if (hero != null) hero.Thrust(Mathf.Lerp(0f, 1.2f, ig));
-                    // 발진 신호 (램프가 바뀔 때 딸깍)
-                    int want = t < SignalReady ? 0 : t < SignalGo ? 1 : 2;
-                    if (want != sigState && sig != null)
-                    {
-                        sigState = want;
-                        sig.Set((LaunchSignal.State)want, want == 2);
-                        Sfx.Play("ui.click", 1f, want == 2 ? 1.6f : 1.2f);
-                        if (want == 2) Sfx.Play("alarm", 0.35f, 1.6f);
-                    }
                 });
-                if (sig != null) Destroy(sig.gameObject);
             }
             ms.SetHatch(1f);
             ms.SetRail(1f);
             ms.Warn(false);
             HeroFlames(0.35f);
 
-            // ② 사출 (밖: 경사로 앞 왼쪽에서 통로 안을 들여다봄 · 뒤로 모함 너머 트리톤) · 세 배 빠르게
+            // ② 사출 (밖: 경사로 앞 왼쪽에서 통로 안을 들여다봄 · 뒤로 모함 너머 트리톤) · v088 카메라 고정 · 컷이 시작될 때 이미 레일을 달리는 중 · 2초 뒤 검정
+            //    레일 마찰 불꽃 = 총구 화염 도트 그림 (PixelFx · 연출 동안 실제 시간으로 재생)
             float railLen = Mothership.RampTip.z - seat.z;
             float acc = BLaunchSpeed * BLaunchSpeed / (2f * railLen), railT = BLaunchSpeed / acc;
             if (!skip)
@@ -365,45 +359,40 @@ namespace ProjectN
                 camFov = 50f;
                 Vector3 cl = new Vector3(-17f, -12f, 178f);
                 camPos = ms.W(cl);
-                camRot = Quaternion.LookRotation((ms.W(new Vector3(0f, -13f, 80f)) - camPos).normalized, Vector3.up);
-                const float launchAt = 1.1f;
+                camRot = Quaternion.LookRotation((ms.W(B2Aim) - camPos).normalized, ms.transform.up);
                 bool fired = false, cleared = false;
-                SparkPool sparks = SparkPool.Create("CatapultSparks", 420);   // v087 레일 불똥
-                sparks.Drag = 2.2f;
-                sparks.Stretch = 0.06f;
                 yield return Shot(ShotB2, (t, clock) =>
                 {
-                    float tt = clock - launchAt;
-                    float z = tt <= 0f ? 0f : tt < railT ? 0.5f * acc * tt * tt : railLen + BLaunchSpeed * (tt - railT) + 0.5f * BBoost * (tt - railT) * (tt - railT);
+                    float tt = clock + B2Pre;
+                    float z = tt < railT ? 0.5f * acc * tt * tt : railLen + BLaunchSpeed * (tt - railT) + 0.5f * BBoost * (tt - railT) * (tt - railT);
                     if (hero != null) hero.transform.position = ms.W(seat + Vector3.forward * z);
-                    // v087 레일 위를 미끄러지는 동안 두 레일에서 불똥이 뒤로 튐 (빠를수록 많이 · 길게)
-                    if (tt > 0f && tt < railT + 0.08f)
+                    if (!fired) { fired = true; Sfx.Play("hero.launch", 1f, 1.05f); Say(hero != null ? hero.Title : "HERO01", "발진!"); }
+                    // 레일 위를 미끄러지는 동안 두 레일 접점에서 불꽃 (빠를수록 크게 · 뒤로 뻗음)
+                    if (tt < railT + 0.05f)
                     {
-                        float sp = acc * Mathf.Min(tt, railT);
-                        int n = 4 + Mathf.RoundToInt(10f * sp / BLaunchSpeed);
+                        float sp = acc * Mathf.Min(tt, railT), k01 = sp / BLaunchSpeed;
+                        Vector3 back = -ms.transform.forward;
                         for (int side = -1; side <= 1; side += 2)
-                            for (int i = 0; i < n; i++)
-                            {
-                                Vector3 at = seat + new Vector3(side * RailX, RailY - seat.y, 0f) + Vector3.forward * (z - Random.Range(2f, 7f));
-                                Vector3 v = new Vector3(side * Random.Range(1f, 9f), Random.Range(2f, 14f), -Random.Range(0.15f, 0.55f) * sp);
-                                bool blue = Random.value < 0.18f;   // 전자기 레일 불꽃 조금
-                                sparks.Emit(ms.W(at), ms.Dir(v), blue ? new Color(0.5f, 0.8f, 1f) : Color.Lerp(new Color(1f, 0.55f, 0.15f), new Color(1f, 0.95f, 0.6f), Random.value), Random.Range(0.25f, 0.7f), Random.Range(0.25f, 0.5f));
-                            }
+                        {
+                            Vector3 at = ms.W(new Vector3(side * RailX, RailY, seat.z + z + Random.Range(-5f, 3f)));
+                            Vector3 fan = (back * 0.7f + ms.transform.right * side * 0.9f + ms.transform.up * 0.3f).normalized;   // 레일 바깥 · 뒤로 부채꼴
+                            PixelFx.Play(PixelFx.MuzzleFlash, at, fan, (1.2f + 2.4f * k01) / 22f, null, Random.Range(1f, 1.4f), 1f, Color.Lerp(new Color(1f, 0.62f, 0.25f), new Color(1f, 0.92f, 0.6f), Random.value));
+                            if (Random.value < 0.35f + 0.4f * k01)
+                                PixelFx.Play(PixelFx.Hit, at, fan, (1.2f + 1.6f * k01) / 40f, null, 1f, 1f, new Color(1f, 0.8f, 0.45f), back * sp * 0.08f + ms.transform.up * Random.Range(1f, 4f));
+                        }
+                        rl.Light(1f, clock * 3f);   // 레일 등이 앞으로 빠르게 흐름
                     }
-                    if (!fired && tt >= 0f) { fired = true; Sfx.Play("hero.launch", 1f, 1.05f); Say("HERO01", "발진!"); }
                     if (!cleared && tt >= railT)
                     {
                         cleared = true;
                         if (hero != null) hero.Thrust(2f);
                         Sfx.Play("en.warp", 0.6f, 1.3f);
                     }
-                    HeroFlames(tt < 0f ? 0.35f + 0.05f * Mathf.Sin(clock * 40f) : cleared ? 1f : 0.7f);
+                    HeroFlames(cleared ? 1f : 0.75f);
                     ms.SetRail(1f - 0.6f * Mathf.InverseLerp(railT, railT + 1f, tt));
-                    Vector3 target = hero != null && tt > 0f ? hero.transform.position : ms.W(new Vector3(0f, -13f, 80f));
-                    camRot = Quaternion.Slerp(camRot, Quaternion.LookRotation((target - camPos).normalized, Vector3.up), Damp(tt > 0f ? 6f : 2f));
-                });
-                Destroy(sparks.gameObject, 1f);
+                }, CutOut, B2CutIn);
             }
+            if (rl != null) Destroy(rl.gameObject);
 
             // ③ v087 정거장 반대편: 카메라를 기체가 지나갈 길 옆에 세움 → 먼저 뒤쪽 모함이 해치를 닫고 도약해 사라짐
             //    → 기체가 카메라 옆을 스쳐 지나가면 카메라가 따라 돌아 해왕성 쪽 (정거장은 아직 멀리) → 검정
@@ -478,11 +467,13 @@ namespace ProjectN
             Vector3 top = Vector3.up * (ModuleSlot.CmdLength * 0.5f + Mothership.HeroLift);
             Vector3 flat = Vector3.ProjectOnPlane(away, Vector3.up);
             Quaternion r0 = Quaternion.LookRotation(flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward, Vector3.up);
-            HeroShip h = HeroShip.Spawn(stT.TransformPoint(top), r0, true);
+            Craft h = Craft.Spawn(stT.TransformPoint(top), r0);   // v102 고른 기체
             if (h == null) yield break;
+            top = Vector3.up * (ModuleSlot.CmdLength * 0.5f + h.SeatLift);
+            h.transform.position = stT.TransformPoint(top);
             foreach (Collider c in h.GetComponentsInChildren<Collider>(true)) c.enabled = false;   // 장식 (데브리·총알에 안 걸리게)
             var flames = new List<ShipFlame>();
-            foreach (Vector4 f in HeroNozzles) flames.Add(ShipFlame.Create(h.transform, new Vector3(f.x, f.y, f.z), Vector3.back, f.w, 1.5f, 14f, Mothership.Amber, 12f));
+            foreach (Vector4 f in h.Nozzles) flames.Add(ShipFlame.Create(h.transform, new Vector3(f.x, f.y, f.z), Vector3.back, f.w, 1.5f, 14f, Mothership.Amber, 12f));
             foreach (ShipFlame f in flames) f.Set(0f);
             float t = 0f, nextPuff = 0f;
             Vector3 v = Vector3.zero, p = h.transform.position;
@@ -502,7 +493,7 @@ namespace ProjectN
                     if (t >= nextPuff)
                     {
                         nextPuff = t + 0.45f;
-                        foreach (Vector3 rp in HeroRcs) ShipFlame.Puff(h.transform.TransformPoint(rp), -h.transform.up, 1.2f);
+                        foreach (Vector3 rp in h.RcsPoints) ShipFlame.Puff(h.transform.TransformPoint(rp), -h.transform.up, 1.2f);
                     }
                 }
                 else
@@ -521,13 +512,10 @@ namespace ProjectN
             if (h != null) Destroy(h.gameObject);
         }
 
-        // v087 발진 신호판 자리 (배 기준 m · 통로 천장 · HERO01 앞 위) · 램프가 바뀌는 때 (① 진행 0~1) · 캐터펄트 레일 (배 기준 가로 · 윗면 높이)
-        private static readonly Vector3 SignalAt = new Vector3(0f, -7.2f, 66f);
-        private const float SignalReady = 0.5f, SignalGo = 0.72f, RailX = 3.3f, RailY = -18.6f;
+        // 캐터펄트 레일 (배 기준 가로 · 윗면 높이)
+        private const float RailX = 3.3f, RailY = -18.6f;
 
         // v084 HERO01 추진기 자리 (기체 기준 · w = 불꽃 반지름): 가운데 · 링 뒤 좌우 / 링 자세 제어 분사구 4
-        private static readonly Vector4[] HeroNozzles = { new Vector4(0f, -0.54f, -7.4f, 0.5f), new Vector4(-2.44f, -0.68f, -7.6f, 0.75f), new Vector4(2.44f, -0.68f, -7.6f, 0.75f) };
-        private static readonly Vector3[] HeroRcs = { new Vector3(-5.1f, -0.68f, 5.8f), new Vector3(5.1f, -0.68f, 5.8f), new Vector3(-5.1f, -0.68f, -5.5f), new Vector3(5.1f, -0.68f, -5.5f) };
         private readonly List<ShipFlame> heroFlames = new List<ShipFlame>();
         private void HeroFlames(float k) { foreach (ShipFlame f in heroFlames) f.Set(k); }
 
@@ -540,7 +528,7 @@ namespace ProjectN
         private static float Damp(float rate) => 1f - Mathf.Exp(-Mathf.Min(Time.unscaledDeltaTime, 0.05f) * rate);
 
         // 한 컷: 검정에서 걷히고, 끝날 때 다시 검정 (건너뛰면 바로 끝) · 클릭 = 다음 컷 · tick(0~1, 컷 안 초)
-        private IEnumerator Shot(float len, System.Action<float, float> tick, float cutOut = CutOut)
+        private IEnumerator Shot(float len, System.Action<float, float> tick, float cutOut = CutOut, float cutIn = CutIn)   // v088 cutIn = 처음 검정에서 걷히는 시간
         {
             float t = 0f, outT = -1f;
             nextCut = false;
@@ -559,7 +547,7 @@ namespace ProjectN
                 {
                     t += dt;
                     tick(Mathf.Clamp01(t / len), t);
-                    fade = t < CutIn ? 1f - t / CutIn : t > len - cutOut ? (t - (len - cutOut)) / cutOut : 0f;
+                    fade = t < cutIn ? 1f - t / cutIn : t > len - cutOut ? (t - (len - cutOut)) / cutOut : 0f;
                 }
                 yield return null;
             }
@@ -634,102 +622,52 @@ namespace ProjectN
         }
     }
 
-    // v087 캐터펄트 발진 신호판 (건담 시드식 발진 허가 표시): 격납고 통로 천장에 매단 판 · 램프 셋 (빨강 대기 → 노랑 준비 → 초록 발진) + 글자
-    //  그림은 코드로 그림 (5×7 도트 글꼴) · 빛 안 받는 재질 + 판 앞 점광 (통로를 신호 색으로 물들임)
-    public class LaunchSignal : MonoBehaviour
+    // v088 캐터펄트 레일 등 (출격 연출 ①②): 두 레일 위 작은 등이 뒤에서 앞으로 차례로 켜지고 (k 0~1) · 켜진 뒤엔 밝은 띠가 앞으로 흐름
+    public class RailLights : MonoBehaviour
     {
-        public enum State { Standby, Ready, Launch }
-        public const float Width = 4.4f, Height = 1.98f;
-        private static readonly Color Red = new Color(1f, 0.25f, 0.2f), Amber = new Color(1f, 0.7f, 0.15f), Green = new Color(0.35f, 1f, 0.45f);
-        private static readonly Dictionary<char, string[]> Font = new Dictionary<char, string[]>
-        {
-            { 'S', new[] { " ####", "#    ", "#    ", " ### ", "    #", "    #", "#### " } },
-            { 'T', new[] { "#####", "  #  ", "  #  ", "  #  ", "  #  ", "  #  ", "  #  " } },
-            { 'A', new[] { " ### ", "#   #", "#   #", "#####", "#   #", "#   #", "#   #" } },
-            { 'N', new[] { "#   #", "##  #", "# # #", "#  ##", "#   #", "#   #", "#   #" } },
-            { 'D', new[] { "#### ", "#   #", "#   #", "#   #", "#   #", "#   #", "#### " } },
-            { 'B', new[] { "#### ", "#   #", "#   #", "#### ", "#   #", "#   #", "#### " } },
-            { 'Y', new[] { "#   #", "#   #", " # # ", "  #  ", "  #  ", "  #  ", "  #  " } },
-            { 'R', new[] { "#### ", "#   #", "#   #", "#### ", "# #  ", "#  # ", "#   #" } },
-            { 'E', new[] { "#####", "#    ", "#    ", "#### ", "#    ", "#    ", "#####" } },
-            { 'L', new[] { "#    ", "#    ", "#    ", "#    ", "#    ", "#    ", "#####" } },
-            { 'U', new[] { "#   #", "#   #", "#   #", "#   #", "#   #", "#   #", " ### " } },
-            { 'C', new[] { " ####", "#    ", "#    ", "#    ", "#    ", "#    ", " ####" } },
-            { 'H', new[] { "#   #", "#   #", "#   #", "#####", "#   #", "#   #", "#   #" } },
-        };
-        private Material mat;
-        private Light lamp;
-        private readonly Texture2D[] tex = new Texture2D[3];
-        private bool blink;
+        public const int Count = 22;
+        public const float X = 3.3f, Y = -18.5f;
+        private static readonly Color On = new Color(0.55f, 0.85f, 1f), Dim = new Color(0.12f, 0.2f, 0.26f);
+        private readonly List<Renderer> lamps = new List<Renderer>();
+        private Material onMat, dimMat;
 
-        public static LaunchSignal Create(Transform ship, Vector3 local, Vector3 faceWorld)
+        public static RailLights Create(Transform ship, float z0, float z1)
         {
-            var go = GB.Prim(PrimitiveType.Quad, "LaunchSignal", ship, local, new Vector3(Width, Height, 1f), null, default, false);
-            go.transform.rotation = Quaternion.LookRotation(-faceWorld, ship.up);   // 쿼드 앞면(-Z)이 카메라 쪽
-            var ls = go.AddComponent<LaunchSignal>();
-            ls.mat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            for (int i = 0; i < 3; i++) ls.tex[i] = Draw((State)i);
-            ls.mat.SetTexture("_BaseMap", ls.tex[0]);
-            var r = go.GetComponent<Renderer>();
-            r.sharedMaterial = ls.mat;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            ls.lamp = new GameObject("SignalLamp").AddComponent<Light>();
-            ls.lamp.transform.SetParent(go.transform, false);
-            ls.lamp.transform.localPosition = new Vector3(0f, 0f, -1.5f);
-            ls.lamp.type = LightType.Point; ls.lamp.range = 26f; ls.lamp.intensity = 2.2f; ls.lamp.color = Red; ls.lamp.shadows = LightShadows.None;
-            return ls;
-        }
-
-        public void Set(State s, bool blinking)
-        {
-            blink = blinking;
-            mat.SetTexture("_BaseMap", tex[(int)s]);
-            lamp.color = s == State.Standby ? Red : s == State.Ready ? Amber : Green;
-        }
-
-        void Update()
-        {
-            bool on = !blink || Mathf.Repeat(Time.unscaledTime, 0.36f) < 0.22f;
-            mat.SetColor("_BaseColor", on ? Color.white : new Color(0.45f, 0.45f, 0.45f));
-            lamp.intensity = on ? 2.4f : 0.6f;
-        }
-
-        void OnDestroy() { foreach (Texture2D t in tex) if (t != null) Destroy(t); if (mat != null) Destroy(mat); }
-
-        private static Texture2D Draw(State s)
-        {
-            const int W = 80, H = 36;
-            var t = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "LaunchSignal_" + s };
-            var px = new Color[W * H];
-            Color bg = new Color(0.06f, 0.07f, 0.08f), frame = new Color(0.32f, 0.34f, 0.36f), off = new Color(0.16f, 0.17f, 0.18f);
-            for (int i = 0; i < px.Length; i++) px[i] = bg;
-            void P(int x, int y, Color c) { if (x >= 0 && x < W && y >= 0 && y < H) px[(H - 1 - y) * W + x] = c; }   // y = 위에서
-            for (int x = 0; x < W; x++) { P(x, 0, frame); P(x, H - 1, frame); P(x, 18, frame); }
-            for (int y = 0; y < H; y++) { P(0, y, frame); P(W - 1, y, frame); }
-            Color[] lit = { Red, Amber, Green };
-            for (int i = 0; i < 3; i++)
+            var go = new GameObject("RailLights");
+            go.transform.SetParent(ship, false);
+            var rl = go.AddComponent<RailLights>();
+            rl.onMat = ShipFlame.Mat(On * 1.6f);
+            rl.dimMat = ShipFlame.Mat(Dim);
+            for (int i = 0; i < Count; i++)
             {
-                int cx = 16 + i * 24, cy = 9;
-                bool on = i == (int)s;
-                for (int y = -7; y <= 7; y++)
-                    for (int x = -7; x <= 7; x++)
-                    {
-                        float d = Mathf.Sqrt(x * x + y * y);
-                        if (d <= 5.2f) P(cx + x, cy + y, on ? Color.Lerp(lit[i], Color.white, d < 2.2f ? 0.55f : 0f) : off);
-                        else if (on && d <= 7f) P(cx + x, cy + y, Color.Lerp(bg, lit[i], 0.35f));
-                    }
+                float z = Mathf.Lerp(z0, z1, i / (float)(Count - 1));
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var c = GB.Prim(PrimitiveType.Cube, "Lamp", go.transform, new Vector3(side * X, Y, z), new Vector3(0.7f, 0.12f, 1.6f), rl.dimMat, default, false);
+                    var r = c.GetComponent<Renderer>();
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                    r.enabled = false;
+                    rl.lamps.Add(r);
+                }
             }
-            string word = s == State.Standby ? "STANDBY" : s == State.Ready ? "READY" : "LAUNCH";
-            int tw = word.Length * 6 - 1, tx = (W - tw) / 2, ty = 23;
-            foreach (char ch in word)
+            return rl;
+        }
+
+        // k = 켜진 비율 (뒤 → 앞) · clock = 흐르는 띠 시계
+        public void Light(float k, float clock)
+        {
+            int lit = Mathf.FloorToInt(k * Count + 0.001f);
+            float band = Mathf.Repeat(clock * 1.6f, 1f) * Count;   // 앞으로 흐르는 밝은 띠
+            for (int i = 0; i < lamps.Count; i++)
             {
-                if (Font.TryGetValue(ch, out string[] g))
-                    for (int y = 0; y < 7; y++) for (int x = 0; x < 5; x++) if (g[y][x] == '#') P(tx + x, ty + y, lit[(int)s]);
-                tx += 6;
+                int n = i / 2;
+                bool on = n < lit;
+                lamps[i].enabled = on;
+                if (!on) continue;
+                bool hot = n == lit - 1 || Mathf.Abs(n - band) < 2.2f || k >= 1f && Mathf.Abs(n - band) < 3f;
+                lamps[i].sharedMaterial = hot ? onMat : dimMat;
             }
-            t.SetPixels(px);
-            t.Apply(false, false);
-            return t;
         }
     }
 }
