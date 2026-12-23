@@ -103,6 +103,7 @@ namespace ProjectN
             if (GameFlow.InMenu) { MenuUpdate(); return; }   // v078 메인 메뉴·모함 (GrayboxHUD.Menu.cs)
             if (GameFlow.Cover > 0f && !DeployCinematic.Active) GameFlow.Cover = Mathf.MoveTowards(GameFlow.Cover, 0f, Time.unscaledDeltaTime / 0.5f);   // v087 출격 덮개 (연출 생략이면 여기서 걷힘)
             if (RocheCinematic.Active || DeployCinematic.Active) return;   // v070 시네마틱 동안 Esc·시험 키 막음 (Esc·스페이스 = 건너뛰기는 RocheCinematic) · v081 출격 연출도
+            SingleAssist.Tick(orbit, station, Paused);   // v109 전술 감속 (전술 뷰 동안 50% · 싱글만)
             bool boarded = orbit != null && orbit.Boarded;
             if (wire != null) wire.Show(boarded && !Paused && station != null);   // v055 탑승 콘솔에서만
             if (preview != null && (!boarded || Paused)) preview.Show(null);
@@ -179,6 +180,7 @@ namespace ProjectN
 
         void OnDestroy()
         {
+            SingleAssist.Release();   // v109 전술 감속 풀기 (물리 간격 되돌림)
             if (!Paused) return;
             Paused = false;
             Time.timeScale = 1f;
@@ -247,6 +249,7 @@ namespace ProjectN
                 DrawOrionBoard(k);   // v065 OR-15N 링크: 전술 표지 · 적 진로
                 DrawConsole(k);
                 DrawResources(k);
+                DrawLinkBanner(k);   // v109 지휘 링크 · 전술 감속
             }
             else if (orbit.Gunner)
             {
@@ -286,7 +289,7 @@ namespace ProjectN
             DrawAlerts(k);
             if (!orbit.Boarded)
                 Text(new Rect((10f + 44f * VisorInset) * k, Screen.height - uT * 1.5f - 6 * k - 26f * VisorInset * k, 600 * k, uT * 1.5f),
-                    "Project_N " + BuildInfo.Version + " · Esc: 메뉴·도움말", tiny, new Color(1f, 1f, 1f, 0.45f), TextAnchor.MiddleLeft);
+                    "Project_N " + BuildInfo.Version + " · Esc: 메뉴·도움말 · T: 지휘 링크 (전술 뷰)", tiny, new Color(1f, 1f, 1f, 0.45f), TextAnchor.MiddleLeft);
             testRect = TestOpen ? DrawTest(k) : Rect.zero;
             Vector2 mg = MouseGui();
             bool over = testRect.Contains(mg);
@@ -996,12 +999,11 @@ namespace ProjectN
             if (dm != null) return $"{dm.StatusText} · 내구도 {pct:0}%";
             DroneBayModule db = m.GetComponent<DroneBayModule>();
             if (db != null) return $"{db.StatusText} · 내구도 {pct:0}%";
-            if (ModuleDefs.IsManned(m.Type))   // v056 사람이 안 타면 수납 (쏘지 않음)
+            if (ModuleDefs.IsManned(m.Type))   // v056 사람이 안 타면 수납 · v109 AI 사수 (피해 50%)
             {
                 MannedTurret mt = m.GetComponent<MannedTurret>();
                 bool on = mt != null && mt.Manned;
-                if (!on) c = Dim;
-                return (on ? (mt.Deploy01 < 1f ? "전개 중" : "사수 탑승 · 사격") : "수납 · 밖에서 F로 탑승") + $" · 내구도 {pct:0}%";
+                return (on ? (mt.Deploy01 < 1f ? "전개 중" : "사수 탑승 · 사격") : mt != null && mt.Deploy01 < 1f ? "전개 중" : $"AI 사수 (피해 {Tuning.TurretAiMul * 100f:0}%) · 타면 100%") + $" · 내구도 {pct:0}%";
             }
             if (m.IsBuilder) { Construction cn = station.Construction; return $"작업 {cn.Active}/{cn.SlotsMax}칸 · 속도 ×{cn.Speed:0.0#} · 내구도 {pct:0}%{(cn.Active > 0 ? " · C 마지막 공사 취소" : "")}"; }   // v066 · v069
             return $"작동 중 · 내구도 {pct:0}%";
@@ -1141,7 +1143,7 @@ namespace ProjectN
         {
             float u = uL, pad = u * 0.5f, bh = u * 1.5f, gap = 4 * k, lh = uS * 1.6f;
             float w = Mathf.Max(320 * k, u * 15f), cw = (w - pad * 2f - gap) * 0.5f;
-            int rows = 4 + 2 + 3;   // v042 적 버튼 4줄 (EN06 · EN06-A) · v043 기타 3줄 (주인공 기체)
+            int rows = 4 + 2 + 4;   // v042 적 버튼 4줄 (EN06 · EN06-A) · v043 기타 3줄 (주인공 기체) · v108 + 밸런스 CSV 1줄
             float h = pad * 2f + lh * 4f + rows * (bh + gap);
             float top = (14f + 22f * VisorInset) * k + Mathf.Round(230 * k) + uS * 1.5f + 12 * k + uL * 1.3f * 3f;   // 레이더·버틴 시간 줄 아래
             Rect r = new Rect(16 * k, top, w, h);
@@ -1189,6 +1191,9 @@ namespace ProjectN
             hero = HeroShip.Test != null;   // v047 방금 지웠으면 아래 줄에서 Test가 null (NRE)
             string dock = !hero ? "결합 ↔ 분리" : HeroShip.Test.State == HeroShip.Dock.Docked || HeroShip.Test.State == HeroShip.Dock.Docking ? "분리하기" : "결합하기";
             if (Btn(new Rect(x + cw + gap, y, cw, bh), dock, hero && !Paused, out _, TextAnchor.MiddleCenter)) Toast("시험: 주인공 기체 " + HeroShip.Test.ToggleDock());
+            y += bh + gap;
+            // v108 밸런스 CSV (Resources/Data) 다시 읽기 · 새로 생기는 것부터 반영
+            if (Btn(new Rect(x, y, cw * 2f + gap, bh), "밸런스 CSV 다시 읽기", true, out _, TextAnchor.MiddleCenter)) Toast("밸런스: " + BalanceData.Load());
             return r;
         }
 
@@ -1277,9 +1282,9 @@ namespace ProjectN
                 "Tab|다음 모듈 (명령판 위 탭)",
                 "C|공사 중인 모듈(또는 건설 모듈)을 고르고 = 공사 취소 (He-3 전액)",
                 "F|선외 활동 (에어록으로 나감)",
-                "유인 포탑 고르고 W|사수석 탑승 · A · S = 보조 모듈 Q · E 자리 (Lv3) · Z 동력 · X 해체",
+                "대형 포탑 고르고 W|사수석 탑승 · A · S = 보조 모듈 Q · E 자리 (Lv3) · Z 동력 · X 해체",
                 "Esc|강화 창 닫기 → 선택 해제 → 메뉴",
-                "#사수석 (유인 포탑)",
+                "#사수석 (대형 포탑)",
                 "마우스 · 좌클릭|조준 · 사격 (개틀링은 과열 주의 · 아래로 30°, 개틀링 22°)",
                 "미사일 포탑|원 안에 적을 넣으면 저절로 타겟팅 → 조준 완료 → 18발 (좌클릭 = 바로 발사)",
                 "우클릭|개틀링 집중 사격 · 레일건 급속 3연사 (재사용 12초) · 미사일 무유도 로켓 연사",
@@ -1297,7 +1302,7 @@ namespace ProjectN
                 "7 · 8 · 9|소모품: 나노 수리 키트 · 관통 탄창 · 비상 실드 셀",
                 "F (정비형 슈트)|겨눈 빈 자리·모듈 원격 건설·강화 (하늘색 테두리 · 숫자 키)",
                 "Q|다음 락온 표적",
-                "F|탑승·상호작용: 겨눈 사령부·유인 포탑에 타기 · 무기고 = 상점 (Tab 탭)",
+                "F|탑승·상호작용: 겨눈 사령부·대형 포탑에 타기 · 무기고 = 상점 (Tab 탭)",
                 "B|생명선 회수 (에어록으로 끌려가 탑승)",
                 "V|1인칭 ↔ 3인칭",
                 "#시험·화면",
@@ -1323,7 +1328,7 @@ namespace ProjectN
                 "동력|사령부가 만듦 (+ 보조 발전 모듈). 모자라면 우선순위 낮은 모듈부터 꺼짐",
                 "건설|건설 모듈의 기계팔이 시간을 들여 짓고 강화함. 레벨 = 확장 범위·동시 작업·속도 · 짓는 모듈을 절단기로 쏘면 2배",
                 "궤도|궤도 추진기가 지킴. 추진기가 다치면 궤도가 내려감",
-                "확장|사령부 사방과 위·아래로 모듈을 붙임 · 윗면엔 유인 포탑 1기",
+                "확장|사령부 사방과 위·아래로 모듈을 붙임 · 윗면엔 대형 포탑 1기",
                 "강화|요격·방어 모듈은 갈래를 골라 올림 (되돌릴 수 없음) · 그 밖은 레벨",
                 "사령부|사령부 강화 = 슈트·OR-15N 강화 단계 해금 (명령판 E·R 창에서 삼)",
             });
@@ -1332,7 +1337,9 @@ namespace ProjectN
                 "#전투",
                 "선외 활동|에어록 밖에서 직접 싸움. 적의 약점·함선 부위는 직접 쏴야 부서짐",
                 "사거리|무장마다 유효 사거리. 넘어도 쏠 수 있지만 피해가 줄어듦",
-                "유인 포탑|탑승 전엔 수납. 선외 활동 중 겨누고 F로 타면 전개",
+                "대형 포탑|안 타면 AI 사수가 피해 50%로 쏨. 선외 활동 중 겨누고 F(또는 콘솔)로 타면 100% · 보조 모듈 · 우클릭 기믹",
+                "지휘 링크 (T)|선외 활동·사수석·조종 중 T = 전술 뷰. 몸은 그 자리, 포탑·기체는 AI. 다시 T = 돌아감",
+                "전술 감속|전술 뷰(탑승 콘솔·지휘 링크) 동안 시간 50% (싱글)",
                 "슈트|적 탄에 깎임. 0이면 생명선 강제 회수 → 잠깐 선외 활동 불가",
                 "#OR-15N 교신",
                 "왼쪽 창|경고·알림을 OR-15N이 초상화로 말함 (초록 알림 · 노랑 주의 · 빨강 경고)",

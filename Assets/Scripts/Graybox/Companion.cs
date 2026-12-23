@@ -363,7 +363,7 @@ namespace ProjectN
             if (!hintGun && MannedTurret.Active != null && cam != null && cam.Boarded)
             {
                 hintGun = true;
-                Say("유인 포탑 설치 완료. 포탑을 고르고 W, 또는 선외 활동 중 포탑을 겨누고 F를 누르면 탑승해 전개합니다.", 6f);
+                Say("대형 포탑 설치 완료. 포탑을 고르고 W, 또는 선외 활동 중 포탑을 겨누고 F를 누르면 탑승해 전개합니다.", 6f);
                 return;
             }
             if (station.He3 >= 300f && now >= nextHe3Hint && t > 60f)

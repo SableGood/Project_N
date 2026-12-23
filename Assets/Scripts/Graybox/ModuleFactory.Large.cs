@@ -86,22 +86,27 @@ namespace ProjectN
         //  로컬 틀은 그대로라 몸체 만드는 코드는 바뀌지 않음 · 앞면(z1)이 하늘을 봄 (격납고 입구·드론 갑판·방벽 발생기)
         public const float UprightPillarLen = 5f;
         public static float LargeOut => UprightPillarLen + HangarH;   // 자리 안쪽 끝에서 바깥 면까지
+        // v121 붙는 높이: 기둥(붐)을 몸체 위 끝 가까이에 → 몸체가 붐 아래로 매달림 (사용자: 가운데가 붙어 위로 11m 솟은 몸체가 사령부 위 대형 포탑 사격각을 가림)
+        //  몸체 위 끝 = 붐 가운데 + UprightTopGap (2.6m · 사령부 윗면 4.8m보다 낮음) · 아래로 19.4m
+        public const float UprightTopGap = 2.6f;
+        public static float UprightAttachZ => HangarPillar + HangarLen - UprightTopGap;            // 기둥이 붙는 몸체 길이 자리 (로컬 z)
+        public static float UprightDrop => UprightAttachZ - (HangarPillar + HangarLen * 0.5f);    // 몸체 가운데가 붐보다 이만큼 아래 (8.4m)
         public static void PlaceUpright(Transform h, ModuleSlot slot)
         {
-            float hh = HangarH * 0.5f, zc = HangarPillar + HangarLen * 0.5f;
+            float hh = HangarH * 0.5f;
             Vector3 ax = slot.Axis;
             ax.y = 0f;
             ax = ax.sqrMagnitude > 1e-4f ? ax.normalized : Vector3.forward;
             h.localRotation = Quaternion.LookRotation(Vector3.up, -ax);
-            h.localPosition = slot.InnerEnd + ax * (UprightPillarLen + hh) - Vector3.up * zc;
+            h.localPosition = slot.InnerEnd + ax * (UprightPillarLen + hh) - Vector3.up * UprightAttachZ;   // v121 예전 = 몸체 가운데(zc)
         }
 
         public static void UprightPillar(Transform h, Material[] pm)
         {
-            float hh = HangarH * 0.5f, zc = HangarPillar + HangarLen * 0.5f;
-            Hull.Body("Pillar", h, new Vector3(0f, hh + UprightPillarLen * 0.5f, zc), Quaternion.identity, PrismSpec.Make(8, 1.4f, UprightPillarLen, UprightPillarLen / Hull.ModuleLength), pm, true);
-            Hull.Band("PillarBand", h, new Vector3(0f, hh + UprightPillarLen * 0.6f, zc), Quaternion.identity, PrismSpec.Make(8, 1.46f, 0.14f), whiteBand, false);
-            Hull.Band("PillarFoot", h, new Vector3(0f, hh + 0.2f, zc), Quaternion.identity, PrismSpec.Make(8, 2.2f, 0.4f), whiteBand, false);
+            float hh = HangarH * 0.5f, za = UprightAttachZ;   // v121 예전 = 몸체 가운데
+            Hull.Body("Pillar", h, new Vector3(0f, hh + UprightPillarLen * 0.5f, za), Quaternion.identity, PrismSpec.Make(8, 1.4f, UprightPillarLen, UprightPillarLen / Hull.ModuleLength), pm, true);
+            Hull.Band("PillarBand", h, new Vector3(0f, hh + UprightPillarLen * 0.6f, za), Quaternion.identity, PrismSpec.Make(8, 1.46f, 0.14f), whiteBand, false);
+            Hull.Band("PillarFoot", h, new Vector3(0f, hh + 0.2f, za), Quaternion.identity, PrismSpec.Make(8, 2.2f, 0.4f), whiteBand, false);
         }
 
         // 팔각 판 (앞·뒤 면 + 둘레 옆면): 칸의 앞을 막거나 정비 칸 안벽. 정거장 텍스처 밀도로 반복 · 가운데 상자 콜라이더
@@ -245,11 +250,13 @@ namespace ProjectN
                 SkinPart(h, "Crate", new Vector3(s * 3.4f, hh + 1.1f, zc - 2.5f), new Vector3(3.4f, 2.2f, 6.2f), Hull.Skin.Cargo, white);
                 SkinPart(h, "CrateS", new Vector3(s * 3.6f, hh + 0.8f, z0 + 3.2f), new Vector3(3f, 1.6f, 3.2f), Hull.Skin.Cargo, new Color(0.78f, 0.8f, 0.82f));
             }
-            SkinPart(h, "CranePost", new Vector3(0f, hh + 1.7f, zb + 1.5f), new Vector3(0.6f, 3.4f, 0.6f), Hull.Skin.Hazard, white);
-            SkinPart(h, "CraneBoom", new Vector3(0f, hh + 3.55f, zb + 3.2f), new Vector3(0.45f, 0.45f, 5.4f), Hull.Skin.Hazard, white);
-            GB.Prim(PrimitiveType.Cube, "CraneCable", h, new Vector3(0f, hh + 2.6f, zb + 5.5f), new Vector3(0.06f, 1.9f, 0.06f), GB.Lit(new Color(0.2f, 0.2f, 0.22f), 0.3f), default, false);
-            SkinPart(h, "CraneHook", new Vector3(0f, hh + 1.55f, zb + 5.5f), new Vector3(0.7f, 0.3f, 0.7f), Hull.Skin.PanelJunction, grey);
-            LampPart(h, "Beacon", new Vector3(0f, hh + 3.95f, zb + 1.5f), new Vector3(0.35f, 0.35f, 0.35f), green);
+            // v121 기둥이 위 끝으로 옮겨 가 기중기는 그 아래(예전 기둥 자리 쪽)로 · 기중기 끝이 위(하늘)를 봄
+            float zk = zc - 5f;
+            SkinPart(h, "CranePost", new Vector3(0f, hh + 1.7f, zk), new Vector3(0.6f, 3.4f, 0.6f), Hull.Skin.Hazard, white);
+            SkinPart(h, "CraneBoom", new Vector3(0f, hh + 3.55f, zk + 1.7f), new Vector3(0.45f, 0.45f, 5.4f), Hull.Skin.Hazard, white);
+            GB.Prim(PrimitiveType.Cube, "CraneCable", h, new Vector3(0f, hh + 2.6f, zk + 4f), new Vector3(0.06f, 1.9f, 0.06f), GB.Lit(new Color(0.2f, 0.2f, 0.22f), 0.3f), default, false);
+            SkinPart(h, "CraneHook", new Vector3(0f, hh + 1.55f, zk + 4f), new Vector3(0.7f, 0.3f, 0.7f), Hull.Skin.PanelJunction, grey);
+            LampPart(h, "Beacon", new Vector3(0f, hh + 3.95f, zk), new Vector3(0.35f, 0.35f, 0.35f), green);
             return r;
         }
 

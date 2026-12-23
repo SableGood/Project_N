@@ -167,8 +167,8 @@ namespace ProjectN
             float ad = player.AirlockDist;
             bool near = ad <= TetherPlayer.BoardRange;
             Text(new Rect(x, y, cw, lh), "정거장", label, HelmCol, TextAnchor.MiddleLeft);
-            if (orbit.Gunner) Text(new Rect(x, y, cw, lh), "사수석 · F 내리기", small, HelmDim, TextAnchor.MiddleRight);   // v057
-            else Text(new Rect(x, y, cw, lh), player.Reeling ? "생명선 회수 중" : $"에어록 {ad:0}m · B 회수", small, player.Reeling ? UpCol : near ? Accent : HelmDim, TextAnchor.MiddleRight);   // v058 탑승은 사령부를 겨누고 F
+            if (orbit.Gunner) Text(new Rect(x, y, cw, lh), "사수석 · F 내리기 · T 지휘", small, HelmDim, TextAnchor.MiddleRight);   // v057
+            else Text(new Rect(x, y, cw, lh), player.Reeling ? "생명선 회수 중" : $"에어록 {ad:0}m · B 회수 · T 지휘", small, player.Reeling ? UpCol : near ? Accent : HelmDim, TextAnchor.MiddleRight);   // v058 탑승은 사령부를 겨누고 F
             y += lh;
             StationSection core = station.Core;
             float hp01 = core.Hp01;
@@ -348,6 +348,7 @@ namespace ProjectN
                 else if (t.Charge01 > 0f) { a01 = t.Charge01; acol = Color.Lerp(GunCol, Color.white, t.Charge01); atx = $"충전 {t.Charge01 * 100f:0}%"; under = "충전 중"; uc = acol; }
                 else if (t.Cooldown01 < 1f) { a01 = t.Cooldown01; acol = GunDim; atx = $"재충전 {t.Cooldown01 * 100f:0}%"; under = "재충전 중"; uc = GunDim; }
                 else { a01 = 1f; atx = "발사 준비"; }
+                DrawRailMarks(k);   // v110 관통한 자리 표식
             }
             else
             {
@@ -386,7 +387,7 @@ namespace ProjectN
                 MannedTurret.Salvo ms = t.MissileState;
                 f01 = ms == MannedTurret.Salvo.Reload ? t.Cooldown01 : t.PodLeft / (float)MannedTurret.SalvoSize;
                 st = ms == MannedTurret.Salvo.Reload ? "재장전 중" : ms == MannedTurret.Salvo.Firing ? $"일제 사격 · 남은 {t.SalvoLeft}발"
-                    : ms == MannedTurret.Salvo.Complete ? "조준 완료" : ms == MannedTurret.Salvo.Locking ? $"타겟팅 {t.Locked.Count}/{t.MaxLocks} · 좌클릭 = 바로 발사" : "원 안에 적을 넣으면 저절로 타겟팅";
+                    : ms == MannedTurret.Salvo.Complete ? "조준 완료" : ms == MannedTurret.Salvo.Locking ? $"타겟팅 {t.Locked.Count}/{t.MaxLocks} · 좌클릭 = 일제 사격" : "원 안에 적을 넣어 잠금 → 좌클릭 발사";
             }
             else
             {
@@ -401,8 +402,41 @@ namespace ProjectN
             Text(new Rect(x, y, cw, lh), $"유효 사거리 {t.RangeM:0}m", small, HelmDim, TextAnchor.MiddleLeft);
             string rm = t.Kind == ModuleType.MannedGatling ? "우클릭 집중 사격" : t.Kind == ModuleType.MannedRail ? (t.Burst01 >= 1f ? "우클릭 급속 3연사" : $"급속 3연사 {t.Burst01 * 100f:0}%") : "우클릭 로켓 연사";
             rm += " · 휠 확대";
-            Text(new Rect(x, y, cw, lh), rm + " · F 내리기", small, HelmDim, TextAnchor.MiddleRight);
+            Text(new Rect(x, y, cw, lh), rm + " · F 내리기 · T 지휘", small, HelmDim, TextAnchor.MiddleRight);
             DrawAux(t, pr, k);
+        }
+
+        // v110 레일건 관통 표식: 맞은 자리마다 0.9초 동안 마름모 (처치 = 빨강 X) + 화면 위 '관통 ×n'
+        //  v112 표식이 맞은 적을 따라감 · 피해 숫자가 튀어 오름 (처음 크게 → 줄며 위로) · 1.2초
+        private void DrawRailMarks(float k)
+        {
+            var marks = MannedTurret.RailMarks;
+            for (int i = marks.Count - 1; i >= 0; i--) if (Time.time - marks[i].Time > 1.2f) marks.RemoveAt(i);
+            float th = Mathf.Max(1f, Mathf.Round(2f * k));
+            foreach (MannedTurret.RailMark m in marks)
+            {
+                if (!ScreenOf(m.Now, out Vector2 p)) continue;
+                float age = Time.time - m.Time, a = Mathf.Clamp01((1.2f - age) / 0.4f);
+                float sz = Mathf.Lerp(30f, 12f, Mathf.Clamp01(age / 0.2f)) * k * Mathf.Clamp(m.Size * 0.25f, 1f, 2.2f);
+                Color c = m.Kill ? new Color(Threat.r, Threat.g, Threat.b, a) : new Color(SelectCol.r, SelectCol.g, SelectCol.b, a);
+                if (age < 0.9f) Poly(p.x, p.y, sz, 4, Mathf.PI * 0.25f, c, th, 0f);
+                if (age < 0.06f) Poly(p.x, p.y, sz * 1.6f, 4, Mathf.PI * 0.25f, new Color(1f, 1f, 1f, 0.9f), th * 2f, 0f);   // 맞는 순간 흰 테
+                if (m.Dmg > 0f)
+                {
+                    float rise = Mathf.Sqrt(Mathf.Clamp01(age / 0.5f)) * 34f * k, pop = age < 0.08f ? 1.35f : 1f;
+                    Color dc = m.Kill ? new Color(1f, 0.55f, 0.3f, a) : new Color(1f, 0.97f, 0.8f, a);
+                    var r = new Rect(p.x - 80f * k, p.y - sz - uB * 1.6f * pop - rise, 160f * k, uB * 1.6f * pop);
+                    Text(r, $"{m.Dmg:0}", big, dc, TextAnchor.MiddleCenter);
+                }
+                if (m.Kill) Text(new Rect(p.x - 40f * k, p.y + sz, 80f * k, uS * 1.5f), "처치", small, c, TextAnchor.MiddleCenter);
+            }
+            float since = Time.time - MannedTurret.LastRailTime;
+            if (since < 1.2f && MannedTurret.LastRailHits > 0)
+            {
+                float a = Mathf.Clamp01((1.2f - since) / 0.4f);
+                float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+                Text(new Rect(cx - 200f * k, cy - Screen.height * 0.17f, 400f * k, uB * 1.4f), $"관통 ×{MannedTurret.LastRailHits}", big, new Color(SelectCol.r, SelectCol.g, SelectCol.b, a), TextAnchor.MiddleCenter);
+            }
         }
 
         // v061 레일건 우클릭 급속 3연사: 탄 세 칸 (쏘면 하나씩 꺼짐) + 준비 / 재사용 초 · 아래 얇은 막대
@@ -544,13 +578,15 @@ namespace ProjectN
             bool live = ms == MannedTurret.Salvo.Ready || ms == MannedTurret.Salvo.Locking;
             Color cc = ms == MannedTurret.Salvo.Reload ? new Color(1f, 1f, 1f, 0.12f) : ms == MannedTurret.Salvo.Locking ? new Color(GunCol.r, GunCol.g, GunCol.b, 0.75f) : new Color(GunCol.r, GunCol.g, GunCol.b, 0.4f);
             Poly(cx, cy, rl, 48, Time.time * (live ? 0.25f : 0f), cc, th, 6f * k);
-            if (ms == MannedTurret.Salvo.Locking)   // 잠금 창: 원 위 짧은 막대 (다 차면 조준 완료)
+            if (ms == MannedTurret.Salvo.Locking)   // v110 잠금은 계속 쌓이고, 좌클릭으로 직접 발사 (예전: 1.4초 창이 끝나면 저절로)
             {
                 float bw = rl * 0.8f, bh = Mathf.Max(2f, Mathf.Round(3f * k));
                 Rect br = new Rect(cx - bw * 0.5f, cy - rl - 14f * k, bw, bh);
                 Fill(br, new Color(1f, 1f, 1f, 0.15f));
-                Fill(new Rect(br.x, br.y, bw * t.LockWindow01, bh), GunCol);
-                Text(new Rect(cx - 140f * k, br.y - uS * 1.6f, 280f * k, uS * 1.5f), $"타겟팅 {t.Locked.Count}/{t.MaxLocks}", small, GunCol, TextAnchor.MiddleCenter);
+                Fill(new Rect(br.x, br.y, bw * Mathf.Clamp01(t.Locked.Count / (float)Mathf.Max(1, t.MaxLocks)), bh), GunCol);
+                Text(new Rect(cx - 160f * k, br.y - uS * 1.6f, 320f * k, uS * 1.5f), $"타겟팅 {t.Locked.Count}/{t.MaxLocks}", small, GunCol, TextAnchor.MiddleCenter);
+                float a = Mathf.Repeat(Time.time, 0.5f) < 0.3f ? 1f : 0.6f;
+                Text(new Rect(cx - 200f * k, cy + rl + 8f * k, 400f * k, uL * 1.5f), "좌클릭 = 일제 사격", label, new Color(Threat.r, Threat.g, Threat.b, a), TextAnchor.MiddleCenter);
             }
             foreach (KeyValuePair<Debris, float> kv in t.Acquiring)
             {

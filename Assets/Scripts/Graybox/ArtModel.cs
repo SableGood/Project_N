@@ -45,6 +45,7 @@ namespace ProjectN
                 case "panelDark": file = "panel_dark"; size = 8f; return true;
                 case "panelBand": file = "panel_band"; size = 4f; return true;
                 case "toon": file = "hero_smooth"; size = 4f; return true;
+                case "craftPanel": file = "craft_panel"; size = 64f * Hull.Px; return true;   // v114 함재기 F11·F15 판 무늬 (정거장 외벽 말투 · 1px = 5cm · 색은 재질 색으로 · station_kit.py)
             }
             file = null; size = 1f;
             return false;

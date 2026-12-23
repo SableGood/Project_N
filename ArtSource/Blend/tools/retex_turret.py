@@ -5,6 +5,7 @@
 #    1단계(A·B·C) 포인트 = 주황 #da5d0f (추진기 옆 줄무늬) · 강화판(A2·B2·C2) = 황토 #d39e42 (정거장 경고 띠)
 #    v059 강화판은 3단계용 파랑 #1d91e5 판(_t3)도 · 보조 모듈(AUX_1~6, aux_n_*)은 파랑만
 #  - 판 이음새·아래 그늘·리벳·작은 표시·때 (정거장 벽과 같은 그림 말투)
+#  - v114 끝에 station_kit.turrets()가 판(armor·armormid)·경고 띠·루버를 정거장 텍스처 조각으로 다시 그림 (사용자: 정거장과 따로 놂)
 # 사용: python3 retex_turret.py <code> <json> <tex dir>   (export_turret.py 끝에서 자동으로 부름)
 import sys, os, json, random
 import numpy as np
@@ -227,6 +228,8 @@ def make(code, json_path, texdir):
     mk2 = code.endswith('2') and not aux
     _make(code, j, texdir, BLUE if aux else OCHRE if mk2 else ORANGE, '')
     if mk2: _make(code, j, texdir, BLUE, '_t3')   # v059 3단계(Lv5): 노랑 → 파랑 (TurretModel이 _t3을 씀)
+    import station_kit   # v114 판·경고 띠·루버를 정거장 텍스처 조각으로 다시 (크기는 위에서 정한 그대로 · siderad는 그대로)
+    station_kit.turrets(texdir, code.lower() + '_')
 
 
 def _make(code, j, texdir, acc, suffix):

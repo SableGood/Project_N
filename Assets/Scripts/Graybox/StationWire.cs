@@ -121,7 +121,7 @@ namespace ProjectN
                 case ModuleType.DroneBay: return "드론 베이";
                 case ModuleType.MannedMissile:
                 case ModuleType.MannedGatling:
-                case ModuleType.MannedRail: return "유인 포탑";
+                case ModuleType.MannedRail: return "대형 포탑";
             }
             return "";
         }
@@ -315,7 +315,7 @@ namespace ProjectN
                 Quaternion ar = Hull.AxisRot(s.Axis);
                 float pl = ModuleFactory.UprightPillarLen;
                 Piece(p.root, "p", s.InnerEnd + s.Axis * (pl * 0.5f), ar, 8, 1.4f, pl, p.fill, p.line);
-                p.body = Piece(p.root, "b", s.InnerEnd + s.Axis * (pl + ModuleFactory.HangarH * 0.5f), Quaternion.identity, 8, ModuleFactory.HangarH * 0.55f, ModuleFactory.HangarLen, p.fill, p.line);
+                p.body = Piece(p.root, "b", s.InnerEnd + s.Axis * (pl + ModuleFactory.HangarH * 0.5f) - Vector3.up * ModuleFactory.UprightDrop, Quaternion.identity, 8, ModuleFactory.HangarH * 0.55f, ModuleFactory.HangarLen, p.fill, p.line);   // v121 몸체가 붐 아래로 매달림
                 p.halfLen = ModuleFactory.HangarLen * 0.5f;
                 p.radius = ModuleFactory.LargeOut;
             }

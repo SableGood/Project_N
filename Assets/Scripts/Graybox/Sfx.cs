@@ -92,6 +92,18 @@ namespace ProjectN
             D("mt.charge", 0.35f, 0.75f, 0.5f, 1, "UI/Machine_1");
             D("mt.gatling", 0.22f, 1.25f, 0f, 6, "Gun/Suppress_Light_Auto_1");
             D("mt.hatch", 0.40f, 0.90f, 0.3f, 1, "Tower/Turret_Deploy");
+            // v110 유인 포탑 새 소리 (Resources/Sound/MT · 합성한 임시 소리 — 같은 이름으로 바꿔 넣으면 됨) · 개틀링 연사 반복(gat_loop)은 MannedTurret이 직접 틂
+            D("mt.gat.spin", 0.45f, 1f, 0.3f, 1, "MT/gat_spin");
+            D("mt.gat.tail", 0.55f, 1f, 0.15f, 2, "MT/gat_tail");
+            D("mt.msl.launch", 0.55f, 1f, 0f, 6, "MT/msl_launch_1", "MT/msl_launch_2");
+            D("mt.exp", 0.65f, 1f, 0.04f, 5, "MT/exp_heavy_1", "MT/exp_heavy_2");
+            D("mt.rail.charge", 0.85f, 1f, 0.3f, 1, "MT/rail_charge");
+            D("mt.rail.fire", 0.9f, 1f, 0.1f, 2, "MT/rail_fire");
+            D("mt.rail.hit", 0.6f, 1f, 0f, 4, "MT/rail_hit");
+            D("mt.lock", 0.35f, 1f, 0.02f, 2, "MT/lock");
+            D("mt.hit.metal", 0.8f, 1f, 0.03f, 4, "MT/hit_metal_1", "MT/hit_metal_2", "MT/hit_metal_3");   // v112 철판 맞힘 (예광탄이 닿는 순간)
+            D("mt.kill", 0.85f, 1f, 0.06f, 3, "MT/kill_1", "MT/kill_2");   // v112 처치 (찌그러지며 부서짐)
+            D("craft.ab.ignite", 0.9f, 1f, 0.15f, 2, "Craft/ab_ignite");   // v117 애프터버너 점화 (반복 굉음 Craft/ab_loop은 Afterburner가 직접)
             D("hero.fire", 0.20f, 1.30f, 0.08f, 3, "Gun/Suppress_Light_Auto_1");
             D("hero.launch", 0.45f, 0.80f, 1f, 1, "Gun/ALA_Deploy");
             // UI·경보 (2D)
@@ -104,7 +116,8 @@ namespace ProjectN
             D("alarm", 0.22f, 1f, 1.5f, 1, "UI/Buzzers");
             defs["alarm"].Jitter = 0f;
             foreach (KeyValuePair<string, Def> kv in defs) if (kv.Key.StartsWith("fp.") || kv.Key == "mt.gatling" || kv.Key == "mt.missile" || kv.Key.StartsWith("hit.") || kv.Key.StartsWith("mt.hit")) kv.Value.Steal = true;   // v060 명중음도 빠지지 않게
-            foreach (string k in new[] { "exp.boss", "en.warpbig", "exp.big", "st.wreck" }) defs[k].MaxDist = 400f;
+            foreach (string k in new[] { "exp.boss", "en.warpbig", "exp.big", "st.wreck", "mt.exp", "mt.rail.fire", "mt.gat.tail" }) defs[k].MaxDist = 400f;
+            foreach (string k in new[] { "mt.msl.launch", "mt.exp", "mt.rail.hit", "mt.rail.fire", "mt.kill" }) defs[k].Steal = true;   // v110 일제 사격·관통에 소리가 빠지지 않게
         }
 
         private const int PoolSize = 32;

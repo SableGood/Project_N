@@ -30,7 +30,7 @@ namespace ProjectN
         public const int MaxLevel = 5;           // v016: 3→5 (자원·동력이 빡빡하다는 피드백)
         public static int MaxLevelOf(ModuleType t) => IsManned(t) ? MannedMaxLevel : IsLarge(t) ? LargeMaxLevel : MaxLevel;   // v060 유인 포탑은 3단계까지 · v066 대형 모듈도 3단계
         public const int MannedMaxLevel = 3, LargeMaxLevel = 3;
-        public const float StartHe3 = 180f;   // v066 250 → 180
+        public static float StartHe3 => Tuning.StartHe3;   // v066 250 → 180 · v108 CSV tuning
         // v042 궤도 감소 = 테더 대기 항력(Lv별) + 척추 모듈 수 × 0.14 + 곁가지 포드 수 × 0.08 (%/초, v040 개편안). 예전 고정 1.0
         public static readonly float[] TetherDrag = { 0.55f, 0.65f, 0.80f, 0.95f, 1.10f };
         public const float SpineMass = 0.14f, PodMass = 0.08f;
@@ -89,7 +89,7 @@ namespace ProjectN
                 Stat = new[] { 22f, 28f, 34f, 40f, 46f }, Range = new[] { 75f, 85f, 95f, 105f, 115f }, Rate = new[] { 2.5f, 3f, 3.5f, 4f, 4.5f }, Priority = 3 } },
             // v054 사령부: 탑승(정거장 운용) · 사방 확장의 뿌리 · 윗면 유인 포탑 자리. 부서지면 잔해로 남음(떨어져 나가지 않음). 강화 = OR-10N·슈트 강화 해금(v055)
             { ModuleType.Command, new ModuleDef {
-                Type = ModuleType.Command, Name = "사령부", Desc = "정거장의 심장: 동력 공급 · 탑승해 운용 · 사방 확장 · 윗면 유인 포탑. 부서지면 끝. 강화하면 동력 ↑ · OR-15N·슈트 강화 해금",
+                Type = ModuleType.Command, Name = "사령부", Desc = "정거장의 심장: 동력 공급 · 탑승해 운용 · 사방 확장 · 윗면 대형 포탑. 부서지면 끝. 강화하면 동력 ↑ · OR-15N·슈트 강화 해금",
                 Upgrade = new[] { 200, 320, 480, 650 }, Hp = new[] { 900f, 1050f, 1200f, 1350f, 1500f }, Power = new[] { 140f, 220f, 320f, 440f, 580f },   // v066 예전 코어의 동력 공급
                 Priority = -1, Fixed = true } },
             // v054 격납고: 주인공 기체 HERO01 (출격하면 정거장 둘레를 돌며 적을 쏨, 에너지가 바닥나면 돌아와 충전). Stat = 기체 초당 피해
@@ -114,13 +114,13 @@ namespace ProjectN
             // v054 유인 포탑 3종 (사령부 윗면 1기). v056 사람이 안 타면 수납(캐노피 열림·포드 접힘, 쏘지 않음) · 탑승해야 전개·사격
             //  미사일: Stat × 0.4 = 한 발 피해 (v058 18발 일제 사격) · Rate = 재장전(초) · Range / 개틀링: Stat = 한 발 · Rate = 초당 / 레일건: Stat = 한 발(관통) · Rate = 간격(초)
             { ModuleType.MannedMissile, new ModuleDef {
-                Type = ModuleType.MannedMissile, Name = "다중 추적 미사일 포탑", Desc = "3×3 포드 두 개. 조준점 둘레 원 안의 표적을 저절로 잠가 18발을 나눠 쏟아부음 (범위 피해)",
+                Type = ModuleType.MannedMissile, Name = "다중 추적 미사일 포탑", Desc = "3×3 포드 두 개. 조준점 둘레 원 안의 표적을 저절로 잠그고, 좌클릭하면 18발을 나눠 쏟아부음 (범위 피해)",
                 Build = 420, Upgrade = new[] { 320, 600, 600, 600 }, Hp = new[] { 650f, 850f, 1050f, 1050f, 1050f }, Power = new[] { 28f, 36f, 44f, 44f, 44f },   // v060 3단계 (예전 Lv1·3·5)
                 Stat = new[] { 55f, 75f, 100f, 100f, 100f }, Range = new[] { 150f, 170f, 190f, 190f, 190f }, Rate = new[] { 6f, 5f, 4f, 4f, 4f }, Priority = 3 } },
             { ModuleType.MannedGatling, new ModuleDef {
-                Type = ModuleType.MannedGatling, Name = "실탄 탄막 포탑", Desc = "쌍열 개틀링. 가까운 데브리·적·미사일을 빠르게 쓸어 냄",
+                Type = ModuleType.MannedGatling, Name = "실탄 탄막 포탑", Desc = "쌍열 개틀링. 초당 40~60발 예광탄 탄막으로 데브리·적·미사일을 쓸어 냄",
                 Build = 380, Upgrade = new[] { 300, 560, 560, 560 }, Hp = new[] { 700f, 900f, 1100f, 1100f, 1100f }, Power = new[] { 26f, 34f, 42f, 42f, 42f },   // v060 3단계 · 유효 사거리 150m부터
-                Stat = new[] { 8f, 10f, 12.5f, 12.5f, 12.5f }, Range = new[] { 150f, 160f, 170f, 170f, 170f }, Rate = new[] { 14f, 18f, 22f, 22f, 22f }, Priority = 3 } },
+                Stat = new[] { 3.5f, 4.5f, 5.8f, 5.8f, 5.8f }, Range = new[] { 150f, 160f, 170f, 170f, 170f }, Rate = new[] { 40f, 50f, 60f, 60f, 60f }, Priority = 3 } },   // v110 탄막: 초당 14~22 → 40~60발 · 초당 피해 112~275 → 140~348 (+25%)
             { ModuleType.MannedRail, new ModuleDef {
                 Type = ModuleType.MannedRail, Name = "대구경 레일건 포탑", Desc = "긴 쌍레일 포신. 1.5초 충전 뒤 일직선 위를 모두 관통 (큰 적·보스 먼저)",
                 Build = 460, Upgrade = new[] { 340, 640, 640, 640 }, Hp = new[] { 600f, 800f, 1000f, 1000f, 1000f }, Power = new[] { 32f, 40f, 48f, 48f, 48f },   // v060 3단계

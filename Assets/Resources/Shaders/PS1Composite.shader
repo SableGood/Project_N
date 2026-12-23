@@ -4,6 +4,9 @@
 //    → 읽은 값(리니어 빛)을 감마로 바꾼 뒤 겹치고 · 자르고 · 감마 그대로 냄 (_ToGamma = 리니어 프로젝트, v091: 리니어 포맷 RT도)
 //    v089 첫 판은 마지막에 리니어로 되돌려 화면이 어둡고 채도가 높았음 · _Retro 0이면 겹치기만
 //  · UI 그림(모듈 그림 · 적 그림 · 초상화)에도 씀: _HasBack 0 · 알파 그대로 · 섞기 = 알파 (C#이 _SrcBlend/_DstBlend를 넣음)
+//  · v119 정거장 화면은 '미리 곱한 알파'로 겹침 (바탕을 지운 색 _Clear를 빼고 · 리니어에서 겹친 뒤 감마로)
+//    예전 = 색 × 알파 → 더하기 이펙트(알파 0을 씀: 총구 섬광 · 레일건 빛줄기 · 불티 · 분사 불꽃)가 우주 배경 위에선 0이 돼 안 보이고
+//    정거장 모델과 겹친 곳(알파 1)에서만 보였음 (사용자 v118 확인). 알파가 0·1인 곳은 예전과 똑같음
 Shader "ProjectN/PS1Composite"
 {
     Properties
@@ -17,6 +20,7 @@ Shader "ProjectN/PS1Composite"
         _KeepAlpha ("Keep alpha", Float) = 0
         _Tint ("Tint (UI: GUI.color)", Color) = (1, 1, 1, 1)
         _ToGamma ("Texture is sRGB in linear project", Float) = 1
+        _Clear ("Scene clear color (RT space, rgb)", Vector) = (0, 0, 0, 0)
         _SrcBlend ("Src blend", Float) = 1
         _DstBlend ("Dst blend", Float) = 0
     }
@@ -43,6 +47,7 @@ Shader "ProjectN/PS1Composite"
             float _HasBack, _Retro, _Dither, _KeepAlpha;
             float4 _Tint;
             float _ToGamma;
+            float4 _Clear;
 
             float3 G(float3 c) { return _ToGamma > 0.5 ? LinearToGammaSpace(saturate(c)) : c; }
 
@@ -68,12 +73,15 @@ Shader "ProjectN/PS1Composite"
             float4 frag(v2f i) : SV_Target
             {
                 float4 m = tex2D(_MainTex, i.uv);
-                float3 c = G(m.rgb);
+                float3 c;
                 if (_HasBack > 0.5)
                 {
-                    float3 b = G(tex2D(_BackTex, i.uv).rgb);
-                    c = c * m.a + b * (1.0 - m.a);   // 예전 GUI.DrawTexture 알파 겹치기와 같게 (감마 공간)
+                    // v119 미리 곱한 알파: 바탕(지운 색 × 안 덮인 만큼)을 빼면 남는 게 정거장 화면이 더한 빛 → 그 위에 배경을 (1 - 알파)만큼
+                    float3 sc = max(m.rgb - _Clear.rgb * (1.0 - m.a), 0.0);
+                    float3 b = tex2D(_BackTex, i.uv).rgb;
+                    c = G(sc + b * (1.0 - m.a));
                 }
+                else c = G(m.rgb);
                 if (_Retro > 0.5)
                 {
                     int2 px = int2(floor(i.uv * _Grid.xy));

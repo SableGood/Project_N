@@ -186,7 +186,8 @@ namespace ProjectN
             return true;
         }
 
-        public const float He3Small = 1f, He3Chunk = 6f;   // v066 부순 데브리 He-3 (바로 지갑으로, 부딪혀 사라진 건 없음)
+        public static float He3Small => Tuning.DebrisHe3Small;   // v108 CSV tuning
+        public static float He3Chunk => Tuning.DebrisHe3Chunk;   // v066 부순 데브리 He-3 (바로 지갑으로, 부딪혀 사라진 건 없음)
         public void Toughen(float mul) { if (mul > 1f) { hp *= mul; maxHp *= mul; } }   // v069 무한 모드 내구도 배율
 
         protected virtual void Die()

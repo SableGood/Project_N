@@ -52,8 +52,8 @@ namespace ProjectN
                 slot.transform.SetParent(go.transform, false);
                 StationSection sec = ModuleFactory.Create(slot, t);
                 st.Unregister(sec);
-                // 격납고가 만든 HERO01 등 진열대 근처 따로 생긴 것도 같이 지우게
-                foreach (HeroShip h in Object.FindObjectsByType<HeroShip>(FindObjectsSortMode.None))
+                // 격납고가 만든 기체(HERO01 · v106 고른 함재기) 등 진열대 근처 따로 생긴 것도 같이 지우게
+                foreach (Craft h in Object.FindObjectsByType<Craft>(FindObjectsSortMode.None))
                     if ((h.transform.position - at).sqrMagnitude < 400f * 400f) h.transform.SetParent(go.transform, true);
                 foreach (MonoBehaviour mb in go.GetComponentsInChildren<MonoBehaviour>(true)) if (mb != null) mb.enabled = false;
                 foreach (Collider c in go.GetComponentsInChildren<Collider>(true)) c.enabled = false;

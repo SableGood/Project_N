@@ -320,6 +320,9 @@ namespace ProjectN
         }
 
         // ── 시험용 (F3·F4, GrayboxHUD) ──
+        // v106 테스트 비행: 시간 배율을 처음(1배)으로 (꺼 둔 채라 Start가 안 돌아 t0이 0이었음)
+        public void ResetClock() { t0 = Time.time; }
+
         public void TestNextEvent() { if (pending != null) pending.At = Mathf.Min(pending.At, Time.time + 5f); }
 
         public string TestSpawn()

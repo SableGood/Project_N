@@ -1,0 +1,9 @@
+Code,Spd,Acc,Turn,Hull,Fire,#이름
+HERO01,3,3,3,3,3,HERO01
+F04,3,3,4,3,3,ForwardSwept
+F10,3,3,3,2,2,Delta
+F11,1,1,1,4,5,Drift
+F15,5,5,1,2,4,Lancer
+F16,5,5,3,1,2,시안 16
+F20,3,3,5,3,3,시안 20
+F22,1,1,1,5,5,시안 22

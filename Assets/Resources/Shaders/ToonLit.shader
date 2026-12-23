@@ -4,6 +4,7 @@
 //  - 그늘은 주변광(SH, 해왕성 쪽이 푸름) + 해왕성 반사광(전역 _PN_FillDir·_PN_FillColor, GrayboxGame이 넣음, 한 단계)
 //  - 매끈할수록 작고 또렷한 반사점 · 밝은 쪽 가장자리에 옅은 테두리 빛 · 발광은 그대로 더함
 //  - 패스: UniversalForward · ShadowCaster · DepthOnly · DepthNormals (SSAO를 다시 켜도 되게)
+//  - v112 _HitFlash (0~1): 맞은 순간 하얗게 번쩍 (속성 블록으로 렌더러마다 · HitFlash.cs)
 Shader "ProjectN/ToonLit"
 {
     Properties
@@ -17,6 +18,7 @@ Shader "ProjectN/ToonLit"
         _EmissionMap ("Emission Map", 2D) = "white" {}
         _Cull ("Cull", Float) = 2
         _AlphaToMask ("Alpha To Mask", Float) = 0
+        _HitFlash ("Hit Flash", Range(0, 1)) = 0
     }
 
     SubShader
@@ -35,6 +37,7 @@ Shader "ProjectN/ToonLit"
             half _Metallic;
             half _Cull;
             half _AlphaToMask;
+            half _HitFlash;
         CBUFFER_END
 
         TEXTURE2D(_BaseMap);
@@ -154,6 +157,7 @@ Shader "ProjectN/ToonLit"
                 #if defined(_EMISSION)
                     col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
                 #endif
+                col = lerp(col, float3(1.15, 1.12, 1.05), saturate(_HitFlash));   // v112 맞은 순간 번쩍
                 return half4(col, albedo.a);
             }
             ENDHLSL

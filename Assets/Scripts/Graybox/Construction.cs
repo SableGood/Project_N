@@ -251,10 +251,38 @@ namespace ProjectN
                 a.weld.startColor = a.weld.endColor = wc;
                 if (now >= a.nextSpark)
                 {
-                    a.nextSpark = now + (now < j.BoostUntil ? 0.03f : 0.07f);
-                    PixelFx.Play(PixelFx.Hit, a.weldAt, Random.onUnitSphere + Vector3.up * 0.4f, 0.025f * Random.Range(0.8f, 1.3f), null, Random.Range(1.1f, 1.6f), 1f, Random.value < 0.5f ? Color.white : WeldCol);
+                    a.nextSpark = now + (now < j.BoostUntil ? 0.03f : 0.06f);
+                    Vector3 n = a.weldAt - j.Target.Center;
+                    WeldSparks(a.weldAt, n.sqrMagnitude > 1e-4f ? n.normalized : Vector3.up, now < j.BoostUntil);
                 }
             }
+        }
+
+        // v122 용접 불똥 (사용자: 건설·강화 불똥이 잘 안 보임 → 더 크고 강하게) — 2D 작은 그림 → 3D 도트 (FxGlow · 멀어도 점 몇 개는 보이게)
+        //  용접 자리 별 섬광 + 겉에서 튀어 나가는 불티 4~7줄(꼬리가 늘어짐) + 가끔 녹은 방울 + 깜빡이는 빛 · 서두름(부스트) = 더 많이
+        private float nextWeldLight;
+        private void WeldSparks(Vector3 p, Vector3 n, bool rush)
+        {
+            Color hot = new Color(1f, 0.97f, 0.8f), ember = new Color(1f, 0.45f, 0.08f, 0f);
+            float s = FxKit.S(p, 1.1f, 7f);
+            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p + n * 0.15f, Random.rotation, Vector3.one * s, Vector3.one * s * 0.4f, Color.white, new Color(WeldCol.r, WeldCol.g, WeldCol.b, 0f), 0.08f);
+            FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p + n * 0.15f, Random.rotation, Vector3.one * s * 0.45f, Vector3.one * s * 0.7f, hot, new Color(1f, 0.6f, 0.2f, 0f), 0.1f);
+            if (FxPiece.Crowded) return;
+            int k = Random.Range(4, 8) + (rush ? 3 : 0);
+            for (int i = 0; i < k; i++)
+            {
+                Vector3 d = FxKit.Cone(n, 70f);
+                float w = FxKit.S(p, 0.07f, 1.4f), l = FxKit.S(p, 0.8f, 6f);
+                FxPiece.Spawn(FxKit.Spike, FxKit.AddFlat, p, Quaternion.LookRotation(d), new Vector3(w, w, l), new Vector3(w * 0.7f, w * 0.7f, l * 0.5f),
+                    i % 3 == 0 ? Color.white : new Color(1f, 0.85f, 0.4f), ember, Random.Range(0.35f, 0.75f))?.Move(d * Random.Range(9f, 22f), 1.4f).Stretch();
+            }
+            if (Random.value < 0.35f)
+            {
+                float ds = FxKit.S(p, 0.16f, 2f);
+                FxPiece.Spawn(FxKit.Ico, FxKit.AddFlat, p, Random.rotation, Vector3.one * ds, Vector3.one * ds * 0.6f, new Color(1f, 0.8f, 0.35f), ember, Random.Range(0.7f, 1.1f))
+                    ?.Move(FxKit.Cone(n, 50f) * Random.Range(3f, 6f), 0.6f);
+            }
+            if (Time.time >= nextWeldLight) { nextWeldLight = Time.time + Random.Range(0.08f, 0.16f); FxLight.Pulse(p + n * 0.6f, WeldCol, 3.5f, 10f, 0.07f); }
         }
 
         private void MakeArms(StationSection b)
@@ -291,8 +319,8 @@ namespace ProjectN
                 a.weld = new GameObject("WeldBeam").AddComponent<LineRenderer>();
                 a.weld.useWorldSpace = true;
                 a.weld.positionCount = 2;
-                a.weld.startWidth = 0.14f;
-                a.weld.endWidth = 0.06f;
+                a.weld.startWidth = 0.22f;   // v122 굵게 (예전 0.14)
+                a.weld.endWidth = 0.1f;
                 BeamTex.Apply(a.weld, BeamTex.Style.Beam, WeldCol, 1.5f, 3f);
                 a.weld.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 a.weld.enabled = false;

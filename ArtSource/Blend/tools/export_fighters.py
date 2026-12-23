@@ -4,6 +4,7 @@
 #  - 시안 11 (11_Drift) · 시안 15 (15_Lancer): 재질마다 그림이 있지만 .blend에 묶인 그림이 전부 까만색 → v096 재질 뷰포트 색 그대로 (무늬 없는 칠)
 #  - 배율 ×6.3 (v099: 격납고에 맞춤 · 폭 ≤ 16m · HERO01 폭 15m)
 #  - 캐노피 유리 = glass · 분사구 = glow · Cavity = dark · 부품 = 오브젝트 하나 (게임이 이름으로 찾음: 무장 · 무장창 문 · 미사일 · 가변 추진기)
+#  - v114 내보낸 뒤 station_kit.fighters()가 정거장 말투로 바꿈 (F04·F10 아틀라스 견본 색 · F11·F15 재질 kind/col)
 #  실행: python ArtSource/Blend/tools/export_fighters.py  (numpy · Pillow)
 import io, os, sys
 import numpy as np
@@ -82,3 +83,5 @@ if __name__ == "__main__":
         bs.check_winding(g)
         bs.export(code, g, SCALE, lambda n: next((m for t in g.values() for m, _, _ in t if m["name"] == n), {"kind": "Bolted"})["kind"])
         if code in ATLAS: save_atlas(code, path)
+    import station_kit   # v114 정거장 말투로 (F04·F10 견본 색 + 판 무늬 · F11·F15 재질 → craftPanel)
+    station_kit.fighters(bs.OUT)

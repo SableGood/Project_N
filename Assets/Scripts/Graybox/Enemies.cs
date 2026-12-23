@@ -75,10 +75,10 @@ namespace ProjectN
         public const int PlasmaBurst = 5;
 
         // 경과 시간 배율 (T: 분, 1분까지는 1)
-        public static float HpMul(float sec) => 1f + 0.10f * Mathf.Max(0f, sec / 60f - 1f);
+        public static float HpMul(float sec) => 1f + Tuning.EnemyHpPerMin * Mathf.Max(0f, sec / 60f - 1f);   // v108 CSV tuning
         // v042 함선 부위(EN05·06)는 시간 배율을 70%만 (저격으로 끊을 수 있게)
         public static float PartMul(float hpMul) => 1f + (hpMul - 1f) * 0.7f;
-        public static float DmgMul(float sec) => 1f + 0.06f * Mathf.Max(0f, sec / 60f - 1f);
+        public static float DmgMul(float sec) => 1f + Tuning.EnemyDmgPerMin * Mathf.Max(0f, sec / 60f - 1f);
     }
 
     // 약점(-1)·포격함 부위(0~2) 콜라이더. 1인칭 사격만 이걸 봄 (포탑은 레이를 안 씀 → 본체 ×1.0)
@@ -1807,6 +1807,12 @@ namespace ProjectN
             bool live = !station.Dead && !Stunned;   // v059 EMP
             TetherPlayer pl = TetherPlayer.Main;
             bool plNear = live && inRange && pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < EnemyDefs.CiwsRange * EnemyDefs.CiwsRange;
+            // v107 CIWS 표적: 선외 활동 플레이어 먼저 · 없으면 가까운 함재기 (사거리 ×1.8 · 은신이면 안 봄)
+            HangarModule ciwsCraft = HangarModule.Targetable;
+            bool craftNear = live && inRange && !plNear && ciwsCraft != null && (ciwsCraft.ShipPos - Pos).sqrMagnitude < EnemyDefs.CiwsRange * EnemyDefs.CiwsRange * 3.24f;
+            Vector3 ciwsPos = plNear ? pl.transform.position : craftNear ? ciwsCraft.ShipPos : Vector3.zero;
+            Vector3 ciwsVel = plNear ? pl.Velocity : craftNear ? ciwsCraft.Velocity : Vector3.zero;
+            bool ciwsOn = plNear || craftNear;
 
             // 포탑 조준: 스윕 주포 · 부포(겨눈 곳) · CIWS(가까운 1인칭 플레이어) · 나머지는 정거장 쪽으로 천천히
             Vector3 sweepP = sweepState == 2 ? Vector3.Lerp(sweepA, sweepB, Mathf.Clamp01(sweepT)) : sweepState == 1 ? sweepA : c;
@@ -1817,7 +1823,7 @@ namespace ProjectN
                 if (r == null || partHp[i] <= 0f) continue;
                 if (i == sweepGun && sweepState != 0) Aim(r, sweepP, sweepState == 2 ? 120f : 40f, dt);
                 else if (i >= SecFR && i <= SecAL && secLeft[i - SecFR] > 0) Aim(r, secAim[i - SecFR], 60f, dt);
-                else if (i >= CiwsR && plNear) Aim(r, pl.transform.position, 140f, dt);
+                else if (i >= CiwsR && ciwsOn) Aim(r, ciwsPos, 140f, dt);
                 else Aim(r, c, 25f, dt);
             }
             Sweep(dt, live, c);
@@ -1836,14 +1842,14 @@ namespace ProjectN
             // CIWS: 가까운 1인칭 플레이어에 6연사
             for (int k = 0; k < 2; k++)
             {
-                if (partHp[CiwsR + k] <= 0f || !plNear) { ciwsLeft[k] = 0; continue; }
+                if (partHp[CiwsR + k] <= 0f || !ciwsOn) { ciwsLeft[k] = 0; continue; }
                 if (ciwsLeft[k] == 0 && now >= nextCiws[k]) { ciwsLeft[k] = EnemyDefs.CiwsBurst; ciwsShot[k] = now + 0.3f; nextCiws[k] = now + EnemyDefs.CiwsEvery; }
                 if (ciwsLeft[k] > 0 && now >= ciwsShot[k])
                 {
                     ciwsLeft[k]--;
                     ciwsShot[k] = now + 0.11f;
                     Vector3 mz = Muzzle(CiwsR + k);
-                    Vector3 lead = pl.transform.position + pl.Velocity * (Vector3.Distance(mz, pl.transform.position) / EnemyDefs.BoltSpeed);
+                    Vector3 lead = ciwsPos + ciwsVel * Mathf.Min(1.5f, Vector3.Distance(mz, ciwsPos) / EnemyDefs.BoltSpeed);
                     EnemyShot.Bolt(station, mz, (lead + Random.insideUnitSphere * 1.4f) - mz, EnemyDefs.CiwsDamage * DmgMul, 2f);
                 }
             }
@@ -2242,7 +2248,7 @@ namespace ProjectN
 
         private static readonly Color Trail = new Color(1f, 0.62f, 0.25f);
         private EnemyBattlecruiser mother;
-        private bool hadMother, hunting;
+        private bool hadMother, hunting, huntCraft;   // v107 huntCraft = 조종 중인 함재기를 쫓음
         private int state = 1, shotsLeft;   // 0 캐터펄트 · 1 접근 · 2 소사 · 3 이탈 · 4 사출 직후
         private float stateEnd, nextShot, nextTrail, rideT, rideTime = 1.4f;
         private Vector3 launchVel, breakDir, rideA, rideB;
@@ -2280,6 +2286,8 @@ namespace ProjectN
             if (guns.Count == 0) guns.Add(new Vector3(0f, 0f, 2f));
         }
 
+        public const float CraftHuntRange = 260f, CraftHuntChance = 0.5f;   // v107
+
         public void SelfDestruct()
         {
             if (hp <= 0f) return;
@@ -2293,6 +2301,16 @@ namespace ProjectN
         {
             TetherPlayer pl = TetherPlayer.Main;
             if (hunting && pl != null) return pl.transform.position;
+            if (huntCraft)
+            {
+                HangarModule hc = HangarModule.Targetable;   // 은신하거나 내리면 놓침 → 정거장으로
+                if (hc != null)
+                {
+                    float tt = Vector3.Distance(Pos, hc.ShipPos) / EnemyDefs.PlasmaSpeed;
+                    return hc.ShipPos + hc.Velocity * Mathf.Min(tt, 1.5f);   // 리드
+                }
+                huntCraft = false;
+            }
             if (target == null || target.State == SectionState.Lost) target = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Command);
             return target != null ? target.Center : station.transform.position;
         }
@@ -2301,8 +2319,10 @@ namespace ProjectN
         {
             TetherPlayer pl = TetherPlayer.Main;
             hunting = pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < 90f * 90f && Random.value < 0.35f;
+            HangarModule hc = HangarModule.Targetable;
+            huntCraft = !hunting && hc != null && (hc.ShipPos - Pos).sqrMagnitude < CraftHuntRange * CraftHuntRange && Random.value < CraftHuntChance;
             target = null;
-            if (!hunting)
+            if (!hunting && !huntCraft)
             {
                 // 모듈 중 무작위 (요격·방어 먼저)
                 var pool = new List<StationSection>();
@@ -2564,6 +2584,15 @@ namespace ProjectN
                 else { pl.TakeHit(dmg, p); Destroy(gameObject); }
                 return;
             }
+            // v107 조종 중인 함재기도 맞음 (은신 중이어도 · Drift 앵커 정면 방어막이면 사그라짐)
+            HangarModule hc = HangarModule.Hittable;
+            if (hc != null && SegDist(p, p + step, hc.ShipPos) < hc.HitRadius + (rocket ? 1.2f : 0.4f))
+            {
+                if (hc.ShieldBlocks(p)) { Fizzle(); return; }
+                if (rocket) Explode(p);
+                else { hc.TakeHit(dmg, p); GrayboxFx.Burst(p, 0.3f, burstColor); Destroy(gameObject); }
+                return;
+            }
             if (rocket && (aim - p).sqrMagnitude < 1f) { Explode(p); return; }
             if (rb != null) { rb.MovePosition(p + step); if (vel.sqrMagnitude > 0.01f) rb.MoveRotation(Quaternion.LookRotation(vel)); }
             else { transform.position = p + step; if (vel.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(vel); }
@@ -2586,6 +2615,12 @@ namespace ProjectN
             }
             TetherPlayer pl = TetherPlayer.Main;
             if (pl != null && (pl.transform.position - at).sqrMagnitude < EnemyDefs.RocketRadius * EnemyDefs.RocketRadius) pl.TakeHit(dmg, at);
+            HangarModule hc = HangarModule.Hittable;   // v107 함재기
+            if (hc != null)
+            {
+                float rr = EnemyDefs.RocketRadius + hc.HitRadius;
+                if ((hc.ShipPos - at).sqrMagnitude < rr * rr) hc.TakeHit(dmg, at);
+            }
             Destroy(gameObject);
         }
 

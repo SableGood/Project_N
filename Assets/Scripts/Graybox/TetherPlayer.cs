@@ -117,7 +117,7 @@ namespace ProjectN
         public Vector3 BackPoint => Anim != null ? Anim.BackPoint : transform.TransformPoint(new Vector3(0f, 0.05f, -0.3f));   // v036 배낭 아래 회색 받침 (생명선 연결) · v041 몸 움직임을 따라감
         public PlayerAnim Anim { get; set; }   // v041 3인칭 움직임 (PlayerAnim이 스스로 등록)
         public bool FirstPerson => cam != null && cam.FirstPerson;
-        public bool Eva => cam != null && cam.Eva;   // v055 선외 활동 중 (1인칭·3인칭) — 적이 노리고 슈트가 맞는 건 이때만
+        public bool Eva => cam != null && (cam.Eva || cam.LinkedEva);   // v055 선외 활동 중 (1인칭·3인칭) — 적이 노리고 슈트가 맞는 건 이때만 · v109 지휘 링크 중에도 몸은 밖
         public bool Reeling { get; private set; }    // v055 생명선 회수로 에어록에 끌려 들어가는 중
         public const float BoardRange = 25f, ReelSpeed = 28f;
         public float AirlockDist => station != null ? Vector3.Distance(transform.position, station.TetherAnchor.position) : 0f;
@@ -184,6 +184,7 @@ namespace ProjectN
         public void RequestEva()
         {
             if (cam == null || !cam.Boarded || cam.Switching || station == null || station.Dead) return;
+            if (cam.Linked) { cam.EndLink(); return; }   // v109 지휘 링크 중: 콘솔 '선외 활동' = 돌아가기
             if (cam.EvaLocked)
             {
                 Alerts.Push($"슈트 정비 중 · {cam.EvaLockUntil - Time.time:0}초 뒤 선외 활동 가능", new Color(1f, 0.7f, 0.35f), 1.6f);
@@ -204,7 +205,7 @@ namespace ProjectN
         public bool TryGunner(MannedTurret t)
         {
             if (cam == null || !cam.Eva || cam.Switching || Reeling) return false;
-            string why = t == null ? "유인 포탑이 없음 · 사령부 윗면에 지을 수 있음" : !t.Live ? "유인 포탑 작동 불가 (손상·동력)" : null;
+            string why = t == null ? "대형 포탑이 없음 · 사령부 윗면에 지을 수 있음" : !t.Live ? "대형 포탑 작동 불가 (손상·동력)" : null;
             if (why != null) { Alerts.Push(why, new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
             if (!cam.RequestMode(OrbitCamera.View.Gun)) return false;
             gunFromBoard = false;
@@ -228,6 +229,7 @@ namespace ProjectN
             if (cam == null || cam.Switching || Reeling || !(cam.Boarded || cam.Eva) || station == null || station.Dead) return false;
             string why = hg == null ? "격납고가 없음" : hg.BoardBlock;
             if (why != null) { Alerts.Push(why, new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
+            if (cam.Linked) { LinkDeny(); return false; }   // v109
             heroFromBoard = cam.Boarded;
             if (!hg.Board()) return false;
             cam.RequestMode(OrbitCamera.View.Pilot);
@@ -239,15 +241,45 @@ namespace ProjectN
         {
             if (cam == null) return;
             heroExitTo = heroFromBoard || forced || station == null || station.Dead ? OrbitCamera.View.Board : cam.LastEva;
+            if (cam.Linked && cam.LinkFrom == OrbitCamera.View.Pilot)
+            {
+                // v109 지휘 링크 중에 기체가 착함·손실 → 링크만 풀림 (사령부 안)
+                cam.DropLink(false);
+                Alerts.Push("지휘 링크 끝 · 기체 착함 → 사령부", new Color(0.45f, 0.9f, 1f), 2f);
+                return;
+            }
             if (cam.Piloting && !cam.Switching) cam.RequestMode(heroExitTo);   // 바뀌는 중이면 Update가 다시
         }
         public bool BoardTurret(MannedTurret t)
         {
             if (cam == null || !cam.Boarded || cam.Switching) return false;
-            if (t == null || !t.Live) { Alerts.Push("유인 포탑 작동 불가 (손상·동력)", new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
+            if (cam.Linked) { LinkDeny(); return false; }   // v109
+            if (t == null || !t.Live) { Alerts.Push("대형 포탑 작동 불가 (손상·동력)", new Color(1f, 0.7f, 0.35f), 1.6f); Sfx.Play("ui.deny"); return false; }
             if (!cam.RequestMode(OrbitCamera.View.Gun)) return false;
             gunFromBoard = true;
             return true;
+        }
+
+        // v109 지휘 링크 중엔 콘솔에서 다른 자리(포탑·기체)로 못 감
+        private static void LinkDeny()
+        {
+            Alerts.Push("지휘 링크 중 · T(또는 F)로 돌아간 뒤", new Color(1f, 0.7f, 0.35f), 1.6f);
+            Sfx.Play("ui.deny");
+        }
+
+        // v109 지휘 링크가 풀림 (돌아갈 곳이 없어짐 · 슈트 한계): 밖에 남았던 몸은 사령부 안으로
+        public void OnLinkDropped(OrbitCamera.View from, bool forced)
+        {
+            if (from != OrbitCamera.View.Fp && from != OrbitCamera.View.Tp) return;
+            Reeling = false;
+            charging = false;
+            tanVel = Vector3.zero;
+            if (bodyCol == null) bodyCol = GetComponent<Collider>();
+            if (bodyCol != null) bodyCol.enabled = false;
+            rb.position = ParkPos;
+            transform.position = ParkPos;
+            rp = null;
+            if (forced) cam.LockEva(Mathf.Max(1f, recallLock - Upgrades.RecallLockCut));
         }
 
         private void StartReel(bool forced)
@@ -287,6 +319,14 @@ namespace ProjectN
             bool outNow = v == OrbitCamera.View.Fp || v == OrbitCamera.View.Tp;
             bool outBefore = old == OrbitCamera.View.Fp || old == OrbitCamera.View.Tp;
             if (bodyCol == null) bodyCol = GetComponent<Collider>();
+            if (cam.LinkSwitch && (outNow || outBefore))
+            {
+                // v109 지휘 링크: 몸은 밖 그 자리 그대로 (충돌·생명선 유지) · 전술 뷰는 몸이 있는 쪽에서 시작
+                charging = false;
+                tanVel = Vector3.zero;
+                if (v == OrbitCamera.View.Board) ResetFrame();
+                return;
+            }
             if (outNow && !outBefore)
             {
                 // 에어록에서 나감: 에어록 앞 2.5m, 바깥을 봄 · v057 포탑에서 내림: 캐노피 옆, 보던 쪽
@@ -418,7 +458,7 @@ namespace ProjectN
                     else if (AimArmory != null) AimArmory.Use(this);
                     else if (AimHub != null) cam.RequestMode(OrbitCamera.View.Board);
                     else if (AimBuild != null) RemoteBuild.Toggle(AimBuild);   // v069 정비형 원격 건설 (C → F)
-                    else { Alerts.Push("F 탑승: 사령부·유인 포탑·격납고를 가까이에서 겨눔 · 무기고 = 보급·상점 · B = 생명선 회수", new Color(0.45f, 0.9f, 1f), 1.8f); Sfx.Play("ui.deny"); }
+                    else { Alerts.Push("F 탑승: 사령부·대형 포탑·격납고를 가까이에서 겨눔 · 무기고 = 보급·상점 · B = 생명선 회수", new Color(0.45f, 0.9f, 1f), 1.8f); Sfx.Play("ui.deny"); }
                 }
                 else if (!Reeling && !cam.Switching && GB.Pressed(Key.B)) RequestBoard();
                 RemoteBuild.Tick(this, station);
@@ -495,7 +535,8 @@ namespace ProjectN
             }
             // v055 탑승·사수: 몸은 사령부 안 (보이지 않음, 충돌 끔) · 탑승 카메라 방향만 정거장 둘레를 돎
             tanVel = Vector3.zero;
-            rb.MovePosition(ParkPos);
+            if (!cam.LinkedEva) rb.MovePosition(ParkPos);   // v109 지휘 링크 중엔 몸이 밖 그 자리
+            dt /= Mathf.Max(0.05f, Time.timeScale);   // v109 탑승 카메라 이동은 실제 시간 (전술 감속에도 같은 빠르기)
             if (!cam.Boarded || GrayboxHUD.Paused) { dragMove = Vector3.zero; boardVel = Vector3.zero; return; }
             Vector3 n = -(frame * Vector3.forward);
             Vector3 f = frame * Vector3.up, r = frame * Vector3.right;
@@ -581,7 +622,7 @@ namespace ProjectN
         void LateUpdate()
         {
             if (station == null) return;
-            if (cam.Eva) { rope.enabled = !RocheCinematic.CamOn && !DeployCinematic.CamOn; if (rope.enabled) DrawLifeline(); }   // v055 생명선은 선외 활동 중에만 · v077 컷씬 동안은 숨김
+            if (Eva) { rope.enabled = !RocheCinematic.CamOn && !DeployCinematic.CamOn; if (rope.enabled) DrawLifeline(); }   // v109 지휘 링크 중에도   // v055 생명선은 선외 활동 중에만 · v077 컷씬 동안은 숨김
             else { rope.enabled = false; rp = null; }
             beam.enabled = Repairing;
             if (cam.Boarded && Selected != null)
@@ -860,6 +901,13 @@ namespace ProjectN
             // 생명선 강제 회수: 에어록으로 끌려가 탑승, 잠깐 선외 활동 불가, 슈트는 다시 가득
             SuitHp = SuitMax;
             Recalls++;
+            if (cam.LinkedEva)
+            {
+                // v109 지휘 링크 중: 이미 전술 뷰 → 몸만 사령부로 (링크 풀림)
+                cam.DropLink(true);
+                Comms.Say("경고: 슈트 한계. 생명선을 강제 회수했습니다. 지휘 링크 해제.", CommsKind.Alert, 4f);
+                return;
+            }
             StartReel(true);
         }
 

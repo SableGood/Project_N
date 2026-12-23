@@ -48,7 +48,11 @@ namespace ProjectN
                 int alive = 0;
                 foreach (Debris o in Debris.All) if (o != null && o.Alive && o.Kind == TargetKind.Enemy) alive++;
                 EnemyDef drone = System.Array.Find(EnemyDefs.All, e => e.Id == 1);
-                if (alive < 4 && drone != null) spawner.TestEnemy(drone, 3, false, Vector3.zero);
+                if (alive < 4 && drone != null)
+                {
+                    spawner.ResetClock();   // v106 체력·피해 배율 1배 (메뉴에 있던 시간만큼 커지던 것)
+                    spawner.TestEnemy(drone, 3, false, Vector3.zero);
+                }
             }
         }
 

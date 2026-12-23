@@ -150,7 +150,9 @@ namespace ProjectN
             int hidden = (1 << GB.WireLayer) | (1 << GB.IconLayer);   // 실루엣 복제·테크 트리 아이콘 무대는 안 그림
             cam.cullingMask = hybrid ? ~((1 << GB.BackdropLayer) | hidden) : ~hidden;
             // MSAA면 외곽 픽셀이 바탕색과 섞이므로 검정 투명으로 (어두운 우주 위에서 가장 자연스러움)
-            cam.backgroundColor = hybrid ? (msaa > 1 ? new Color(0f, 0f, 0f, 0f) : new Color(space.r, space.g, space.b, 0f)) : space;
+            //  v119 MSAA가 없어도 검정 투명 — 합성이 '미리 곱한 알파'(정거장 화면 + 배경 × (1 - 알파))라 바탕 색이 남으면 우주에 얹힘
+            //   (8비트 리니어 RT라 어두운 우주색은 정확히 못 담겨 빼도 남음 → 아예 0으로)
+            cam.backgroundColor = hybrid ? new Color(0f, 0f, 0f, 0f) : space;
             bdCam.enabled = hybrid;
 
             if (!On)
@@ -211,6 +213,9 @@ namespace ProjectN
                 ps1Mat.SetFloat("_Retro", GameSettings.Retro ? 1f : 0f);
                 ps1Mat.SetVector("_Grid", new Vector4(rt.width, rt.height, 0f, 0f));
                 ps1Mat.SetFloat("_ToGamma", ToGamma(rt) ? 1f : 0f);   // v089b IMGUI는 감마로 씀
+                // v119 정거장 RT를 지운 색 (지금은 늘 검정 투명 = 0 · 혹시 바뀌어도 셰이더가 빼고 '미리 곱한 알파'로 겹침 → 더하기 이펙트가 우주 배경 위에서도 보임)
+                Color bg = cam.backgroundColor;
+                ps1Mat.SetVector("_Clear", ToGamma(rt) ? (Vector4)bg.linear : (Vector4)bg);
                 Graphics.DrawTexture(full, rt, ps1Mat);
                 return;
             }

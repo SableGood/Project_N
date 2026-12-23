@@ -1,13 +1,16 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace ProjectN
 {
     // v103 함재기 고유 스킬 (R) — 기획: 프로젝트 문서 fighter-lineup
-    //  ForwardSwept 벡터 드리프트: 4초 · 비행 보조를 끄고 관성 그대로 미끄러지며 기수만 돌림 (선회 ×1.8) · 고정 무장 퍼짐 30% · 탄속 ×1.3 · 재사용 10초
+    //  ForwardSwept 요격 일제 사격 (v120 · 예전 벡터 드리프트 — 사용자: 용도는 알겠는데 의미가 애매 · 요격기답게 → 선택지 중 '요격 미사일 일제 사격' 고름)
+    //    R 누르는 동안: 조준 둘레 원(22°) 안 적·적 로켓을 하나씩 잠금 (0.3초 · 최대 6) → 떼면(또는 5초) 날개 밑에서 고속 요격 미사일(230m/s) 6발 모두 (v122 잠근 표적에 고르게 · 하나면 6발 다)
+    //    한 발 = 격납고 Stat × 1.3 × 1.6 · 폭발 4m · 재사용 12초 · 잠근 게 없으면 재사용 없이 취소 (수치 = Tuning Volley*)
     //  Delta 콜드 스트라이크: 은신(분사구 끔 · 제자리) → 무장창이 열리고 대형 크루즈 미사일 → 카메라가 미사일로 넘어가 마우스로 직접 유도 (14초)
     //                        닿으면 큰 피해 (기본 초당 피해 × 14 · 약점 ×2 · 반경 26m) → 카메라가 돌아오고 문이 닫힘 · 재사용 25초 (미사일 다시 실림)
-    //  Drift 앵커 모드: 켜고 끔 · 가변 추진기가 아래로 90° 돌며 공중에 고정 (선회 60%) · 정면 방어막(받는 충돌 피해 40%) · 터렛 발열 −40% · 연사 ×1.5
+    //  Drift 앵커 모드: 켜고 끔 · 가변 추진기가 아래로 90° 돌며 공중에 고정 (선회 60% → v116 ×2: 포탑처럼 빠르게 겨눔) · 정면 방어막(받는 충돌 피해 40%) · 터렛 발열 −40% · 연사 ×1.5
     //  Lancer 돌파: 5초 · 가속 +20% · 순항 +15% · 선회 −50% · 부딪힌 일반 적·데브리를 부숨 (보스 빼고) → 부술 때마다 과열 풀림 + 다음 한 발 ×2 · 재사용 12초
     //  HERO01 = 스킬 없음 (링 부스터는 연출만)
     public partial class HangarModule
@@ -31,31 +34,43 @@ namespace ProjectN
         private string Code => ship != null && ship.Def != null ? ship.Def.Code : null;
 
         // 조종·사격이 읽는 배율
-        private bool DriftOn => skillOn && Code == "F04";
         private bool Anchored => skillOn && Code == "F11";
         private bool Breaking => skillOn && Code == "F15";
-        private float SkillTurnMul => DriftOn ? 1.8f : Anchored ? 0.6f : Breaking ? 0.5f : 1f;
-        private float SkillAccelMul => Breaking ? 1.2f : 1f;
-        private float SkillSpeedMul => Breaking ? 1.15f : 1f;
-        private float SkillSpreadMul => DriftOn ? 0.3f : 1f;
-        private float SkillShotSpeedMul => DriftOn ? 1.3f : 1f;
-        private float SkillRateMul => Anchored ? 1.5f : 1f;
-        private float SkillHeatMul => Anchored ? 0.6f : 1f;
-        public float HullTakenMul => Anchored ? 0.4f : 1f;
+        // v108 수치 = Tuning (CSV tuning)
+        private float SkillTurnMul => Anchored ? Tuning.AnchorTurnMul : Breaking ? Tuning.BreachTurnMul : 1f;
+        private float SkillAccelMul => Breaking ? Tuning.BreachAccelMul : 1f;
+        private float SkillSpeedMul => Breaking ? Tuning.BreachSpeedMul : 1f;
 
+        // v120 ForwardSwept 요격 일제 사격 (HUD가 읽음)
+        private readonly List<Debris> volleyLocks = new List<Debris>(), volleyPlan = new List<Debris>(), volleyDrop = new List<Debris>();
+        private readonly Dictionary<Debris, float> volleyAcq = new Dictionary<Debris, float>();
+        private float volleyNext;
+        private int volleyIx;
+        public bool VolleyLocking => skillOn && Code == "F04";
+        public IReadOnlyList<Debris> VolleyLocks => volleyLocks;
+        public IReadOnlyDictionary<Debris, float> VolleyAcquiring => volleyAcq;
+        public static int VolleyMax => Mathf.Clamp(Mathf.RoundToInt(Tuning.VolleyMaxLocks), 1, 12);
+        private float SkillRateMul => Anchored ? Tuning.AnchorRateMul : 1f;
+        private float SkillHeatMul => Anchored ? Tuning.AnchorHeatMul : 1f;
+
+        // 탑승·귀환 때 스킬 끔 · v106 재사용 대기는 남김 (다시 타면 초기화되던 것) · 쓰는 중이었으면 그 재사용을 걸어 둠
         private void ResetSkill()
         {
+            if (skillOn && Code != null && Code != "F11") skillReadyAt = Mathf.Max(skillReadyAt, Time.time + SkillCooldown(Code));
             skillOn = false;
-            skillReadyAt = 0f;
             ramBonus = 0;
+            volleyLocks.Clear(); volleyPlan.Clear(); volleyAcq.Clear();   // v120
             if (guided != null) Destroy(guided.gameObject);
             guided = null;
             bayT = anchorT = 0f;
             if (ship != null) ship.SetBay(0f);
             if (ship is FighterShip fs) { fs.SetNacelles(0f); fs.SetShield(0f); }
-            if (missilePart != null) missilePart.SetActive(true);
-            if (missileFins != null) missileFins.SetActive(true);
+            bool loaded = Time.time >= skillReadyAt;   // 미사일은 재사용이 끝나야 다시 실림
+            if (missilePart != null) missilePart.SetActive(loaded);
+            if (missileFins != null) missileFins.SetActive(loaded);
         }
+
+        private static float SkillCooldown(string code) => code == "F04" ? Tuning.VolleyCooldown : code == "F15" ? Tuning.BreachCooldown : code == "F10" ? Tuning.ColdCooldown : 0f;
 
         // Manual에서 매 프레임 (ManualFly 앞)
         private void SkillTick(Station st, float dt)
@@ -66,17 +81,50 @@ namespace ProjectN
             float now = Time.time;
             switch (code)
             {
-                case "F04":   // 벡터 드리프트
+                case "F04":   // v120 요격 일제 사격: 누르는 동안 잠금 → 떼면 발사
+                {
+                    bool held = !GrayboxHUD.Paused && GB.Held(Key.R);
+                    VolleyFire(st, now);
+                    if (skillOn)
+                    {
+                        VolleyAcquire(dt);
+                        if (!held || now >= skillUntil)
+                        {
+                            skillOn = false;
+                            volleyAcq.Clear();
+                            volleyLocks.RemoveAll(x => x == null || !x.Alive);
+                            if (volleyLocks.Count == 0) { Sfx.Play("ui.deny"); break; }   // 잠근 게 없음 = 재사용 없이 취소
+                            // v122 늘 6발 모두 (사용자: 하나에 한 발이 아니라 · 표적이 하나면 6발 다) → 잠근 표적에 돌아가며 고르게
+                            int shots = VolleyMax, nt = volleyLocks.Count;
+                            for (int i = 0; i < shots; i++) volleyPlan.Add(volleyLocks[i % nt]);
+                            volleyLocks.Clear();
+                            volleyNext = now + 0.05f;
+                            skillReadyAt = now + SkillCooldown(code);
+                            Alerts.Push($"요격 일제 사격 · 표적 {nt} · {shots}발", HeroCol, 1.2f);
+                            Sfx.At("mt.hatch", ship.transform.position, 0.8f, 1.4f);
+                        }
+                    }
+                    else if (press && Skill == SkillState.Ready)
+                    {
+                        skillOn = true;
+                        skillUntil = now + Tuning.VolleyWindow;
+                        volleyLocks.Clear();
+                        volleyAcq.Clear();
+                        Sfx.Play("ui.hover", 0.8f, 0.9f);
+                        Alerts.Push("요격 일제 사격 · 표적 잠금 (R을 떼면 발사)", HeroCol, 1.2f);
+                    }
+                    break;
+                }
                 case "F15":   // 돌파
                     if (press && Skill == SkillState.Ready)
                     {
                         skillOn = true;
-                        skillUntil = now + (code == "F04" ? 4f : 5f);
-                        Sfx.At("hero.launch", ship.transform.position, 0.7f, code == "F04" ? 1.7f : 0.9f);
+                        skillUntil = now + Tuning.BreachTime;
+                        Sfx.At("hero.launch", ship.transform.position, 0.7f, 0.9f);
                         Alerts.Push(ship.Def.Skill, HeroCol, 1.2f);
                         shake = Mathf.Max(shake, 0.2f);
                     }
-                    if (skillOn && now >= skillUntil) { skillOn = false; skillReadyAt = now + (code == "F04" ? 10f : 12f); }
+                    if (skillOn && now >= skillUntil) { skillOn = false; skillReadyAt = now + SkillCooldown(code); }
                     if (code == "F15" && skillOn) Ram(st);
                     break;
                 case "F11":   // 앵커 모드 (켜고 끔)
@@ -107,7 +155,7 @@ namespace ProjectN
                         // 미사일이 끝남 → 은신 2초 더 · 재사용
                         skillOn = false;
                         skillUntil = now;
-                        skillReadyAt = now + 25f;
+                        skillReadyAt = now + SkillCooldown(code);
                     }
                     if (!skillOn && missilePart != null && !missilePart.activeSelf && now >= skillReadyAt)
                     {
@@ -142,7 +190,7 @@ namespace ProjectN
                 }
                 src.SetActive(false);
             }
-            float dmg = sec.Def.Stat[Lv] * 1.3f * 14f;
+            float dmg = sec.Def.Stat[Lv] * Tuning.CraftDamageK * Tuning.CruiseDamageMul;
             guided = CruiseMissile.Launch(this, look, at, ship.transform.rotation, vel, dmg, st);
             skillUntil = Time.time;
             Sfx.At("mt.missile", at, 1f, 0.7f);
@@ -152,7 +200,89 @@ namespace ProjectN
         // 미사일이 터지거나 시간이 다 됨 (CruiseMissile이 부름)
         public void OnCruiseEnd() { guided = null; }
 
+        // ── v120 요격 일제 사격 ──
+        // 조준 둘레 원 안 적·적 로켓을 하나씩 잠금 (여럿을 같이 · 원 밖으로 나가면 처음부터)
+        private void VolleyAcquire(float dt)
+        {
+            Camera c = FxKit.Cam;
+            Vector3 eye = c != null ? c.transform.position : ship.transform.position;
+            Vector3 f = PilotLook.sqrMagnitude > 0.5f ? PilotLook.normalized : ship.transform.forward;
+            float cosHalf = Mathf.Cos(Mathf.Clamp(Tuning.VolleyCone, 2f, 60f) * Mathf.Deg2Rad);
+            volleyDrop.Clear();
+            foreach (KeyValuePair<Debris, float> kv in volleyAcq) volleyDrop.Add(kv.Key);
+            foreach (Debris d in volleyDrop) if (!VolleyTarget(d, eye, f, cosHalf)) volleyAcq.Remove(d);
+            volleyLocks.RemoveAll(x => x == null || !x.Alive);
+            int max = VolleyMax;
+            if (volleyLocks.Count >= max) return;
+            float lt = Mathf.Max(0.05f, Tuning.VolleyLockTime);
+            foreach (Debris d in Debris.All)
+            {
+                if (d == null || volleyLocks.Contains(d) || !VolleyTarget(d, eye, f, cosHalf)) continue;
+                volleyAcq.TryGetValue(d, out float pr);
+                pr += dt / lt;
+                if (pr < 1f) { volleyAcq[d] = pr; continue; }
+                volleyAcq.Remove(d);
+                volleyLocks.Add(d);
+                Sfx.Play("ui.hover", 0.8f, 1.3f + volleyLocks.Count * 0.06f);
+                if (volleyLocks.Count >= max) { volleyAcq.Clear(); Sfx.Play("ui.select", 0.9f, 1.3f); return; }
+            }
+        }
+
+        private static bool VolleyTarget(Debris d, Vector3 eye, Vector3 f, float cosHalf)
+        {
+            if (d == null || !d.Alive || !d.Threat) return false;
+            if (d.Kind == TargetKind.Debris) return false;                                            // 데브리는 기관포로
+            if (d.Kind == TargetKind.Projectile && !(d is EnemyShot es && es.Rocket)) return false;   // 적 탄 중 로켓만 요격
+            Vector3 to = d.transform.position - eye;
+            float m = to.magnitude;
+            return m > 5f && m <= 900f && Vector3.Dot(to / m, f) >= cosHalf;
+        }
+
+        // 잠근 표적마다 한 발 (0.06초 간격 · 날개 밑 왼쪽/오른쪽 번갈아 옆으로 튀어나갔다가 꺾음)
+        private void VolleyFire(Station st, float now)
+        {
+            while (volleyPlan.Count > 0 && now >= volleyNext)
+            {
+                Debris d = volleyPlan[0];
+                volleyPlan.RemoveAt(0);
+                volleyNext += 0.06f;
+                if (d == null || !d.Alive || ship == null) continue;
+                Transform s = ship.transform;
+                float side = (volleyIx++ & 1) == 0 ? -1f : 1f, w = Mathf.Max(1.5f, ship.Radius * 0.45f);
+                Vector3 mp = s.position + s.right * (side * w) - s.up * 0.5f;
+                Vector3 kick = (s.forward * 0.55f + s.right * (side * 0.75f) - s.up * 0.3f).normalized;
+                float dist = Vector3.Distance(mp, d.transform.position);
+                float dmg = sec.Def.Stat[Lv] * Tuning.CraftDamageK * Tuning.VolleyDamageMul;
+                TurretModel.Missile("MT_A", out Mesh mm, out Material[] mmat);
+                float spd = Mathf.Max(60f, Tuning.VolleySpeed);
+                Missile m = Missile.Launch(mp, d, dmg, Tuning.VolleyBlast, 0.5f, st, mm, mmat, 0.9f, kick, dist / spd * 1.6f + 1.5f);
+                if (m != null)
+                {
+                    m.HitEnemies = true;
+                    m.Heavy = true;              // 3D 분사 불꽃 · 연기 꼬리 · 3D 폭발 (대형 포탑 미사일과 같음)
+                    m.Speed = spd;
+                    m.Agility = spd * 3.2f;      // 빠르게 꺾음 (요격기 · 날쌘 적)
+                    m.SmokeGap = 16f;            // 빨라서 연기 뭉치를 성기게 (6발 × 230m/s)
+                    m.OnHit = VolleyHit;
+                }
+                FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, mp + kick * 0.6f, Random.rotation, Vector3.one * FxKit.S(mp, 1.8f, 9f), Vector3.one * FxKit.S(mp, 0.6f, 3f), Color.white, new Color(1f, 0.55f, 0.15f, 0f), 0.08f);
+                Sfx.At("mt.missile", mp, 0.75f, Random.Range(1.3f, 1.45f));
+                shake = Mathf.Max(shake, 0.12f);
+            }
+        }
+
+        private void VolleyHit(Debris d, bool kill)
+        {
+            MannedTurret.MarkHit(kill, false);
+            bool enemy = d != null && d.Kind == TargetKind.Enemy;
+            Sfx.Play(enemy ? "mt.hit.metal" : "mt.hitrock", 1f, 0.85f);
+            if (kill && enemy) Sfx.Play("mt.kill");
+        }
+
         // 돌파: 기체 둘레를 지나는 일반 적·데브리를 부숨
+        //  v106 큰 것(엘리트 · 크기 5 이상 = 냉각 제압정·강습 수송선·포격함·거대 덩어리)은 즉사 대신 충격 피해(RamEliteDamage, 0.8초에 한 번) + 기체가 튕겨 나옴 · 보스는 그대로 제외
+        public const float RamEliteGap = 0.8f, RamBigSize = 5f;   // 큰 것 충격 피해 = Tuning.BreachBigDamage
+        private float nextEliteRam;
         private void Ram(Station st)
         {
             Vector3 p = ship.transform.position;
@@ -164,6 +294,21 @@ namespace ProjectN
                 if (o == null || !o.Alive || o.Kind == TargetKind.Projectile || o is IBoss) continue;
                 float rr = r0 + o.Size * 0.5f;
                 if ((o.transform.position - p).sqrMagnitude > rr * rr) continue;
+                if (o.Size >= RamBigSize || (o is Enemy en && en.Def != null && en.Def.Elite))
+                {
+                    if (Time.time < nextEliteRam) continue;
+                    nextEliteRam = Time.time + RamEliteGap;
+                    bool k = o.HitFrom(Tuning.BreachBigDamage, p, null);
+                    if (k) st.AddModuleKill();
+                    Vector3 away = p - o.transform.position;
+                    away = away.sqrMagnitude > 1e-4f ? away.normalized : -ship.transform.forward;
+                    vel = away * Mathf.Max(12f, vel.magnitude * 0.5f);   // 튕겨 나옴
+                    GrayboxFx.Burst(p - away * ship.Radius, 2.4f, new Color(1f, 0.7f, 0.35f));
+                    Sfx.At("st.hit", p, 1f, 0.6f);
+                    shake = Mathf.Max(shake, 0.55f);
+                    MannedTurret.Feedback(o, k, false, o.transform.position, ship.transform.forward, 5f);
+                    continue;
+                }
                 if (o.HitFrom(99999f, p, null))
                 {
                     st.AddModuleKill();
@@ -182,7 +327,9 @@ namespace ProjectN
     // v103 Delta 대형 크루즈 미사일: 마우스로 직접 유도 (카메라가 따라감) · 데브리·적·정거장에 닿거나 적 4m 안이면 터짐 · 14초
     public class CruiseMissile : MonoBehaviour
     {
-        public const float Life = 14f, Speed0 = 30f, SpeedMax = 120f, Turn = 75f, Blast = 26f;
+        public const float Speed0 = 30f, SpeedMax = 120f, Turn = 75f;
+        public static float Life => Tuning.CruiseLife;     // v108 CSV tuning
+        public static float Blast => Tuning.CruiseBlast;
         private HangarModule owner;
         private Station st;
         private Vector2 steer;
@@ -251,7 +398,7 @@ namespace ProjectN
                 if (kill && st != null) st.AddModuleKill();
                 MannedTurret.Feedback(d, kill, weak, at, transform.forward, 50f);
             }
-            if (st != null) TurretModule.Blast(at, Blast, dmg * 0.5f, d, st);
+            if (st != null) TurretModule.Blast(at, Blast, dmg * 0.5f, d, st, true);   // v106 주변 적도
             WeaponFx.Explosion(at, Blast * 0.6f);
             PixelFx.Play(PixelFx.Explosion, at, Vector3.zero, 0.12f, null, 1f, 1f, Color.white);
             Sfx.Explode(at, 10f);

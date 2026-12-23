@@ -641,7 +641,7 @@ namespace ProjectN
                     {
                         label = "포탑", sub = $"Lv{top.Module.Level}", enabled = true, icon = 7, tex = TypeIcon(top.Module.Type),
                         act = () => player.Selected = t2,
-                        tipA = "유인 포탑 고르기 (강화·전원·보조 모듈·해체)", tipB = ModuleName(top.Module),
+                        tipA = "대형 포탑 고르기 (강화·전원·보조 모듈·해체)", tipB = ModuleName(top.Module),
                     });
                     MannedTurret tmt = top.Module.GetComponent<MannedTurret>();
                     if (tmt != null)   // v059 사령부에서 바로 사수석으로
@@ -649,7 +649,7 @@ namespace ProjectN
                         {
                             label = "포탑 탑승", sub = "사수석", enabled = tmt.Live, icon = 7,
                             act = () => player.BoardTurret(tmt),
-                            tipA = "유인 포탑 사수석에 탐 · F = 내려서 탑승 콘솔로", tipB = tmt.Live ? null : "작동 불가 (손상·동력)",
+                            tipA = "대형 포탑 사수석에 탐 · F = 내려서 탑승 콘솔로", tipB = tmt.Live ? null : "작동 불가 (손상·동력)",
                         });
                 }
                 return;
@@ -663,7 +663,7 @@ namespace ProjectN
                 {
                     label = "탑승", sub = "사수석", enabled = mt.Live, icon = 7, tex = TypeIcon(m.Type),
                     act = () => player.BoardTurret(mt2),
-                    tipA = "유인 포탑 사수석에 탐 · F = 내려서 탑승 콘솔로", tipB = mt.Live ? null : "작동 불가 (손상·동력)",
+                    tipA = "대형 포탑 사수석에 탐 · F = 내려서 탑승 콘솔로", tipB = mt.Live ? null : "작동 불가 (손상·동력)",
                 });
                 bool un = mt.AuxUnlocked;
                 for (int i = 0; i < 2; i++)
@@ -688,7 +688,7 @@ namespace ProjectN
                 bool docked = hg.State == HangarModule.Mode.Docked;
                 Put(1, new Cmd
                 {
-                    label = docked ? "즉시 출격" : "귀환", sub = $"{hg.Energy01 * 100f:0}%", enabled = docked ? hg.CanLaunch : hg.State == HangarModule.Mode.Escort, icon = docked ? 3 : 4,
+                    label = docked ? "즉시 출격" : "귀환", sub = HangarModule.Unlimited ? $"선체 {hg.Hull01 * 100f:0}%" : $"{hg.Energy01 * 100f:0}%", enabled = docked ? hg.CanLaunch : hg.State == HangarModule.Mode.Escort, icon = docked ? 3 : 4,
                     act = () => { if (hg.State == HangarModule.Mode.Docked) hg.Launch(); else hg.Recall(); },
                     tipA = docked ? "주인공 기체 즉시 출격 · 오토 파일럿이 정거장 둘레를 호위 비행" : "주인공 기체 귀환", tipB = hg.StatusText,
                 });
@@ -696,14 +696,14 @@ namespace ProjectN
                 {
                     label = "오토 파일럿", sub = hg.AutoLaunch ? "켜짐" : "꺼짐", enabled = true, on = hg.AutoLaunch, icon = 5,
                     act = () => hg.AutoLaunch = !hg.AutoLaunch,
-                    tipA = $"오토 파일럿: 적이 {HangarModule.AutoRange:0}m 안에 오면 스스로 출격해 호위 · 에너지가 떨어지면 귀환", tipB = null,
+                    tipA = $"오토 파일럿: 적이 {HangarModule.AutoRange:0}m 안에 오면 스스로 출격해 호위 · " + (HangarModule.Unlimited ? "귀환 버튼이나 선체 손상 때 귀환" : "에너지가 떨어지면 귀환"), tipB = null,
                 });
                 string hb = hg.BoardBlock;
                 Put(5, new Cmd
                 {
-                    label = "탑승 출격", sub = hb == null ? "직접 조종" : docked ? $"{hg.Energy01 * 100f:0}%" : "출격 중", enabled = hb == null, buy = hb == null, icon = 3,
+                    label = "탑승 출격", sub = hb == null ? "직접 조종" : docked ? (HangarModule.Unlimited ? $"선체 {hg.Hull01 * 100f:0}%" : $"{hg.Energy01 * 100f:0}%") : "출격 중", enabled = hb == null, buy = hb == null, icon = 3,
                     act = () => player.BoardHero(hg),
-                    tipA = $"{(hg.Ship != null ? hg.Ship.Title : "HERO01")}에 타서 격납고에서 발진 · 직접 조종", tipB = hb ?? "마우스 = 조준 (기체가 따라 돎) · W/S 전진·후진 · A/D 좌우 선회 · Q/E 기울이기 · Space/Ctrl 위아래 · Shift 부스트 · 좌클릭 사격 · R 고유 스킬 · V·휠 시점 · F 자동 귀환",
+                    tipA = $"{(hg.Ship != null ? hg.Ship.Title : "HERO01")}에 타서 격납고에서 발진 · 직접 조종", tipB = hb ?? "마우스 = 조준 (기체가 따라 돎) · W/S 전진·후진 · A/D 좌우 이동 · Q/E 좌우 선회 · ←→ 기울이기 · ↑↓ 기수 · Space/Ctrl 위아래 · Shift 부스트 · 좌클릭·숫자패드 0 사격 · R 고유 스킬 · V·휠 시점 · F 자동 귀환",
                 });
             }
             // v064 대형 모듈: 무기고 = 보급 안내 · 위상 방벽 = 실드 · 드론 베이 = W 임무 바꾸기 (자동 → 방공 → 수리)
@@ -865,7 +865,10 @@ namespace ProjectN
             }
             // v059 오른쪽 아래 F = 선외 활동 (고정)
             bool tp = orbit.LastEva == OrbitCamera.View.Tp;
-            Cmd eva = new Cmd { label = "선외 활동", sub = orbit.EvaLocked ? $"{orbit.EvaLockUntil - Time.time:0}초" : tp ? "3인칭" : "1인칭", enabled = !orbit.EvaLocked, icon = 8, act = () => player.RequestEva(), tipA = "선외 활동 (F): 에어록으로 나가 직접 싸움 · 나가서 V = 1인칭/3인칭", tipB = "돌아올 땐 사령부를 겨누고 F (B = 생명선 회수) · 유인 포탑도 겨누고 F" };
+            Cmd eva = new Cmd { label = "선외 활동", sub = orbit.EvaLocked ? $"{orbit.EvaLockUntil - Time.time:0}초" : tp ? "3인칭" : "1인칭", enabled = !orbit.EvaLocked, icon = 8, act = () => player.RequestEva(), tipA = "선외 활동 (F): 에어록으로 나가 직접 싸움 · 나가서 V = 1인칭/3인칭", tipB = "돌아올 땐 사령부를 겨누고 F (B = 생명선 회수) · 대형 포탑도 겨누고 F" };
+            if (orbit.Linked)   // v109 지휘 링크 중: 링크한 자리로 돌아가기
+                eva = new Cmd { label = "돌아가기", sub = orbit.LinkFrom == OrbitCamera.View.Gun ? "사수석" : orbit.LinkFrom == OrbitCamera.View.Pilot ? "조종석" : "선외", enabled = true, icon = 8, act = () => orbit.EndLink(),
+                    tipA = "지휘 링크 끝 (T · F): 링크한 자리로 돌아감", tipB = "링크 중엔 선외 활동 몸은 그 자리 · 대형 포탑과 기체는 AI가 싸움 (직접보다 약함)" };
             CmdButton(new Rect(ox + 2f * (b + gap), oy + 2f * (b + gap), b, b), "F", eva, k);
             uiRects.Add(r);
             if (cmdPage != 0) Text(new Rect(r.x + 4f * k, r.y - uS * 1.6f, r.width * 0.5f, uS * 1.5f), cmdPage == 1 ? "슈트 강화" : cmdPage == 2 ? "OR-15N 강화" : cmdPage == 3 ? "보조 모듈 Q" : "보조 모듈 E", small, Accent, TextAnchor.MiddleLeft);   // v059 오른쪽은 Tab 탭

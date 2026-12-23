@@ -456,7 +456,7 @@ namespace ProjectN
             Frame(r, new Color(Accent.r, Accent.g, Accent.b, 0.5f), t);
             float x = r.x + pad, w = r.width - pad * 2f, y = r.y + pad;
             Text(new Rect(x, y, w, uB * 1.4f), d.Name, big, unlocked ? Accent : new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleLeft);
-            string kind = ModuleDefs.IsManned(ty) ? "유인 포탑 (사령부 윗면)" : ModuleDefs.IsLarge(ty) ? "대형 모듈 (사령부 대각 특수 자리)" : d.Fixed ? "고정 모듈" : "기능 모듈";
+            string kind = ModuleDefs.IsManned(ty) ? "대형 포탑 (사령부 윗면)" : ModuleDefs.IsLarge(ty) ? "대형 모듈 (사령부 대각 특수 자리)" : d.Fixed ? "고정 모듈" : "기능 모듈";
             Text(new Rect(x, y, w, uB * 1.4f), GameFlow.IsStart(ty) ? "기본" : unlocked ? "해금" : "미해금", label, GameFlow.IsStart(ty) ? Dim : unlocked ? Good : new Color(1f, 0.6f, 0.35f), TextAnchor.MiddleRight);
             y += uB * 1.4f;
             Text(new Rect(x, y, w, uS * 1.5f), kind, small, Dim, TextAnchor.MiddleLeft);
