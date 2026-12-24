@@ -46,8 +46,13 @@ namespace ProjectN
         // ── v061 직접 조종: 탄 격납고 (한 번에 하나) · 카메라(OrbitCamera.PilotCam)가 매 프레임 넣는 값 · HUD가 읽는 값 ──
         public static HangarModule Piloted { get; private set; }
         public static HangarModule LastPiloted { get; private set; }
+        // v129 함재기끼리 충돌용 목록
+        public static readonly List<HangarModule> Live = new List<HangarModule>();
+        void OnEnable() { if (!Live.Contains(this)) Live.Add(this); }
+        void OnDisable() { Live.Remove(this); }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { Piloted = LastPiloted = null; }
+        private static void ResetStatics() { Piloted = LastPiloted = null; Live.Clear(); }
+        public bool OutFlying => ship != null && (State == Mode.Escort || State == Mode.Returning || State == Mode.Manual);
         public bool Aboard => Piloted == this;
         public Vector3 PilotLook { get; set; }
         public Vector3 AimPoint { get; set; }
@@ -538,6 +543,29 @@ namespace ProjectN
                     p += dir * Mathf.Min(dist + 0.01f, 3f);
                     LastContactTime = Time.time;
                     ContactNormal = dir;
+                }
+            }
+            // v129 아군 함재기와 충돌 (사용자: 플레이어와 아군 전투기 충돌 판정) — 겉 상자끼리 겹치면 밀어내고 서로 다가가는 속도는 지움 (살짝 튕김) · 세게 박으면 선체 손상
+            if (hb != null)
+            {
+                float myR = half.magnitude;
+                foreach (HangarModule o in Live)
+                {
+                    if (o == null || o == this || !o.OutFlying) continue;
+                    BoxCollider ob = o.ship.HullBox;
+                    if (ob == null) continue;
+                    Transform ot = ob.transform;
+                    float oR = Vector3.Scale(ob.size * 0.5f, ot.lossyScale).magnitude;
+                    if ((ot.position - p).sqrMagnitude > (myR + oR + 2f) * (myR + oR + 2f)) continue;
+                    if (!Physics.ComputePenetration(hb, p, rot, ob, ot.position, ot.rotation, out Vector3 dir, out float dist) || dist < 1e-4f) continue;
+                    p += dir * Mathf.Min(dist + 0.02f, 4f);
+                    float into = -Vector3.Dot(vel - o.Velocity, dir);
+                    if (into > 0f)
+                    {
+                        if (into > 12f) Crash(p - dir * myR * 0.5f, into);
+                        vel += dir * into * 1.2f;
+                    }
+                    LastContactTime = Time.time;
                 }
             }
             s.position = p;

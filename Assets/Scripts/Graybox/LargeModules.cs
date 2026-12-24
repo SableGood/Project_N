@@ -8,6 +8,7 @@ namespace ProjectN
     //  v066 개편: 보급 재사용 대기 없앰 → 20m 안에 있으면 탄약·절단기 자동 보충 · 겨누고 F = 상점 (Tab = 장비 / 강화 · 숫자 키 = 구매 · F = 닫기)
     //   장비 = 개인 화기 (카빈·절단기 말고는 여기서 삼) · 소모품 3종 (7·8·9로 씀) / 강화 = Upgrades.Armory 갈래 (무기고 레벨 필요)
     //   Lv2 생명선 +15m · 상점 -10% / Lv3 생명선 +30m · 상점 -20% · 과부하 탄창
+    //  v130 대형 → 일반 모듈 (척추·곁가지 자리 · 여럿 · 5단계): 할인·생명선은 ModuleDefs 표 (가장 높은 무기고 기준) · 18m 안 요격·방어 모듈 연사 +6~12% (Station.RateMul)
     public class ArmoryModule : MonoBehaviour
     {
         public static ArmoryModule Open { get; private set; }
@@ -23,7 +24,7 @@ namespace ProjectN
         private MaterialPropertyBlock mpb;
 
         public StationSection Section => sec;
-        public int Level => sec != null ? Mathf.Clamp(sec.Level, 1, ModuleDefs.LargeMaxLevel) : 1;
+        public int Level => sec != null ? Mathf.Clamp(sec.Level, 1, ModuleDefs.MaxLevel) : 1;
         public bool Usable => sec != null && sec.Operational;
         public float ReadyIn => 0f;
         public bool Near { get; private set; }
@@ -98,7 +99,7 @@ namespace ProjectN
         {
             float dt = Time.deltaTime;
             pulse = Mathf.MoveTowards(pulse, 0f, dt * 1.5f);
-            if (sec != null && sec.State != SectionState.Lost) Upgrades.ArmoryLv = Usable ? Level : 0;   // 떨어져 나간 무기고는 손대지 않음
+            if (sec != null && sec.State != SectionState.Lost) Upgrades.ArmoryLv = Upgrades.ArmoryLevel(sec.Station);   // v130 여럿이면 가장 높은 것 (떨어져 나간 무기고는 손대지 않음)
             TetherPlayer p = TetherPlayer.Main;
             Near = Usable && p != null && p.Eva && (p.transform.position - sec.Center).sqrMagnitude < RefillRange * RefillRange;
             if (Near && Time.time >= nextRefill)

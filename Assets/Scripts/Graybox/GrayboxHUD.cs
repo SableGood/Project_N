@@ -52,9 +52,12 @@ namespace ProjectN
         private float wireMoved;
 
         private static readonly Color Threat = new Color(1f, 0.32f, 0.25f);
+        // v127 색 규칙 다시 (사용자: 데브리·적 시인성 · 무엇이 중요한지 모름): 적 = 진한 붉은 분홍(세상에서도 테두리가 붉게) · 적 탄 = 노랑 X
+        //  · 데브리 = 무채(회청, 옅게 — 늘 많으니 가라앉힘) · 트리톤 덩어리 = 주황(진하게) · 빨강 = 정거장 위험 · 노랑 = 동력
         private static readonly Color ChunkCol = new Color(1f, 0.6f, 0.15f);
-        private static readonly Color DebrisCol = new Color(1f, 0.72f, 0.38f);   // v052 색 규칙: 데브리 = 주황(옅게) · 트리톤 덩어리 = 주황(진하게) · 빨강은 정거장 위험만
-        private static readonly Color EnemyCol = new Color(1f, 0.4f, 0.8f);     // 적 (분홍)
+        private static readonly Color DebrisCol = new Color(0.7f, 0.78f, 0.84f, 0.6f);
+        private static readonly Color EnemyCol = new Color(1f, 0.28f, 0.55f);
+        private static readonly Color ShotCol = new Color(1f, 0.86f, 0.25f);
         private static readonly Color WeakCol = new Color(1f, 0.9f, 0.3f);      // 약점 명중
         private static readonly Color Good = new Color(0.4f, 1f, 0.55f);
         private static readonly Color SelectCol = new Color(0.45f, 0.9f, 1f);
@@ -208,6 +211,9 @@ namespace ProjectN
             {
                 // 배경 먼저, 그 위에 정거장 화면(투명 바탕)을 겹침 · v089 PS1 색감(채널 32단계 + 디더)까지 한 번에
                 Rect full = new Rect(0f, 0f, Screen.width, Screen.height);
+                // v127 판 중엔 배경을 누름 (설정 '전투 중 배경 밝기') · 메뉴·시네마틱은 그대로
+                bool play = !GameFlow.InMenu && !RocheCinematic.Active && !DeployCinematic.Active && station != null;
+                PixelRender.BackDim = play && GameSettings.BackDim > 0 ? new Vector2(GameSettings.BackDimMul, 0.7f) : Vector2.one;
                 pixel.Draw(full);
                 // v081 모함 안 자리를 옮길 때 잠깐 어둡게 (메뉴 창 아래)
                 if (GameFlow.InMenu && MenuCamera.Dim > 0.001f)
@@ -311,6 +317,17 @@ namespace ProjectN
             float y = orbit != null && orbit.Eva ? (96f + 22f * VisorInset) * k : orbit != null && orbit.Piloting ? 96f * k : 58f * k;   // v061 조종: 나침반 아래
             if (eliteBottom > 0f) y = Mathf.Max(y, eliteBottom + 8f * k);
             // v057 다가오는 이벤트 경고는 OR-10N 교신 창 머리로 옮김 (남은 초)
+            // v126 위기 띠: 지금 가장 큰 위기 하나만 크게 (+ 할 일 한 줄) · 다음 위기 하나는 작게 (v125 전선 예고도 여기로)
+            //  사용자(12-23): 정보는 많은데 무엇이 중요한지 모름 · 추력 부족을 늦게 알아채 추락함
+            Crises();
+            if (crisis.Count > 0)
+            {
+                Crisis c0 = crisis[0];
+                y = Popup(c0.Text, c0.Col, 1f, 0f, y, k, true) + 2f * k;
+                if (c0.Sub != null) y = Popup(c0.Sub, c0.Col, 0.85f, 0f, y, k, false) + 2f * k;
+                if (crisis.Count > 1) y = Popup(crisis[1].Text, crisis[1].Col, 0.7f, 0f, y, k, false) + 2f * k;
+                y += 4f * k;
+            }
             foreach (Alerts.Item it in Alerts.Items)
             {
                 float age = Time.time - it.Time, left = it.Dur - age;
@@ -318,6 +335,45 @@ namespace ProjectN
                 float drop = (1f - Mathf.Clamp01(age / 0.2f)) * 10f * k;
                 y = Popup(it.Text, it.Color, a, drop, y, k, false) + 4f * k;
             }
+        }
+
+        // ── v126 위기 우선순위 (높을수록 먼저) ──
+        private struct Crisis { public float Pri; public string Text, Sub; public Color Col; }
+        private readonly List<Crisis> crisis = new List<Crisis>();
+        private void AddCrisis(float pri, string text, string sub, Color c) { crisis.Add(new Crisis { Pri = pri, Text = text, Sub = sub, Col = c }); }
+
+        private void Crises()
+        {
+            crisis.Clear();
+            if (station == null || station.Dead || (spawner != null && spawner.StageCleared && !spawner.Infinite)) return;
+            // 1 사령부 (35% 아래)
+            StationSection core = station.Core;
+            if (core != null && core.Hp01 < 0.35f)
+                AddCrisis(100f - core.Hp01 * 20f, $"사령부 위험 · 내구도 {core.Hp01 * 100f:0}%", "사령부에 붙은 적부터 · 로봇팔·절단기로 수리", Threat);
+            // 2 궤도: 대기권 진입 · 추락 임박(90초) · 고도 하강
+            float eta = station.CrashEta;
+            if (station.Orbit < Station.ReentryFrom)
+                AddCrisis(97f, $"대기권 진입 · 고도 {station.Orbit:0}%" + (eta >= 0f ? $" · 추락까지 {Clock(eta)}" : " · 회복 중"), eta >= 0f ? "추진기 강화·증설 · 무거운 모듈(대형·곁가지) 해체" : null, Threat);
+            else if (eta >= 0f)
+                AddCrisis(eta < 90f ? 95f : 72f, $"추력 부족 · 고도 하강 중 · 추락까지 {Clock(eta)}", $"추진 < 감소 ({station.OrbitRate:0.00}%/초) — 추진기 강화·증설 · 무거운 모듈 해체", Threat);
+            // 3 적 예고 (v125 전선)
+            if (spawner != null && spawner.StormWarning)
+            {
+                List<int> wd = spawner.WarnDirs;
+                string dn = wd != null && wd.Count > 0 && wd[0] >= 0 && wd[0] < 4 ? DebrisSpawner.DirNames[wd[0]] : "트리톤";
+                float left = Mathf.Max(0f, spawner.StormAt - Time.time);
+                if (spawner.Infinite) AddCrisis(80f, $"{spawner.EventLabel} · {left:0}", null, spawner.EventIsEnemy ? EnemyCol : ChunkCol);
+                else if (spawner.NextEvent == DebrisSpawner.Ev.Move) AddCrisis(80f, $"적 모함 이동 → {dn}쪽 · {left:0}", "전선이 바뀜 — 새 방향에 방어 배치", EnemyCol);
+                else if (spawner.NextEvent == DebrisSpawner.Ev.Battlecruiser) AddCrisis(85f, $"적 모함 교전 개시 · {left:0}", "무적이 풀림 — 모든 화력을 모함으로", EnemyCol);
+                else AddCrisis(80f, $"적 발진 · {dn}쪽 · {left:0}", spawner.EventLabel, EnemyCol);
+            }
+            // 4 동력 부족
+            if (station.Overloaded)
+                AddCrisis(60f, $"동력 부족 · {station.PowerDemand:0}/{station.PowerOut:0}", "일부 모듈이 꺼짐 — 보조 발전·사령부 강화 · 덜 급한 모듈 동력 차단", PowerCol);
+            // 5 드론 부착
+            if (station.Latched > 0)
+                AddCrisis(50f + station.Latched, $"교란 드론 {station.Latched}기 부착 · 동력 +{station.Drain:0}", "1인칭으로 떼어 내기 · EMP", EnemyCol);
+            crisis.Sort((a, b) => b.Pri.CompareTo(a.Pri));
         }
 
         private float Popup(string text, Color c, float a, float drop, float y, float k, bool big)
@@ -488,8 +544,8 @@ namespace ProjectN
                 if (d is EnemyShot shot && !shot.Rocket) continue;   // 소총탄(PR01)은 너무 빠르고 많음
                 Vector3 p = d.transform.position;
                 bool enemy = d.Kind == TargetKind.Enemy, proj = d.Kind == TargetKind.Projectile;
-                // v052 색 규칙: 분홍 = 적·적 미사일 / 주황 = 데브리(덩어리는 진하게). 모양도 다르게 (색약이어도 구분): 적 꼭짓점 괄호 · 데브리 마름모 끝 4점 · 미사일 X
-                Color c = enemy || proj ? EnemyCol : d.IsChunk ? ChunkCol : DebrisCol;
+                // v052 색 규칙: 분홍 = 적·적 미사일 / 주황 = 데브리(덩어리는 진하게) — v127 적 탄 노랑 · 데브리 회청. 모양도 다르게 (색약이어도 구분): 적 꼭짓점 괄호 · 데브리 마름모 끝 4점 · 미사일 X
+                Color c = enemy ? EnemyCol : proj ? ShotCol : d.IsChunk ? ChunkCol : DebrisCol;   // v127 적 탄 = 노랑
                 float big2 = enemy ? 1.3f + d.Size * 0.1f : d.IsChunk ? 1.5f : 1f;
                 float dist = Vector3.Distance(p, me);
                 Vector3 vp = cam.WorldToViewportPoint(p);
@@ -573,6 +629,33 @@ namespace ProjectN
                     EdgeMark(vp, vp.z < 0f, ec, wd >= 0 ? DebrisSpawner.DirNames[wd] : "트리톤", k, 22f);   // v056 글씨는 위 가운데 팝업 (DrawAlerts)
                 }
             }
+            DrawCarrier(k);
+        }
+
+        // v125 적 모함 (정박 · 무적): 늘 표시 — 화면 안이면 이름 + 상태 줄(다음 발진 · 예고 · 이동), 화면 밖이면 가장자리 큰 표시
+        private void DrawCarrier(float k)
+        {
+            if (spawner == null || !spawner.CarrierParked) return;
+            EnemyBattlecruiser cv = spawner.Carrier;
+            bool warn = spawner.StormWarning;
+            // v128 차분하게 (사용자: 그 방향을 계속 봐야 하는데 형광 분홍·빨강이라 눈이 아픔) — 평소 흐린 회갈색 · 예고 중엔 부드럽게 밝아지는 주황빛 (깜빡임 없음)
+            float pulse = warn ? 0.5f + 0.5f * Mathf.Sin(Time.time * 5f) : 0f;
+            Color c = warn ? Color.Lerp(new Color(0.9f, 0.72f, 0.55f, 0.75f), new Color(1f, 0.8f, 0.55f, 1f), pulse) : new Color(0.78f, 0.72f, 0.7f, 0.55f);
+            string line = spawner.CarrierLine;
+            Vector3 vp = cam.WorldToViewportPoint(cv.transform.position);
+            bool behind = vp.z < 0f;
+            if (!behind && vp.x > 0.04f && vp.x < 0.96f && vp.y > 0.06f && vp.y < 0.94f)
+            {
+                // 화면 크기 = 함체 길이(약 114m)를 투영 (괄호)
+                float dist = Mathf.Max(1f, vp.z);
+                float px = Mathf.Clamp(85f / (dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad)) * Screen.height * 0.5f, 24f * k, Screen.height * 0.45f);   // v128 함체 1.5배
+                Vector2 sp = new Vector2(vp.x * Screen.width, (1f - vp.y) * Screen.height);
+                Rect r = new Rect(sp.x - px, sp.y - px * 0.45f, px * 2f, px * 0.9f);
+                Corners(r, c, Mathf.Max(1f, Mathf.Round(2f * k)), Mathf.Max(8f, r.width * 0.08f));
+                Text(new Rect(r.center.x - 200f * k, r.y - uL * 2.6f, 400f * k, uL * 1.4f), "적 모함 · 무적", label, c, TextAnchor.LowerCenter);
+                if (line.Length > 0) Text(new Rect(r.center.x - 200f * k, r.y - uL * 1.3f, 400f * k, uL * 1.2f), line, small, c, TextAnchor.LowerCenter);
+            }
+            else EdgeMark(vp, behind, c, line.Length > 0 ? "적 모함 · " + line : "적 모함", k, warn ? 26f : 20f);
         }
 
         private const int EdgeBins = 24;
@@ -808,7 +891,16 @@ namespace ProjectN
                 bool enemy = d.Kind == TargetKind.Enemy;
                 bool inside = RadarPos(d.transform.position - pp, f, rt, R, inner, cx, cy, out Vector2 p);
                 float s = Mathf.Max(2f, (enemy ? 7f : d.IsChunk ? 6f : 4f) * k * (inside ? 1f : 0.6f));
-                Fill(new Rect(p.x - s * 0.5f, p.y - s * 0.5f, s, s), enemy || d.Kind == TargetKind.Projectile ? EnemyCol : d.IsChunk ? ChunkCol : DebrisCol);   // v052 색 규칙
+                Fill(new Rect(p.x - s * 0.5f, p.y - s * 0.5f, s, s), enemy ? EnemyCol : d.Kind == TargetKind.Projectile ? ShotCol : d.IsChunk ? ChunkCol : DebrisCol);   // v052 색 규칙 · v127 적 탄 노랑
+            }
+            // v125 적 모함: 범위 밖이면 가장자리에 크게 (예고 중이면 가운데에서 그쪽으로 점선)
+            if (spawner != null && spawner.CarrierParked)
+            {
+                RadarPos(spawner.Carrier.transform.position - pp, f, rt, R, inner, cx, cy, out Vector2 cp);
+                Color cc = spawner.StormWarning ? new Color(1f, 0.78f, 0.55f) : new Color(0.78f, 0.72f, 0.7f, 0.8f);   // v128 차분하게
+                float cs = Mathf.Max(5f, 10f * k);
+                Fill(new Rect(cp.x - cs * 0.5f, cp.y - cs * 0.5f, cs, cs), cc);
+                if (spawner.StormWarning) DotLine(new Vector2(cx, cy), cp, new Color(cc.r, cc.g, cc.b, 0.7f), Mathf.Max(1f, 2f * k), Mathf.Max(3f, 6f * k));
             }
             float ps = Mathf.Max(2f, 4f * k);
             Fill(new Rect(cx - ps * 0.5f, cy - ps * 0.5f, ps, ps), Color.white);
@@ -1021,7 +1113,7 @@ namespace ProjectN
                 case ModuleType.RobotArm: return $"수리 {d.Stat[i]:0}/초 · 동력 {d.Power[i]:0}";
                 case ModuleType.Command: return $"동력 공급 {d.Power[i]:0} · 내구도 {d.Hp[i]:0}";   // v054 · v066 코어 역할
                 case ModuleType.Hangar: return $"기체 초당 피해 {d.Stat[i]:0} · 사거리 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
-                case ModuleType.Armory: return $"20m 안 탄약·절단기 자동 보충{(d.Stat[i] > 0f ? $" · 상점 -{d.Stat[i] * 100f:0}%" : "")}{(d.Range[i] > 0f ? $" · 생명선 +{d.Range[i]:0}m" : "")}{(i >= 2 ? " · 과부하 탄창" : "")} · 동력 {d.Power[i]:0}";   // v064 · v066
+                case ModuleType.Armory: return $"20m 안 탄약·절단기 자동 보충 · 18m 안 포탑 연사 +{d.Rate[i] * 100f:0}%{(d.Stat[i] > 0f ? $" · 상점 -{d.Stat[i] * 100f:0}%" : "")}{(d.Range[i] > 0f ? $" · 생명선 +{d.Range[i]:0}m" : "")}{(i >= 2 ? " · 과부하 탄창" : "")} · 동력 {d.Power[i]:0}";   // v064 · v066
                 case ModuleType.DomeShield: return $"실드 {d.Stat[i]:0} · 초당 회복 {d.Rate[i]:0} · 붕괴 뒤 {d.Range[i]:0}초 · 동력 {d.Power[i]:0}";
                 case ModuleType.DroneBay: return $"드론 {DroneBayModule.DroneCount[i]}기 · 레이저 초당 {d.Stat[i]:0} · 수리 {d.Rate[i]:0}/초 · 반경 {d.Range[i]:0}m · 동력 {d.Power[i]:0}";
                 case ModuleType.MannedMissile: return $"미사일 {MannedTurret.SalvoSize}발 × {d.Stat[i] * MannedTurret.MissileDmgMul:0} · 표적 {5 + i * 2}개까지 · 재장전 {d.Rate[i]:0.#}초 · 동력 {d.Power[i]:0}";   // v058
@@ -1037,12 +1129,12 @@ namespace ProjectN
             switch (n.Gimmick)
             {
                 case Gimmick.SlowField: return $"범위 {n.Range:0}m · 감속 {n.V1 * 100f:0}% · 동력 {n.Power:0}";
-                case Gimmick.ShockField: return $"범위 {n.Range:0}m · 감속 {n.V1 * 100f:0}% · 3초마다 {n.V2:0} · 동력 {n.Power:0}";
+                case Gimmick.ShockField: return $"범위 {n.Range:0}m · 감속 {n.V1 * 100f:0}% · {(n.V3 > 0f ? n.V3 : 3f):0.#}초마다 {n.V2:0} · 동력 {n.Power:0}";
                 case Gimmick.Shield: return $"범위 {n.Range:0}m · 받는 피해 -{n.V1 * 100f:0}% · 동력 {n.Power:0}";
                 case Gimmick.Bubble: return $"범위 {n.Range:0}m · 받는 피해 -{n.V1 * 100f:0}% · {n.V2:0.#}초마다 1개 소거 · 동력 {n.Power:0}";
                 case Gimmick.RateAura: return $"범위 {n.Range:0}m · 연사 +{n.V1 * 100f:0}% · 동력 {n.Power:0}";
             }
-            return $"사거리 {n.Range:0}m · 초당 {n.Rate:0.#}발 · 피해 {n.Damage:0} · 동력 {n.Power:0}";
+            return $"사거리 {n.Range:0}m · 초당 {n.Rate:0.#}발 · 피해 {n.Damage:0}{(n.Type == ModuleType.Defense && n.V3 >= 2f ? " · 표적 2개" : "")} · 동력 {n.Power:0}";
         }
 
         // ── 1인칭: 슈트 피격 (화면 테두리 분홍 + 맞은 쪽 표시) ──
@@ -1328,6 +1420,8 @@ namespace ProjectN
                 "동력|사령부가 만듦 (+ 보조 발전 모듈). 모자라면 우선순위 낮은 모듈부터 꺼짐",
                 "건설|건설 모듈의 기계팔이 시간을 들여 짓고 강화함. 레벨 = 확장 범위·동시 작업·속도 · 짓는 모듈을 절단기로 쏘면 2배",
                 "궤도|궤도 추진기가 지킴. 추진기가 다치면 궤도가 내려감",
+                "궤도 미리보기|짓기·강화·해체 설명에 궤도 여유 지금 → 뒤 · 빨간 ! = 지으면 고도가 떨어짐",
+                "위기 띠|화면 위 가운데 = 지금 가장 큰 위기 하나 + 할 일 (사령부 · 궤도 · 적 발진 · 동력 · 드론 순) · 궤도 막대 ▼m:ss = 추락까지",
                 "확장|사령부 사방과 위·아래로 모듈을 붙임 · 윗면엔 대형 포탑 1기",
                 "강화|요격·방어 모듈은 갈래를 골라 올림 (되돌릴 수 없음) · 그 밖은 레벨",
                 "사령부|사령부 강화 = 슈트·OR-15N 강화 단계 해금 (명령판 E·R 창에서 삼)",
@@ -1343,10 +1437,11 @@ namespace ProjectN
                 "슈트|적 탄에 깎임. 0이면 생명선 강제 회수 → 잠깐 선외 활동 불가",
                 "#OR-15N 교신",
                 "왼쪽 창|경고·알림을 OR-15N이 초상화로 말함 (초록 알림 · 노랑 주의 · 빨강 경고)",
-                "다가오는 습격|15초 전: 교신 창 머리에 방향(동서남북)·남은 초 · 화면 가장자리에 방향",
-                "스테이지|13분 배틀크루저를 잡으면 클리어 → 무한 모드 계속 / 작전 종료",
+                "적 모함|한쪽 하늘 500m에 정박 (무적) · 모든 적이 여기서 발진 · 주황 줄(예고·발진 때) = 들어오는 길 · 3분에 옆 방향으로 옮김",
+                "다가오는 습격|15초 전: 위 가운데에 방향·남은 초 · 들어오는 길에 주황 줄 · 모함 유도등이 깜빡 (6초 전) · 데브리는 사방에서 (가끔 몇 개씩 몰려옴)",
+                "스테이지|6분에 적 모함이 다가와 보스전 (그때 무적이 풀림) → 잡으면 클리어 → 무한 모드 계속 / 작전 종료",
                 "#화면 보기",
-                "색|모듈 노랑→주황→빨강 = 다침 · 어두움 = 꺼짐 · 분홍 = 적 · 주황 = 데브리",
+                "색|모듈 노랑→주황→빨강 = 다침 · 어두움 = 꺼짐 · 분홍 괄호 = 적 (몸 테두리도 붉게) · 노랑 X = 적 탄 · 회색 = 데브리 · 주황 = 트리톤 덩어리",
             });
         }
 

@@ -3,7 +3,7 @@
 namespace ProjectN
 {
     // v054 Command 사령부(맨 위, 사방 확장 · 탑승) · Hangar 격납고(v059 사령부 대각 특수 자리, 1기) · Manned* 유인 포탑 3종(사령부 윗면, 1기)
-    //  v064 대형 모듈 3종 (격납고와 같은 크기 · 같은 특수 자리, 종류마다 1기): Armory 전술 무기고 · DomeShield 궤도 위상 방벽 · DroneBay 무인 드론 출격 베이
+    //  v064 대형 모듈 3종 (격납고와 같은 크기 · 같은 특수 자리, 종류마다 1기): Armory 전술 무기고 · DomeShield 궤도 위상 방벽 · DroneBay 무인 드론 출격 베이 — v130 무기고는 일반 모듈로 내림
     public enum ModuleType { Core, Tether, Thruster, Interceptor, Defense, RobotArm, Command, Hangar, MannedMissile, MannedGatling, MannedRail, Armory, DomeShield, DroneBay, AuxPower }
     //  v066 Core = 건설 모듈 (예전 융합로 코어 모델 + 작업용 기계팔, 사령부 아래) · 동력 공급·패배 판정은 사령부가 이어받음 · AuxPower 보조 발전 모듈
 
@@ -41,11 +41,11 @@ namespace ProjectN
         public const float ChunkImpact = 75f;      // 트리톤 덩어리가 부딪혀 주는 피해 × 크기 (v015 조정서: 90→75)
         public const float Refund = 0.5f;          // 해체 때 돌려받는 비율 (잔해면 절반)
 
-        public static readonly ModuleType[] Buildable = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm, ModuleType.AuxPower };   // v066 보조 발전
+        public static readonly ModuleType[] Buildable = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm, ModuleType.AuxPower, ModuleType.Armory };   // v066 보조 발전 · v130 무기고 (대형 → 일반)
         public static readonly ModuleType[] Manned = { ModuleType.MannedMissile, ModuleType.MannedGatling, ModuleType.MannedRail };   // v054 사령부 윗면 자리
         public static bool IsManned(ModuleType t) => t == ModuleType.MannedMissile || t == ModuleType.MannedGatling || t == ModuleType.MannedRail;
-        public static readonly ModuleType[] Large = { ModuleType.Hangar, ModuleType.Armory, ModuleType.DomeShield, ModuleType.DroneBay };   // v064 특수 자리 (남서·북동) 대형 모듈
-        public static bool IsLarge(ModuleType t) => t == ModuleType.Hangar || t == ModuleType.Armory || t == ModuleType.DomeShield || t == ModuleType.DroneBay;
+        public static readonly ModuleType[] Large = { ModuleType.Hangar, ModuleType.DomeShield, ModuleType.DroneBay };   // v130 무기고는 일반 모듈로 (사용자: 대형 자리에서 선호도가 가장 낮음)   // v064 특수 자리 (남서·북동) 대형 모듈
+        public static bool IsLarge(ModuleType t) => t == ModuleType.Hangar || t == ModuleType.DomeShield || t == ModuleType.DroneBay;
         public const float HangarMass = 0.2f, MannedMass = 0.08f;
         // v066 대형 모듈 궤도 감소 (종류·레벨별)
         public static float LargeDrag(ModuleType t, int lv)
@@ -100,9 +100,9 @@ namespace ProjectN
             // v064 대형 모듈 3종 (특수 자리 2곳에 4종 중 둘, 종류마다 1기)
             //  무기고: Stat = 보급 재사용 대기(초) · 방벽: Stat = 실드 용량 · Rate = 초당 회복 · 드론 베이: Stat = 드론 레이저 초당 피해 · Range = 출격 반경 · Rate = 드론 하나 수리/초
             { ModuleType.Armory, new ModuleDef {
-                Type = ModuleType.Armory, Name = "전술 무기고", Desc = "선외 활동 정비 거점. 가까이(20m) 있으면 탄약·절단기 자동 보충 · 겨누고 F = 무기·소모품·강화 상점 (특수 자리, 1기)",
-                Build = 320, Upgrade = new[] { 260, 380, 380, 380 }, Hp = new[] { 750f, 950f, 1150f, 1150f, 1150f }, Power = new[] { 12f, 16f, 20f, 20f, 20f },   // v066 3단계
-                Stat = new[] { 0f, 0.1f, 0.2f, 0.2f, 0.2f }, Range = new[] { 0f, 15f, 30f, 30f, 30f }, Priority = 4 } },   // Stat = 상점 할인 · Range = 생명선 +m
+                Type = ModuleType.Armory, Name = "전술 무기고", Desc = "선외 활동 정비 거점. 가까이(20m) 있으면 탄약·절단기 자동 보충 · 겨누고 F = 무기·소모품·강화 상점 · 18m 안 요격·방어 모듈 연사 조금 (탄약 보급) · 일반 모듈 (여럿 지을 수 있음)",
+                Build = 140, Upgrade = new[] { 120, 170, 230, 300 }, Hp = new[] { 320f, 380f, 440f, 500f, 560f }, Power = new[] { 8f, 10f, 12f, 14f, 16f },   // v130 대형(320 · 750) → 일반 · 5단계
+                Stat = new[] { 0f, 0.08f, 0.15f, 0.2f, 0.25f }, Range = new[] { 0f, 10f, 20f, 30f, 40f }, Rate = new[] { 0.06f, 0.07f, 0.08f, 0.1f, 0.12f }, Priority = 4 } },   // Stat = 상점 할인 · Range = 생명선 +m · Rate = 18m 안 포탑 연사 +
             { ModuleType.DomeShield, new ModuleDef {
                 Type = ModuleType.DomeShield, Name = "궤도 위상 방벽", Desc = "정거장 위쪽 반구 전체에 돔 실드 전개. 위에서 날아드는 데브리·적 탄·광선을 실드가 대신 받음 · 깨지면 잠시 뒤 다시 전개 (특수 자리, 1기)",
                 Build = 380, Upgrade = new[] { 300, 420, 420, 420 }, Hp = new[] { 1000f, 1375f, 1750f, 1750f, 1750f }, Power = new[] { 65f, 85f, 110f, 110f, 110f },   // v066 3단계 · 반지름 42m 고정
@@ -142,6 +142,8 @@ namespace ProjectN
     // ── 요격·방어 모듈 테크 트리 (Project_D 포탑 트리를 정거장에 맞게 고침, 익살 포탑은 뺌) ──
     //  요격(v014): 소총 포탑에서 세 갈래 — 소총 강화(SMG·정밀) / 중화기 포탑으로 / 저격 포탑으로, 각각 Project_D 트리 그대로 (4단계까지)
     //  방어: 근접 방어 → 능동 요격(레이저·요격 미사일) / 감속장(시간 왜곡·전기장) / 방어막(탄막 소거·연사 지원)
+    //  v131 방어 4단계 (사용자: 방어 모듈이 요격보다 너무 약하고 단계도 적음 → 4단계 갈래 추가): 3단계마다 하나씩 — 다중 레이저 · 다탄두 요격 · 정지장 · 뇌격장 · 반사장 · 과부하 방송
+    //   V3 (방어 기관포·미사일) = 동시에 쏘는 표적 수 (2) · V3 (전기장) = 충격 간격(초, 0이면 3초)
     //  방어 모듈은 데브리·적 투사체만 막음 (적대 세력은 공격하지 않음). 수리는 로봇팔 몫이라 지원 갈래에 넣지 않음
     public enum Gimmick
     {
@@ -232,6 +234,19 @@ namespace ProjectN
                 Cost = 140, Hp = 340, Power = 30, Range = 14, Gimmick = Gimmick.Bubble, V1 = 0.3f, V2 = 0.9f, Device = DeviceKind.Aura },
             new TechNode { Code = "DF3C2", Parent = "DF2C", Type = ModuleType.Defense, Tier = 3, Name = "연사 지원", From = "아드레날린 방송", Desc = "범위 안 포탑 연사 +25%",
                 Cost = 140, Hp = 320, Power = 28, Range = 15, Gimmick = Gimmick.RateAura, V1 = 0.25f, Device = DeviceKind.Aura },
+            // ── v131 방어 4단계 ──
+            new TechNode { Code = "DF4A1", Parent = "DF3A1", Type = ModuleType.Defense, Tier = 4, Name = "다중 레이저", From = "(새로)", Desc = "광선 두 줄로 두 개를 동시에 · 더 멀리",
+                Cost = 220, Hp = 420, Power = 40, Range = 60, Rate = 22f, Damage = 9, Gimmick = Gimmick.Laser, V3 = 2, Device = DeviceKind.Gun, Variant = 1 },
+            new TechNode { Code = "DF4A2", Parent = "DF3A2", Type = ModuleType.Defense, Tier = 4, Name = "다탄두 요격", From = "(새로)", Desc = "미사일 두 발로 두 개를 동시에 · 폭발 반경 6m",
+                Cost = 220, Hp = 420, Power = 38, Range = 105, Rate = 1.8f, Damage = 60, Gimmick = Gimmick.Missile, V1 = 6, V2 = 0.7f, V3 = 2, ChunksFirst = true, Device = DeviceKind.Gun, Variant = 2 },
+            new TechNode { Code = "DF4B1", Parent = "DF3B1", Type = ModuleType.Defense, Tier = 4, Name = "정지장", From = "(새로)", Desc = "범위 안 데브리·적 탄을 75% 느리게 · 더 넓게",
+                Cost = 220, Hp = 400, Power = 36, Range = 54, Gimmick = Gimmick.SlowField, V1 = 0.75f, Device = DeviceKind.Field },
+            new TechNode { Code = "DF4B2", Parent = "DF3B2", Type = ModuleType.Defense, Tier = 4, Name = "뇌격장", From = "(새로)", Desc = "45% 감속 + 2초마다 범위 안 모두 50 피해",
+                Cost = 220, Hp = 400, Power = 38, Range = 48, Gimmick = Gimmick.ShockField, V1 = 0.45f, V2 = 50, V3 = 2, Device = DeviceKind.Field },
+            new TechNode { Code = "DF4C1", Parent = "DF3C1", Type = ModuleType.Defense, Tier = 4, Name = "반사장", From = "(새로)", Desc = "피해 -40% · 0.5초마다 가까운 작은 데브리·적 탄을 지움 · 더 넓게",
+                Cost = 220, Hp = 440, Power = 38, Range = 19, Gimmick = Gimmick.Bubble, V1 = 0.4f, V2 = 0.5f, Device = DeviceKind.Aura },
+            new TechNode { Code = "DF4C2", Parent = "DF3C2", Type = ModuleType.Defense, Tier = 4, Name = "과부하 방송", From = "(새로)", Desc = "범위 안 포탑 연사 +40% · 더 넓게",
+                Cost = 220, Hp = 400, Power = 36, Range = 21, Gimmick = Gimmick.RateAura, V1 = 0.4f, Device = DeviceKind.Aura },
         };
 
         public static TechNode Get(string code) => All.Find(n => n.Code == code);

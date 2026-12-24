@@ -21,6 +21,7 @@ namespace ProjectN
         {
             public string label, sub, tipA, tipB;
             public bool enabled, on;
+            public bool warn;   // v126 아래 글을 빨갛게 (짓거나 강화하면 궤도가 떨어짐)
             public Texture tex;   // v056 모델 그림 (건설 = 모듈 종류 · 강화 = 다음 단계 장치 · 레벨 강화 = 그 모듈 초상화)
             public int icon;
             public System.Action act;
@@ -210,7 +211,7 @@ namespace ProjectN
             if (station.OrbitRate < 0f && Mathf.Repeat(Time.time, 0.6f) > 0.4f) oc = Color.white;
             Text(new Rect(x, y, labW, lh), "궤도 유지", label, MenuText, TextAnchor.MiddleLeft);
             Bar(new Rect(x + labW, y + (lh - bh) * 0.5f, barW, bh), o / 100f, oc);
-            Text(new Rect(x + labW + barW, y, valW, lh), station.OrbitRate < 0f ? $"▼{-station.OrbitRate:0.0}" : $"{o:0}%", label, oc, TextAnchor.MiddleRight);
+            Text(new Rect(x + labW + barW, y, valW, lh), station.CrashEta >= 0f ? $"▼{Clock(station.CrashEta)}" : $"{o:0}%", label, oc, TextAnchor.MiddleRight);   // v126 떨어지는 중 = 추락까지 남은 시간
         }
 
         // ── 모듈 3D 초상화 (정보 칸 오른쪽) ──
@@ -326,7 +327,7 @@ namespace ProjectN
             Enemy e = d as Enemy;
             bool proj = d.Kind == TargetKind.Projectile;
             string nm = e != null ? e.Def.Name : proj ? "적 미사일" : d.Label;
-            Color nc = e != null || proj ? EnemyCol : d.IsChunk ? ChunkCol : DebrisCol;
+            Color nc = e != null ? EnemyCol : proj ? ShotCol : d.IsChunk ? ChunkCol : DebrisCol;
             Text(new Rect(x, y, w, lh * 1.3f), nm, title, nc, TextAnchor.MiddleLeft);
             float bx = x + title.CalcSize(new GUIContent(nm)).x + 10f * k;
             string badge = e != null ? (e is IBoss ? "적대 · 보스" : e.Def.Elite ? "적대 · 정예" : "적대") + $" · {e.Def.Code}" : proj ? "적대 · 투사체" : "중립 · 잔해";
@@ -395,14 +396,32 @@ namespace ProjectN
             bool can = why == null;
             ModuleSlot s2 = slot;
             ModuleType t2 = type;
+            // v126 궤도 미리보기: 지으면 감소가 늘어남 → 지금 여유 → 지은 뒤 (음수 = 고도가 떨어짐 → 빨갛게)
+            string ol = OrbitLine(-Station.DragOf(type, 1, slot), out bool bad);
+            string tb = why != null && !why.StartsWith("He-3") ? "막힘: " + why : root != null ? NodeStat(root) : StatText(type, d, 1);
             return new Cmd
             {
-                label = CmdName(type), sub = BlockSub(why, cost), enabled = can, buy = can, icon = 10, tex = TypeIcon(type),
+                label = CmdName(type), sub = (bad ? "!" : "") + BlockSub(why, cost), enabled = can, buy = can, icon = 10, tex = TypeIcon(type), warn = bad,
                 act = () => station.BuildModule(s2, t2),
                 tipA = $"{d.Name}{(root != null ? $" ({root.Name})" : "")} 건설 · He-3 {cost} · {(type == ModuleType.AuxPower ? $"동력 공급 +{d.Stat[0]:0}" : $"동력 {pw:0}")} · 공사 {ModuleDefs.BuildTime(type) / Mathf.Max(0.01f, station.Construction.Speed):0}초",
-                tipB = why != null && !why.StartsWith("He-3") ? "막힘: " + why : root != null ? NodeStat(root) : StatText(type, d, 1),
+                tipB = ol != null ? ol + "\n" + tb : tb,
             };
         }
+
+        // v126 궤도 변화 한 줄: 지금 여유 → 뒤 (%/초) · 뒤가 음수면 '고도 떨어짐 · 추락까지 m:ss' (delta 0이면 null)
+        private string OrbitLine(float delta, out bool bad)
+        {
+            bad = false;
+            if (Mathf.Abs(delta) < 0.0005f) return null;
+            float now = station.OrbitRate, after = now + delta;
+            bad = delta < 0f && after < -0.0005f;
+            string s = $"궤도 여유 {now:+0.00;-0.00;0.00} → {after:+0.00;-0.00;0.00}%/초";
+            if (bad) s += $" · 고도 떨어짐 (추락까지 {Clock(station.Orbit / -after)}) — 추진기를 먼저 강화·증설";
+            else if (delta > 0f && now < 0f) s += after >= 0f ? " · 고도 하강이 멈춤" : " · 하강이 느려짐";
+            return s;
+        }
+
+        private static string JoinLines(string a, string b) => a == null ? b : b == null ? a : a + "\n" + b;
 
         // v066 명령 칸 아래 글: 되면 비용, 막히면 짧은 이유
         private static string BlockSub(string why, int cost)
@@ -612,6 +631,13 @@ namespace ProjectN
                 bool maxed = m.Level >= m.MaxLevel;
                 int cost = station.UpgradeCost(m);
                 StationSection m2 = m;
+                // v126 궤도 미리보기: 추진기 = 추력이 늘어남 · 테더·대형 모듈 = 항력이 늘어남
+                float od = 0f;
+                if (!maxed && m.Type == ModuleType.Thruster) od = (m.Def.Stat[m.Level] - m.Def.Stat[m.Level - 1]) * m.ThrustMul;
+                else if (!maxed && (m.Type == ModuleType.Tether || ModuleDefs.IsLarge(m.Type))) od = -(Station.DragOf(m.Type, m.Level + 1, slot) - Station.DragOf(m.Type, m.Level, slot));
+                string uol = maxed ? null : OrbitLine(od, out bool ubad);
+                bool upBad = uol != null && od < 0f && station.OrbitRate + od < -0.0005f;
+                string utb = maxed ? null : m.IsHub ? "해금: " + Station.CommandPerk(m.Level + 1) : StatText(m.Type, m.Def, m.Level + 1);
                 string mk2 = ModuleDefs.IsManned(m.Type) && m.Level + 1 == TurretModel.Mk2Level && TurretModel.CodeOf(m.Type, TurretModel.Mk2Level) != TurretModel.CodeOf(m.Type) ? " · 강화판 모델" : "";
                 Put(0, new Cmd
                 {
@@ -619,7 +645,8 @@ namespace ProjectN
                     tex = preview != null && preview.Ready ? preview.Texture : null,   // 레벨 강화: 그 모듈 초상화
                     act = () => station.Upgrade(m2),
                     tipA = maxed ? "최고 레벨" : $"→ Lv{m.Level + 1} · He-3 {cost}{mk2}" + (m.IsBuilder ? " · 즉시" : $" · 공사 {ModuleDefs.UpgradeTime(m.Type) / Mathf.Max(0.01f, station.Construction.Speed):0}초"),
-                    tipB = maxed ? null : m.IsHub ? "해금: " + Station.CommandPerk(m.Level + 1) : StatText(m.Type, m.Def, m.Level + 1),
+                    tipB = uol != null ? uol + (utb != null ? "\n" + utb : "") : utb,
+                    warn = upBad,
                 });
             }
             if (m.IsHub)
@@ -765,7 +792,8 @@ namespace ProjectN
                             dismantleArm = Time.unscaledTime + 1.6f;
                             Alerts.Push($"해체: 1.6초 안에 한 번 더 누름 (He-3 +{refund})", Threat, 1.6f);
                         },
-                        tipA = canD ? $"해체 · He-3 +{refund} 돌려받음" : "바깥 모듈을 먼저 해체", tipB = m.State == SectionState.Wrecked ? "잔해는 절반만 돌려받음" : null,
+                        tipA = canD ? $"해체 · He-3 +{refund} 돌려받음" : "바깥 모듈을 먼저 해체",
+                        tipB = JoinLines(m.Type == ModuleType.Thruster ? OrbitLine(-(m.Operational ? m.Def.Stat[m.Level - 1] * m.ThrustMul : 0f), out bool _) : OrbitLine(Station.DragOf(m.Type, m.Level, slot), out bool _), m.State == SectionState.Wrecked ? "잔해는 절반만 돌려받음" : null),   // v126 해체하면 궤도 여유가 어떻게 되는지
                     });
                 }
             }
@@ -922,7 +950,7 @@ namespace ProjectN
             }
             FitText(new Rect(r.x + 2f * k, r.yMax - uS * 2.75f, r.width - 4f * k, uS * 1.4f), c.label, small, new Color(MenuText.r, MenuText.g, MenuText.b, a));
             if (!string.IsNullOrEmpty(c.sub))
-                FitText(new Rect(r.x + 2f * k, r.yMax - uS * 1.45f, r.width - 4f * k, uS * 1.4f), c.sub, small, new Color(DimText.r, DimText.g, DimText.b, a));
+                FitText(new Rect(r.x + 2f * k, r.yMax - uS * 1.45f, r.width - 4f * k, uS * 1.4f), c.sub, small, c.warn ? new Color(Threat.r, Threat.g, Threat.b, Mathf.Max(a, 0.9f)) : new Color(DimText.r, DimText.g, DimText.b, a));
             if (c.enabled && c.act != null && GUI.Button(r, GUIContent.none, GUIStyle.none)) { Sfx.Play("ui.click"); c.act(); }
         }
 

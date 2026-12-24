@@ -51,7 +51,7 @@ namespace ProjectN
         public const float FirstBossHp = 0.8f;                                                    // v052 첫 등장 체력 80% · 요격기 4기
         public const int FirstBossFighters = 4;
         public const float BossTurn = 7f;   // v050 배틀크루저 기수 회전 (°/초)
-        public const float BossOrbitR = 85f, BossAlt = 34f, BossApproach = 8f, BossDebrisInterval = 1.8f;   // v046 정거장보다 32m 위 (v047 함체가 높아져 34m), 수평 반경 85m를 갑판을 위로 선회 · 다가올 때 8 m/s · 있는 동안 소형 데브리 1.8초 간격
+        public const float BossOrbitR = 110f, BossAlt = 45f, BossApproach = 8f, BossDebrisInterval = 1.8f;   // v128 함체 1.5배 → 반경 85 → 110m · 높이 34 → 45m   // v046 정거장보다 32m 위 (v047 함체가 높아져 34m), 수평 반경 85m를 갑판을 위로 선회 · 다가올 때 8 m/s · 있는 동안 소형 데브리 1.8초 간격
         public const float BossSpawnDist = 230f;                                                  // v046 수평 230m 밖에서 날아 들어옴 (전술 뷰 화면 끝에서 보이게)
         public const float BossArmor = 0.35f;                                                     // 무장 부위(포탑 8 · 포드 2)가 남은 비율 × 35% 만큼 본체 피해 감소
         public const float BossHullHp = 900f, BossEngineHp = 700f, BigTurretHp = 320f, SecTurretHp = 160f, CiwsHp = 110f, PodHp = 220f;
@@ -65,7 +65,7 @@ namespace ProjectN
         public const float SweepEvery = 16f, SweepWarn = 4f, SweepTime = 1.2f, SweepDamage = 150f, SweepPlayerHit = 30f;
         public const float SecEvery = 9f, SecDamage = 8f;                                         // 부포: 9초마다 PR01 2발
         public const int SecShots = 2, CiwsBurst = 6;
-        public const float CiwsRange = 85f, CiwsEvery = 4f, CiwsDamage = 4f;                      // CIWS: 85m 안 1인칭 플레이어에 4초마다 6연사
+        public const float CiwsRange = 110f, CiwsEvery = 4f, CiwsDamage = 4f;   // v128 85 → 110m (선회 반경과 같이)                      // CIWS: 85m 안 1인칭 플레이어에 4초마다 6연사
         public const float PodEvery = 11f;
         public const int PodRockets = 3;
         public const float ReactorWeak = 2.5f;
@@ -140,6 +140,7 @@ namespace ProjectN
             e.burstColor = def.Color;
             e.Build();
             GB.SetLayer(go, GB.DebrisLayer);
+            if (!(e is EnemyBattlecruiser)) EnemyTint.Apply(go);   // v127 테두리 붉게 · v128 배틀크루저는 뺌 (사용자: 계속 보고 있어야 해서 눈이 아픔)
             if (warp) WarpIn.Play(e.transform, def.Size, def.Color, def.Size >= 30f ? 1.6f : 0.75f);
             return e;
         }
@@ -147,6 +148,41 @@ namespace ProjectN
         protected abstract void Build();
         protected abstract Vector3 Think(float dt);   // 원하는 속도 (감속·넉백 전)
         protected Vector3 Pos => rb.position;
+
+        // v125 적 모함 발진: 모함 함수(캐터펄트 끝)·옆구리에서 v0로 튀어나와 time초 동안 진입점(entry)으로 (속도는 v0 → 평소 속도로 줄어듦) → 그 뒤 평소 생각(Think)
+        //  날아오는 동안은 정거장에서 멀어도 지우지 않음 (모함이 260m 밖)
+        private float transitStart = -1f, transitTime;
+        private Vector3 transitEntry, transitV0;
+        public bool InTransit => transitStart >= 0f && Time.time < transitStart + transitTime;
+        public void Launch(Vector3 v0, Vector3 entry, float time)
+        {
+            transitV0 = vel = v0;
+            transitEntry = entry;
+            transitTime = Mathf.Max(0.5f, time);
+            transitStart = Time.time;
+        }
+        // 정거장에서 이만큼 멀어지면 지움 (v125 정박한 모함은 예외)
+        protected virtual float KeepRange => 260f;
+        // v125 모함이 교전에 들어갈 때 그때 시간 배율로 체력·피해를 다시 잡음 (정박은 판 시작에 생겨 배율 1)
+        protected void Rescale(float hpM, float dmgM)
+        {
+            hpMul = hpM;
+            DmgMul = dmgM;
+            hp = maxHp = Def.Hp * hpM;
+        }
+
+        private void Transit(float dt)
+        {
+            float u = Mathf.Clamp01((Time.time - transitStart) / transitTime);
+            float sp = Mathf.Lerp(transitV0.magnitude, Def.Speed, u);
+            Vector3 to = transitEntry - rb.position;
+            Vector3 dir = to.sqrMagnitude > 1f ? to.normalized : (vel.sqrMagnitude > 0.01f ? vel.normalized : transform.forward);
+            Vector3 cur = vel.sqrMagnitude > 0.01f ? vel.normalized : dir;
+            cur = Vector3.RotateTowards(cur, dir, Mathf.Lerp(1.2f, 4f, u) * dt, 0f);   // 함수 방향에서 진입점 쪽으로 휘어 감
+            vel = cur * sp;
+            rb.MovePosition(rb.position + vel * dt);
+            rb.MoveRotation(Quaternion.RotateTowards(rb.rotation, Quaternion.LookRotation(cur, Mathf.Abs(cur.y) > 0.97f ? Vector3.forward : Vector3.up), 120f * dt));
+        }
 
         protected static Material Mat(Color c)
         {
@@ -415,12 +451,14 @@ namespace ProjectN
                 }
                 return;
             }
+            if (InTransit) { Transit(dt); return; }   // v125 모함에서 발진해 날아오는 중
             Vector3 want = Think(dt);
             if (this == null || hp <= 0f) return;
             knock = Vector3.MoveTowards(knock, Vector3.zero, 8f * dt);
             vel = want * (1f - SlowNow) + knock;
             rb.MovePosition(AvoidRadius > 0f ? Unblock(rb.position, ref vel, dt) : rb.position + vel * dt);
-            if ((rb.position - station.transform.position).sqrMagnitude > 260f * 260f) Destroy(gameObject);
+            float keep = KeepRange;
+            if ((rb.position - station.transform.position).sqrMagnitude > keep * keep) Destroy(gameObject);
         }
 
         // ── v070 정거장 모듈을 뚫지 않음 (교란 드론·외벽 침투병) ──
@@ -1355,7 +1393,104 @@ namespace ProjectN
         public string Warning => sweepState == 1 ? $"{Names[sweepGun]} 스윕 빔 예고 · {Mathf.Max(0f, sweepAt - Time.time):0.0}초"
                                : sweepState == 2 ? "스윕 빔 발사 중" : launching ? $"캐터펄트 발진 {launched}/{MaxFighters}"
                                : refillAt >= 0f ? $"요격기 보충 {Mathf.Max(0f, refillAt - Time.time):0}초" : "";
-        public override string Status => reactorOpen ? "2페이즈 · 반응로 노출" : approaching ? "접근" : partHp[Engine] <= 0f ? "선회 · 엔진 파괴" : "선회";
+        public override string Status => parked ? (Moving ? "전선 이동" : "정박 · 무적") : reactorOpen ? "2페이즈 · 반응로 노출" : approaching ? "접근" : partHp[Engine] <= 0f ? "선회 · 엔진 파괴" : "선회";
+
+        // ── v125 적 모함: 판 내내 한쪽 하늘에 정박(무적 · 목록에서 빠져 포탑·조준·HUD가 안 봄) → 모든 적이 여기서 발진 · 중반에 한 번 자리 옮김 · 막판에 다가와 보스전 ──
+        //  사용자(12-23): 적이 어디서 오는지 확실히 알게 · 모함은 공격·피격 불가로 두고 그쪽에서 몰려오게 · 막판 보스전(질문 답)
+        public const float ParkDist = 500f, ParkAlt = 60f, ParkYaw = 28f;   // 정거장에서 수평 거리 · 높이 · 정거장 쪽에서 비낀 각(옆모습이 보이게) — v128 250 → 500m · 40 → 60m
+        public const float Scale = 1.5f, ArriveBack = 420f, ArriveTime = 9f;   // v128 함체 1.5배 (사용자: 더 위압감) · 도약해 나타난 뒤 앞으로 420m를 미끄러져 들어와 정박
+        private bool parked;
+        private float parkFrom, parkTo, moveStart = -1f, moveTime = 1f, arriveUntil = -1f, approachSpd = EnemyDefs.BossApproach;
+        public bool Parked => parked;
+        public bool Moving => parked && moveStart >= 0f && Time.time < moveStart + moveTime;
+        public bool LaunchCue;   // 발진 예고 동안 캐터펄트 유도등 깜빡임 (DebrisSpawner가 켬)
+        public Vector3 BowPoint => transform.TransformPoint(catB);
+        // 큰 함선(제압정·수송선·포격함)이 떨어져 나오는 자리: 선체 옆 아래 (side = 1 우현 · -1 좌현)
+        public Vector3 FlankPoint(int side) => transform.TransformPoint(new Vector3(side * (model.extents.x + 16f), model.min.y - 8f, model.center.z + model.extents.z * 0.15f));
+        public static Vector3 ParkPos(Vector3 c, float az) => c + Quaternion.Euler(0f, az, 0f) * Vector3.forward * ParkDist + Vector3.up * ParkAlt;
+        protected override float KeepRange => parked ? 100000f : 260f;
+
+        public void Park(float az, bool arrive = false)
+        {
+            parked = true;
+            parkFrom = parkTo = az;
+            moveStart = -1f;
+            arriveUntil = arrive ? Time.time + ArriveTime * 2f : -1f;
+            heading = Flat(transform.forward);
+            Unlist();
+        }
+        public bool Arriving => parked && Time.time < arriveUntil;
+
+        // 정거장 둘레를 돌아 다른 쪽으로 (가까운 쪽으로 돎)
+        public void MoveFront(float toAz, float time)
+        {
+            if (!parked) return;
+            parkFrom = ParkAz;
+            parkTo = parkFrom + Mathf.DeltaAngle(parkFrom, toAz);
+            moveTime = Mathf.Max(1f, time);
+            moveStart = Time.time;
+        }
+
+        private float ParkAz
+        {
+            get
+            {
+                if (moveStart < 0f) return parkTo;
+                float u = Mathf.Clamp01((Time.time - moveStart) / moveTime);
+                return Mathf.Lerp(parkFrom, parkTo, u * u * (3f - 2f * u));
+            }
+        }
+
+        // 교전: 무적이 풀리고 목록에 들어감 → 평소 보스처럼 다가와 선회 (체력·피해 = 지금 시간 배율)
+        public void Engage(float hpM, float dmgM, int fighterCount)
+        {
+            if (!parked) return;
+            parked = false;
+            moveStart = -1f;
+            LaunchCue = false;
+            Rescale(hpM, dmgM);
+            for (int i = 0; i < NParts; i++) partMax[i] = partHp[i] = BaseHp(i) * EnemyDefs.PartMul(hpM);
+            MaxFighters = fighterCount;
+            float now = Time.time + 20f;   // 다가오는 동안은 쉼 (궤도에 닿아야 패턴 시작)
+            nextLaunch = now + EnemyDefs.FirstWave;
+            nextSweep = now + 12f;
+            nextPod[0] = now + 9f;
+            nextPod[1] = now + 10.5f;
+            for (int k = 0; k < 4; k++) nextSec[k] = now + 5f + k * 1.9f;
+            nextCiws[0] = now + 2f;
+            nextCiws[1] = now + 4f;
+            approachSpd = 24f;   // v128 500m 밖에서 오니 빠르게 (가까워지면 8 m/s로)
+            flySpd = approachSpd;
+            heading = Flat(transform.forward);
+            Relist();
+        }
+
+        // 작은 것 발진 = 유도등이 함수 쪽으로 흐름
+        public void MarkLaunch() { rideStart = lastLaunch = Time.time; }
+
+        private Vector3 ParkThink(float dt)
+        {
+            Vector3 c = station.transform.position, p = Pos;
+            float az = ParkAz;
+            Vector3 goal = ParkPos(c, az);
+            bool moving = Moving;
+            if (Time.time < arriveUntil)
+            {
+                // v128 도약 뒤 앞으로 미끄러져 들어옴 (기수 방향 그대로 · 가까울수록 느려짐)
+                Vector3 to = goal - p;
+                if (to.magnitude < 2f) arriveUntil = -1f;
+                else return to.normalized * Mathf.Clamp(to.magnitude * 0.6f, 4f, 140f);
+            }
+            Vector3 face;
+            if (moving) face = Flat(Quaternion.Euler(0f, az + 90f * Mathf.Sign(parkTo - parkFrom), 0f) * Vector3.forward);   // 도는 쪽 (접선)
+            else face = Quaternion.AngleAxis(ParkYaw, Vector3.up) * Flat(c - p);
+            if (heading == Vector3.zero) heading = Flat(transform.forward);
+            heading = Vector3.RotateTowards(heading, face, EnemyDefs.BossTurn * 1.6f * Mathf.Deg2Rad * dt, 0f);
+            heading.y = 0f;
+            heading = heading.sqrMagnitude > 1e-6f ? heading.normalized : face;
+            rb.MoveRotation(Quaternion.LookRotation(heading, Vector3.up));
+            return Vector3.ClampMagnitude((goal - p) * 0.8f, 30f);
+        }
         public bool ReactorOpen => reactorOpen;
         // 무장 부위(포탑 8 · 포드 2)가 남은 만큼 장갑
         protected override float BodyMul => 1f - EnemyDefs.BossArmor * ArmedFrac;
@@ -1467,6 +1602,8 @@ namespace ProjectN
             for (int k = 0; k < 4; k++) nextSec[k] = now + 5f + k * 1.9f;
             nextCiws[0] = now + 2f;
             nextCiws[1] = now + 4f;
+            transform.localScale = Vector3.one * Scale;   // v128 1.5배 (부위·충돌체·캐터펄트 자리 모두 따라 커짐)
+            Size = Def.Size * Scale;
         }
 
         private static GameObject FindPart(List<GameObject> ps, string name) => ps.Find(p => p != null && p.name == name);
@@ -1678,6 +1815,7 @@ namespace ProjectN
 
         protected override Vector3 Think(float dt)
         {
+            if (parked) return ParkThink(dt);   // v125 정박 · 전선 이동
             Vector3 c = station.transform.position, p = Pos;
             Vector3 off = p - c;
             Vector3 flat = Flat(off);
@@ -1693,7 +1831,8 @@ namespace ProjectN
             heading.y = 0f;
             heading = heading.sqrMagnitude > 1e-6f ? heading.normalized : want;
             float cruise = Def.Speed * (partHp[Engine] > 0f ? 1f : EnemyDefs.BossEngineOutMul);
-            flySpd = Mathf.MoveTowards(flySpd, approaching ? EnemyDefs.BossApproach : cruise, 0.6f * dt);
+            float appr = Mathf.Clamp((Mathf.Abs(horiz - EnemyDefs.BossOrbitR) - 15f) * 0.12f, EnemyDefs.BossApproach, approachSpd);   // v128 멀면 빠르게 (정박에서 교전 = 24 m/s)
+            flySpd = Mathf.MoveTowards(flySpd, approaching ? appr : cruise, (flySpd > (approaching ? appr : cruise) ? 2f : 0.6f) * dt);
             // 도는 쪽으로 살짝 기울임 (큰 배라 최대 6°)
             float yawRate = Vector3.SignedAngle(prev, heading, Vector3.up) / Mathf.Max(1e-4f, dt);
             bank = Mathf.Lerp(bank, Mathf.Clamp(-yawRate * 0.8f, -6f, 6f), 1f - Mathf.Exp(-1.5f * dt));
@@ -1938,7 +2077,7 @@ namespace ProjectN
             beam.enabled = beamCore.enabled = warnA.enabled = warnB.enabled = warnLine.enabled = false;
         }
 
-        private bool LaunchReady(float now) => launching || (refillAt >= 0f && now >= refillAt - EnemyDefs.ReadyTime);
+        private bool LaunchReady(float now) => launching || LaunchCue || (refillAt >= 0f && now >= refillAt - EnemyDefs.ReadyTime);
 
         // 유도등: 사출 중이면 기체 자리(가속 = 시간²)를 따라 밝은 칸들이 앞으로, 발진 대기 중이면 전체가 깜빡임. 평소엔 어두운 주황
         //  v048 아틀라스 발광을 속성 블록으로 낮추는 방식은 화면에서 차이가 거의 안 보여 → 재질을 통째로 바꿈 (예전 가운데 줄과 같은 색)
@@ -2059,8 +2198,11 @@ namespace ProjectN
         }
 
         // 반응로(약점): 장갑 무시 × 약점 배율 2.5 (무기 약점 배율과 곱)
+        public override bool Hit(float dmg) => !parked && base.Hit(dmg);   // v125 정박 = 무적
+
         public override bool HitFp(float dmg, Collider col, Vector3 from, WeaponDef w)
         {
+            if (parked) return false;
             Weakpoint wp = col != null ? col.GetComponent<Weakpoint>() : null;
             if (wp != null && wp.Owner == this && wp.Part < 0 && reactorOpen) return TakeDamage(dmg * w.WeakMul(EnemyDefs.ReactorWeak));
             return base.HitFp(dmg, col, from, w);
@@ -2069,6 +2211,7 @@ namespace ProjectN
         // 정거장 포탑: 본체 + 쏜 쪽에서 가장 가까운 살아 있는 부위에 30% 더
         public override bool HitFrom(float dmg, Vector3 from, TechNode n)
         {
+            if (parked) return false;
             if (base.HitFrom(dmg, from, n)) return true;
             int best = -1;
             float bd = float.MaxValue;
@@ -2083,7 +2226,7 @@ namespace ProjectN
 
         protected override bool HitPart(int i, float dmg)
         {
-            if (i < 0 || i >= NParts || partHp[i] <= 0f || hp <= 0f) return false;
+            if (parked || i < 0 || i >= NParts || partHp[i] <= 0f || hp <= 0f) return false;
             partHp[i] -= dmg;
             if (partHp[i] > 0f) return false;
             return KillPart(i, true);
@@ -2442,6 +2585,26 @@ namespace ProjectN
 
     // 적 투사체: PR01 소총탄(1 HP, 55 m/s, 8) · PR02 유도 미사일(20 HP, 28 m/s, 반경 3m 35) · v042 PR04 플라즈마(1 HP, 45 m/s, 9)
     //  - 방어 모듈 몫: CIWS·레이저·미사일이 PR02를 가장 먼저 노림, 감속장에 느려짐, 전기장에 터짐, 탄막 소거장이 지움
+    // v127 색 규칙: 적은 테두리가 붉게 빛남 (ToonLit _RimColor · 속성 블록) — 무채색 데브리·정거장과 한눈에 갈림 (툰 셰이딩을 끄면 없음)
+    public static class EnemyTint
+    {
+        public static readonly Color Rim = new Color(1f, 0.2f, 0.26f, 0.55f);   // v128 덜 분홍 · 조금 약하게
+        private static readonly int RimId = Shader.PropertyToID("_RimColor");
+        private static MaterialPropertyBlock mpb;
+        public static void Apply(GameObject go)
+        {
+            if (go == null) return;
+            if (mpb == null) mpb = new MaterialPropertyBlock();
+            foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!(r is MeshRenderer || r is SkinnedMeshRenderer)) continue;
+                r.GetPropertyBlock(mpb);
+                mpb.SetColor(RimId, Rim);
+                r.SetPropertyBlock(mpb);
+            }
+        }
+    }
+
     public class EnemyShot : Debris
     {
         public override TargetKind Kind => TargetKind.Projectile;
@@ -2650,6 +2813,7 @@ namespace ProjectN
     {
         private static readonly Color Flash = new Color(0.75f, 0.92f, 1f);
         private float time = 0.75f, t, size = 2f;
+        private Vector3 s0 = Vector3.one;   // v128 원래 크기 (배틀크루저 1.5배를 지키게)
         private Light lamp;
         private readonly List<Collider> off = new List<Collider>();
 
@@ -2660,7 +2824,8 @@ namespace ProjectN
             foreach (Collider c in root.GetComponentsInChildren<Collider>(false)) if (c.enabled) { c.enabled = false; w.off.Add(c); }
             w.time = time;
             w.size = Mathf.Max(1f, size);
-            root.localScale = new Vector3(0.2f, 0.2f, 7f);
+            w.s0 = root.localScale;
+            root.localScale = Vector3.Scale(w.s0, new Vector3(0.2f, 0.2f, 7f));
             Vector3 p = root.position, f = root.forward;
             float len = w.size * 5f;
             GrayboxFx.Line(p - f * len, p + f * w.size * 0.6f, Flash, Mathf.Clamp(w.size * 0.12f, 0.15f, 3f), time * 0.6f);
@@ -2674,14 +2839,23 @@ namespace ProjectN
             w.lamp.shadows = LightShadows.None;
         }
 
+        // v128 늘였다 줄이기 없이 도약 빛만 (정박 모함: 늘인 모양이 줄면서 뒤로 날아오는 것처럼 보였음 → 대신 실제로 앞으로 미끄러져 들어옴)
+        public static void Burst(Vector3 p, Vector3 f, float size, Color col)
+        {
+            Sfx.Play("en.warpbig", 1f, 0.8f);
+            GrayboxFx.Line(p - f * size * 6f, p + f * size * 0.6f, Flash, Mathf.Clamp(size * 0.12f, 0.15f, 4f), 0.9f);
+            PixelFx.Play(PixelFx.Starburst, p, Vector3.zero, Mathf.Clamp(size * 0.02f, 0.04f, 0.6f), null, 1.2f, 1f, Color.Lerp(Flash, col, 0.3f));
+            FxLight.Pulse(p, Flash, 6f, size * 4f, 1.2f);
+        }
+
         void Update()
         {
             t += Time.deltaTime / time;
             float e = 1f - Mathf.Pow(1f - Mathf.Clamp01(t), 3f);   // 처음에 빨리 줄고 끝에서 천천히
-            transform.localScale = new Vector3(Mathf.Lerp(0.2f, 1f, Mathf.Clamp01(t * 2.5f)), Mathf.Lerp(0.2f, 1f, Mathf.Clamp01(t * 2.5f)), Mathf.Lerp(7f, 1f, e));
+            transform.localScale = Vector3.Scale(s0, new Vector3(Mathf.Lerp(0.2f, 1f, Mathf.Clamp01(t * 2.5f)), Mathf.Lerp(0.2f, 1f, Mathf.Clamp01(t * 2.5f)), Mathf.Lerp(7f, 1f, e)));
             if (lamp != null) lamp.intensity = 6f * Mathf.Clamp01(1f - t * 1.6f);
             if (t < 1f) return;
-            transform.localScale = Vector3.one;
+            transform.localScale = s0;
             foreach (Collider c in off) if (c != null) c.enabled = true;
             if (lamp != null) Destroy(lamp.gameObject);
             Destroy(this);

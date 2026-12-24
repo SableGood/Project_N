@@ -122,13 +122,14 @@ namespace ProjectN
         private static UpgradeDef[] armoryItems;
         public static UpgradeDef[] ArmoryItems => armoryItems ??= System.Array.FindAll(All, u => u.Track == UpTrack.Armory);
 
-        // v064 작동 중인 무기고 레벨 (없으면 0)
+        // v064 작동 중인 무기고 레벨 (없으면 0) · v130 여럿이면 가장 높은 것
         public static int ArmoryLevel(Station st)
         {
             if (st == null) return 0;
+            int best = 0;
             foreach (StationSection s in st.Sections)
-                if (s != null && s.Type == ModuleType.Armory && s.Operational) return s.Level;
-            return 0;
+                if (s != null && s.Type == ModuleType.Armory && s.Operational) best = Mathf.Max(best, s.Level);
+            return best;
         }
 
         private static readonly Dictionary<string, int> levels = new Dictionary<string, int>();
@@ -356,7 +357,7 @@ namespace ProjectN
 
         // ── 효과 ──
         public static float SuitArmorMul => 1f / (1f + 0.25f * Lv("SU_ARMOR")) * (Time.time < CellUntil ? 0.3f : 1f);   // v066 비상 실드 셀
-        public static float LifelineBonus => 12f * Lv("SU_LINE") + (ArmoryLv >= 3 ? 30f : ArmoryLv >= 2 ? 15f : 0f);   // v066 무기고 Lv2·3
+        public static float LifelineBonus => 12f * Lv("SU_LINE") + (ArmoryLv > 0 ? ModuleDefs.Get(ModuleType.Armory).Range[Mathf.Clamp(ArmoryLv, 1, 5) - 1] : 0f);   // v066 무기고 Lv2·3 · v130 표대로 (Lv5 +40m)
         public static float ThrustMul => (1f + 0.12f * Lv("SU_THRUST")) * (Suit == SuitKind.Mobility ? 1.25f : 1f);   // v063 기동형 +25%
         public static float ReloadMul => (1f - 0.15f * Lv("SU_RELOAD")) * (Suit == SuitKind.Heavy ? 0.85f : 1f);       // v063 전투형 -15%
         public static float SuitHpMul => (Suit == SuitKind.Heavy ? 1.4f : 1f) * (1f + 0.2f * Lv("AR_PLATE"));              // v063 전투형 +40% · v064 무기고 장갑판
@@ -387,7 +388,7 @@ namespace ProjectN
         public static bool LinkAllPaths => Lv("LK_PATH") >= 1;
         // ── v066 전술 무기고 상점: 개인 화기 · 소모품 (카빈·절단기는 기본 지급) ──
         public static int ArmoryLv;   // 작동 중인 무기고 레벨 (ArmoryModule이 매 프레임 씀, 없으면 0)
-        public static int ShopPrice(int cost) => Mathf.CeilToInt(cost * (ArmoryLv >= 3 ? 0.8f : ArmoryLv >= 2 ? 0.9f : 1f));
+        public static int ShopPrice(int cost) => Mathf.CeilToInt(cost * (1f - (ArmoryLv > 0 ? ModuleDefs.Get(ModuleType.Armory).Stat[Mathf.Clamp(ArmoryLv, 1, 5) - 1] : 0f)));   // v130 표대로 (Lv5 -25%)
         public static readonly int[] WeaponCost = { 0, 180, 260, 0, 120, 220 };   // WeaponDefs.All 순서 (0 = 기본 지급)
         public static readonly int[] WeaponNeed = { 1, 1, 2, 1, 1, 2 };            // 필요한 무기고 레벨
         private static readonly bool[] owned = new bool[16];

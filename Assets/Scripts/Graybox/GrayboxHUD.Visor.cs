@@ -289,6 +289,7 @@ namespace ProjectN
             Mark(Bearing(station.transform.position, head), x0, y0, w, h, Good, false, k);
             foreach (Debris d in Debris.All)
                 if (d is IBoss && d.Alive) { Mark(Bearing(d.transform.position, head), x0, y0, w, h, EnemyCol, true, k); break; }
+            if (spawner != null && spawner.CarrierParked) Mark(Bearing(spawner.Carrier.transform.position, head), x0, y0, w, h, new Color(0.85f, 0.72f, 0.62f), true, k);   // v128 차분한 색   // v125 정박한 적 모함 (목록에 없음)
             // 가운데 현재 방위
             Rect hb = new Rect(Mathf.Round(Screen.width * 0.5f + j.x - uL * 1.6f), y0 + h + 2f * k, uL * 3.2f, uS * 1.4f);
             Fill(hb, new Color(0f, 0f, 0f, 0.45f));

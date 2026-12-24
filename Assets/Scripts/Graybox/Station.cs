@@ -69,6 +69,17 @@ namespace ProjectN
         public float Mined { get; private set; }
         public void EarnHe3(float amount) { He3 += amount; Mined += amount; }
         public float ExtraDecay { get; set; }
+        // v126 이대로면 추락(고도 0%)까지 남은 초 (고도가 안 떨어지면 -1) · 사용자: 추력 부족을 늦게 알아채 추락함
+        public float CrashEta => OrbitRate < -0.0005f ? Orbit / -OrbitRate : -1f;
+        // v126 모듈 하나가 궤도 감소에 보태는 몫 (%/초) — 아래 궤도 계산과 같은 규칙 (짓기·강화·해체 미리보기)
+        public static float DragOf(ModuleType t, int lv, ModuleSlot slot)
+        {
+            if (t == ModuleType.Tether) return ModuleDefs.TetherDrag[Mathf.Clamp(lv, 1, ModuleDefs.TetherDrag.Length) - 1];
+            if (ModuleDefs.IsLarge(t)) return ModuleDefs.LargeDrag(t, lv);
+            if (ModuleDefs.IsManned(t)) return ModuleDefs.MannedMass;
+            if (ModuleDefs.Get(t).Fixed || slot == null) return 0f;
+            return slot.Pod ? ModuleDefs.PodMass : ModuleDefs.SpineMass;
+        }
 
         // 모듈 상태가 바뀌면 (잔해·분리·복구·코어 파괴)
         public event System.Action<StationSection> SectionChanged;
@@ -470,15 +481,18 @@ namespace ProjectN
         // 연사 지원: 범위 안 포탑 연사 배율
         public float RateMul(StationSection m)
         {
-            float add = 0f;
+            float add = 0f, arm = 0f;
             foreach (StationSection s in Sections)
             {
+                // v130 무기고 탄약 보급: 18m 안 포탑 연사 +6~12% (연사 지원 갈래와 겹쳐 더함)
+                if (s != null && s != m && s.Type == ModuleType.Armory && s.Operational && (s.Center - m.Center).sqrMagnitude < 18f * 18f)
+                    arm = Mathf.Max(arm, s.Def.Rate[Mathf.Clamp(s.Level, 1, 5) - 1]);
                 TechNode n = s.Node;
                 if (n == null || n.Gimmick != Gimmick.RateAura || !s.Operational || s == m) continue;
                 if ((s.Center - m.Center).sqrMagnitude > n.Range * n.Range) continue;
                 add = Mathf.Max(add, n.V1);
             }
-            return 1f + add;
+            return 1f + add + arm;
         }
 
         public int RefundOf(StationSection m) => m == null ? 0 : Mathf.FloorToInt(m.Invested * ModuleDefs.Refund * (m.State == SectionState.Wrecked ? 0.5f : 1f));

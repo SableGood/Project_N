@@ -202,6 +202,9 @@ namespace ProjectN
         private static bool ToGamma(Texture t) => QualitySettings.activeColorSpace == ColorSpace.Linear;
 
         // v089 화면 전체 (OnGUI Repaint): 배경 + 정거장 화면 + PS1 색감을 한 번에
+        // v127 배경 누르기 (x 밝기 · y 채도) — GrayboxHUD가 판 중에만 넣음 (메뉴·시네마틱은 1, 1)
+        public static Vector2 BackDim = Vector2.one;
+
         public void Draw(Rect full)
         {
             Texture bd = BackdropOutput;
@@ -216,6 +219,7 @@ namespace ProjectN
                 // v119 정거장 RT를 지운 색 (지금은 늘 검정 투명 = 0 · 혹시 바뀌어도 셰이더가 빼고 '미리 곱한 알파'로 겹침 → 더하기 이펙트가 우주 배경 위에서도 보임)
                 Color bg = cam.backgroundColor;
                 ps1Mat.SetVector("_Clear", ToGamma(rt) ? (Vector4)bg.linear : (Vector4)bg);
+                ps1Mat.SetVector("_BackDim", new Vector4(BackDim.x, BackDim.y, 0f, 0f));   // v127
                 Graphics.DrawTexture(full, rt, ps1Mat);
                 return;
             }

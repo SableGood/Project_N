@@ -21,6 +21,7 @@ Shader "ProjectN/PS1Composite"
         _Tint ("Tint (UI: GUI.color)", Color) = (1, 1, 1, 1)
         _ToGamma ("Texture is sRGB in linear project", Float) = 1
         _Clear ("Scene clear color (RT space, rgb)", Vector) = (0, 0, 0, 0)
+        _BackDim ("Backdrop (x brightness, y saturation)", Vector) = (1, 1, 0, 0)
         _SrcBlend ("Src blend", Float) = 1
         _DstBlend ("Dst blend", Float) = 0
     }
@@ -48,6 +49,7 @@ Shader "ProjectN/PS1Composite"
             float4 _Tint;
             float _ToGamma;
             float4 _Clear;
+            float4 _BackDim;
 
             float3 G(float3 c) { return _ToGamma > 0.5 ? LinearToGammaSpace(saturate(c)) : c; }
 
@@ -79,6 +81,8 @@ Shader "ProjectN/PS1Composite"
                     // v119 미리 곱한 알파: 바탕(지운 색 × 안 덮인 만큼)을 빼면 남는 게 정거장 화면이 더한 빛 → 그 위에 배경을 (1 - 알파)만큼
                     float3 sc = max(m.rgb - _Clear.rgb * (1.0 - m.a), 0.0);
                     float3 b = tex2D(_BackTex, i.uv).rgb;
+                    // v127 전투 중 배경(우주·해왕성·트리톤)을 눌러 정거장·적·데브리가 앞으로 나오게 (채도 · 밝기)
+                    b = lerp(dot(b, float3(0.2126, 0.7152, 0.0722)).xxx, b, _BackDim.y) * _BackDim.x;
                     c = G(sc + b * (1.0 - m.a));
                 }
                 else c = G(m.rgb);

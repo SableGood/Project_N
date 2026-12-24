@@ -137,7 +137,7 @@ namespace ProjectN
             if (rig != null) { UpdatePd(n, st); return; }
             if (pivot == null) { Emit(n, st); return; }
 
-            int count = n.Gimmick == Gimmick.Multi ? 2 : 1;
+            int count = n.Gimmick == Gimmick.Multi || (n.Type == ModuleType.Defense && n.V3 >= 2f) ? 2 : 1;   // v131 방어 4단계 다중 레이저·다탄두 = 둘
             if (Time.time >= nextScan || !Valid(targets[0], n.Range, st))
             {
                 nextScan = Time.time + 0.2f;
@@ -235,7 +235,7 @@ namespace ProjectN
                         if (d != null && d.Kind != TargetKind.Enemy && (d.transform.position - c).sqrMagnitude <= r2) d.Slow(n.V1);
                     if (n.Gimmick == Gimmick.ShockField && Time.time >= nextFire)
                     {
-                        nextFire = Time.time + 3f;
+                        nextFire = Time.time + (n.V3 > 0f ? n.V3 : 3f);   // v131 뇌격장 2초
                         tmp.Clear();
                         tmp.AddRange(Debris.All);
                         foreach (Debris d in tmp)

@@ -407,7 +407,8 @@ namespace ProjectN
             if (spawner != null && spawner.StormWarning && !Mathf.Approximately(lastStormAt, spawner.StormAt))
             {
                 lastStormAt = spawner.StormAt;
-                Say(spawner.EventIsEnemy ? $"경고: {spawner.EventLabel} 접근. 센서 암이 방향을 가리킵니다." : "경고: 데브리 밀집 접근. 센서 암이 방향을 가리킵니다.");
+                Say(spawner.NextEvent == DebrisSpawner.Ev.Move ? "경고: 적 모함이 궤도를 옮길 준비를 합니다. 전선이 바뀝니다."   // v125
+                    : spawner.EventIsEnemy ? $"경고: {spawner.EventLabel} 접근. 센서 암이 방향을 가리킵니다." : "경고: 데브리 밀집 접근. 센서 암이 방향을 가리킵니다.");
             }
             if (now >= nextEliteScan) { nextEliteScan = now + 0.5f; AnnounceElites(); }
             if (!saidHalf && station.Core.Hp < station.Core.MaxHp * 0.5f) { saidHalf = true; Say("사령부 내구도 50% 미만. 소유주 생존 확률 계산은 생략합니다."); }
@@ -417,7 +418,13 @@ namespace ProjectN
                 lastOverloadLine = now;
                 Say("동력 부족. 우선순위가 낮은 모듈부터 차단합니다.");
             }
-            if (!station.Dead && station.OrbitRate < 0f && !saidOrbit) { saidOrbit = true; Say("궤도 고도 하강 중. 추진기 상태를 확인하십시오."); }
+            if (!station.Dead && station.OrbitRate < 0f && !saidOrbit)
+            {
+                saidOrbit = true;
+                float eta = station.CrashEta;   // v126 언제 떨어지는지 · 경보음 (사용자: 추력 부족을 늦게 알아챔)
+                Say(eta >= 0f ? $"추력 부족. 궤도 고도 하강 중 — 이대로면 {Mathf.FloorToInt(eta / 60f)}분 {Mathf.FloorToInt(eta % 60f)}초 뒤 추락합니다. 추진기를 강화하거나 늘리십시오." : "궤도 고도 하강 중. 추진기 상태를 확인하십시오.");
+                Sfx.Play("alarm", 0.8f, 1.15f);
+            }
             if (saidOrbit && station.OrbitRate >= 0f && station.Orbit >= 99.9f) saidOrbit = false;
             if (station.Dead && !saidDead)
             {

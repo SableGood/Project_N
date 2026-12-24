@@ -168,6 +168,54 @@ namespace ProjectN
 
         // ── 전술 무기고 ──
         public const float ArmoryBay = 5f;   // 앞쪽 정비 칸 깊이
+        // v130 일반 모듈 무기고 갑판 (잘린 몸체 위 · 보조 발전 모듈과 같은 넓이 2.5 × 5.3m): 양끝 무기 사물함 · 가운데 보급대 + 화면 · 위 보급 표지(돌며 맥동)
+        private static LargeRig ArmoryDeck(Transform t, Vector3 mount, Vector3 up, Vector3 fwd)
+        {
+            var r = new LargeRig();
+            Material green = LargeGlow(ArmoryCol, 2f);
+            Transform h = new GameObject("ArmoryDeck").transform;
+            h.SetParent(t, false);
+            h.localPosition = mount;
+            h.localRotation = Quaternion.LookRotation(fwd, up);
+            r.root = h;
+            Color white = new Color(0.9f, 0.92f, 0.94f), grey = new Color(0.56f, 0.6f, 0.66f);
+            SkinPart(h, "ArmDeckPlate", new Vector3(0f, 0.15f, 0f), new Vector3(2.5f, 0.3f, 5.3f), Hull.Skin.Manifold, grey);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                SkinPart(h, "ArmLocker", new Vector3(0f, 1.2f, s * 1.75f), new Vector3(2.1f, 1.8f, 1.1f), Hull.Skin.Locker, white);
+                LampPart(h, "ArmLockerLamp", new Vector3(0f, 2.16f, s * 1.75f), new Vector3(1.7f, 0.1f, 0.12f), green);
+                LampPart(h, "ArmEdge", new Vector3(s * 1.15f, 0.32f, 0f), new Vector3(0.12f, 0.04f, 4.9f), green);
+            }
+            SkinPart(h, "ArmKiosk", new Vector3(0f, 0.9f, 0f), new Vector3(1.3f, 1.2f, 0.8f), Hull.Skin.Manifold, white);
+            GameObject scr = LampPart(h, "ArmKioskScreen", new Vector3(0.66f, 1.15f, 0f), new Vector3(0.04f, 0.55f, 0.65f), green);
+            r.kiosk = scr.transform;
+            Transform holo = new GameObject("Holo").transform;
+            holo.SetParent(h, false);
+            holo.localPosition = new Vector3(0f, 3.1f, 0f);
+            holo.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            r.holo = holo;
+            Material holoM = LargeGlow(new Color(0.55f, 1f, 0.65f), 2.6f);
+            var lamps = new List<Renderer>();
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i * 60f;
+                Vector3 p = Quaternion.Euler(0f, 0f, a + 30f) * new Vector3(0f, 0.7f, 0f);
+                lamps.Add(LampPart(holo, "HoloEdge", p, new Vector3(0.8f, 0.09f, 0.04f), holoM, new Vector3(0f, 0f, a + 30f)).GetComponent<Renderer>());
+            }
+            lamps.Add(LampPart(holo, "HoloCross", Vector3.zero, new Vector3(0.66f, 0.2f, 0.04f), holoM).GetComponent<Renderer>());
+            lamps.Add(LampPart(holo, "HoloCross", Vector3.zero, new Vector3(0.2f, 0.66f, 0.04f), holoM).GetComponent<Renderer>());
+            r.lamps = lamps.ToArray();
+            var lg = new GameObject("ArmoryLight").AddComponent<Light>();
+            lg.transform.SetParent(h, false);
+            lg.transform.localPosition = new Vector3(0f, 2.6f, 0f);
+            lg.type = LightType.Point;
+            lg.color = new Color(0.7f, 1f, 0.78f);
+            lg.range = 7f;
+            lg.intensity = 1.6f;
+            lg.shadows = LightShadows.None;
+            return r;
+        }
+
         private static LargeRig ArmoryBody(Transform t, ModuleSlot slot)
         {
             var r = new LargeRig();

@@ -82,6 +82,9 @@ namespace ProjectN
 
         void OnEnable() { All.Add(this); }
         void OnDisable() { All.Remove(this); }
+        // v125 적 모함 정박(무적): 목록에서 빼면 포탑·조준·HUD·보스 막대·음악이 아예 안 봄 → 교전 때 다시 넣음
+        protected void Unlist() { All.Remove(this); }
+        protected void Relist() { if (isActiveAndEnabled && !All.Contains(this)) All.Add(this); }
 
         // 감속장 안: 이번 프레임 감속 비율 (여러 장이 겹치면 가장 센 것)
         public void Slow(float amount)

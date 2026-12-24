@@ -5,6 +5,7 @@
 //  - 매끈할수록 작고 또렷한 반사점 · 밝은 쪽 가장자리에 옅은 테두리 빛 · 발광은 그대로 더함
 //  - 패스: UniversalForward · ShadowCaster · DepthOnly · DepthNormals (SSAO를 다시 켜도 되게)
 //  - v112 _HitFlash (0~1): 맞은 순간 하얗게 번쩍 (속성 블록으로 렌더러마다 · HitFlash.cs)
+//  - v127 _RimColor (rgb · a = 세기): 빛과 상관없이 가장자리를 그 색으로 (적 = 붉게 · EnemyTint) → 그늘·먼 데서도 실루엣이 보임
 Shader "ProjectN/ToonLit"
 {
     Properties
@@ -19,6 +20,7 @@ Shader "ProjectN/ToonLit"
         _Cull ("Cull", Float) = 2
         _AlphaToMask ("Alpha To Mask", Float) = 0
         _HitFlash ("Hit Flash", Range(0, 1)) = 0
+        _RimColor ("Rim Color (a = strength)", Color) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -38,6 +40,7 @@ Shader "ProjectN/ToonLit"
             half _Cull;
             half _AlphaToMask;
             half _HitFlash;
+            half4 _RimColor;
         CBUFFER_END
 
         TEXTURE2D(_BaseMap);
@@ -157,6 +160,9 @@ Shader "ProjectN/ToonLit"
                 #if defined(_EMISSION)
                     col += SAMPLE_TEXTURE2D(_EmissionMap, sampler_EmissionMap, i.uv).rgb * _EmissionColor.rgb;
                 #endif
+                // v127 색 규칙: 적 테두리 빛 (빛과 상관없이 · 두 단계)
+                float fr = 1.0 - saturate(dot(n, v));
+                col = lerp(col, _RimColor.rgb, (Band(fr, 0.5) * 0.6 + Band(fr, 0.72) * 0.4) * _RimColor.a);
                 col = lerp(col, float3(1.15, 1.12, 1.05), saturate(_HitFlash));   // v112 맞은 순간 번쩍
                 return half4(col, albedo.a);
             }

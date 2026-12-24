@@ -67,6 +67,7 @@ namespace ProjectN
             mi = Row("도트 외곽 부드럽게 (MSAA)", new[] { "끄기", "2x", "4x" }, mi, "낮은 해상도 화면 안에서만: 얇은 트러스·포신이 돌 때 깜빡임을 줄임 (도트 격자는 그대로)");
             GameSettings.Msaa = mi == 2 ? 4 : mi == 1 ? 2 : 1;
             GameSettings.Backdrop = Row("배경 해상도 (N)", new[] { "도트", "고운 도트", "원본" }, GameSettings.Backdrop, "도트: 정거장과 같은 격자 (기본 · 아트 통일) · 원본: 별·해왕성이 돌 때 덜 지글거림");
+            GameSettings.BackDim = Row("전투 중 배경 밝기", new[] { "원래대로", "조금 어둡게", "어둡게", "많이 어둡게" }, GameSettings.BackDim, "우주·해왕성·트리톤을 눌러 정거장·적·데브리가 잘 보이게 (메뉴·연출 장면은 그대로)");
             GameSettings.Retro = Row("PS1 색감", OnOff, GameSettings.Retro ? 0 : 1, "화면 색을 채널마다 32단계로 줄이고 격자 무늬 점(디더)으로 메움 (PlayStation 1 느낌 · 도트 화면에서만)") == 0;
             GameSettings.Frame = Row("프레임", new[] { "수직 동기화", "60", "120", "제한 없음" }, GameSettings.Frame, null);
 

@@ -182,7 +182,7 @@ namespace ProjectN
             if (station.OrbitRate < 0f && Mathf.Repeat(Time.time, 0.6f) > 0.4f) oc = Color.white;
             Text(new Rect(x, y, labW, lh), "궤도", label, HelmDim, TextAnchor.MiddleLeft);
             Bar(new Rect(x + labW, y + (lh - bh) * 0.5f, barW, bh), o / 100f, oc);
-            Text(new Rect(x + labW + barW, y, valW, lh), station.OrbitRate < 0f ? $"▼{-station.OrbitRate:0.0}" : $"{o:0}%", label, oc, TextAnchor.MiddleRight);
+            Text(new Rect(x + labW + barW, y, valW, lh), station.CrashEta >= 0f ? $"▼{Clock(station.CrashEta)}" : $"{o:0}%", label, oc, TextAnchor.MiddleRight);   // v126 떨어지는 중 = 추락까지 남은 시간
             y += lh;
             float ld = player.LifelineNow, lm = Mathf.Max(1f, player.LifelineMax), l01 = Mathf.Clamp01(ld / lm);
             Color lc = l01 >= 0.9f ? (Mathf.Repeat(Time.time, 0.5f) < 0.3f ? Threat : Color.white) : l01 >= 0.7f ? ChunkCol : HelmCol;
@@ -701,7 +701,9 @@ namespace ProjectN
             Text(new Rect(x, y, iw, uL * 1.7f), $"전술 무기고 · Lv{am.Level}", title, g, TextAnchor.MiddleLeft);
             Text(new Rect(x, y, iw, uL * 1.7f), $"He-3 {station.He3:0}", title, Color.white, TextAnchor.MiddleRight);
             y += uL * 1.8f;
-            string perk = am.Level >= 3 ? "상점 -20% · 생명선 +30m" : am.Level >= 2 ? "상점 -10% · 생명선 +15m" : "Lv2부터 할인 · 생명선 연장";
+            ModuleDef ad = ModuleDefs.Get(ModuleType.Armory);   // v130 표대로 (가장 높은 무기고 기준)
+            int alv = Mathf.Clamp(Upgrades.ArmoryLv > 0 ? Upgrades.ArmoryLv : am.Level, 1, 5);
+            string perk = alv >= 2 ? $"상점 -{ad.Stat[alv - 1] * 100f:0}% · 생명선 +{ad.Range[alv - 1]:0}m" : "Lv2부터 할인 · 생명선 연장";
             Text(new Rect(x, y, iw, uS * 1.5f), (am.Near ? "탄약·절단기 자동 보충 중 · " : "20m 안 = 탄약·절단기 자동 보충 · ") + perk, small, am.Near ? Good : Dim, TextAnchor.MiddleLeft);
             y += uS * 1.9f;
 

@@ -54,7 +54,10 @@ namespace ProjectN
                     hangarRig = HangarBody(t, slot);   // v054 격납고 + 주인공 기체
                     break;
 
-                case ModuleType.Armory: largeRig = ArmoryBody(t, slot); break;       // v064
+                case ModuleType.Armory:   // v064 · v130 일반 모듈: 잘린 몸체 갑판 위 무기 사물함 둘 + 보급대 + 보급 표지
+                    mount = CutBody(t, slot);
+                    largeRig = ArmoryDeck(t, mount, up, restFwd);
+                    break;
                 case ModuleType.DomeShield: largeRig = DomeBody(t, slot); break;
                 case ModuleType.DroneBay: largeRig = DroneBayBody(t, slot); break;
 

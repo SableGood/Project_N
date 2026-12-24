@@ -19,6 +19,7 @@ Unity 6000.3.24f1 · URP · Linear · Input System 전용. GitHub SableGood/proj
 - 파일 인코딩: .cs = UTF-8 BOM + CRLF · .md = CRLF BOM 없음 · 셰이더 CRLF. 파이썬으로 바꿀 땐 바꿀 문자열이 정확히 한 번 있는지 확인 (`ed.rep`).
 - 파이썬으로 C# 메서드 끝을 찾을 때 '    }\n'(4칸)은 8칸 안에도 있음 → 줄 머리까지 포함 · 같은 이름이 다른 클래스에 있으니 클래스 범위 안에서만 찾고, 고친 뒤 괄호 수 확인 (v047·v050).
 - GrayboxHUD·HangarModule은 partial 여러 파일 → 새 멤버 이름이 다른 partial과 겹치는지 먼저 확인 (CS0102). 같은 클래스 안 메서드 이름이 형 이름과 같으면 typeof(형)이 깨짐.
+- `tools/ed.py`는 읽을 때 CRLF → LF로 바꿈 → old·new 문자열은 `\n`으로 (`\r\n`이면 0번 찾음).
 - 줄 끝에 `// 주석`을 붙이는 치환은 **줄 전체**를 old로 잡을 것 — 여러 인자가 한 줄인데 중간까지만 잡으면 나머지 인자가 주석에 먹힘 (v123 CS1026).
 - 메서드 맨 바깥 `if (… out Vector2 ts)`의 out 변수는 메서드 전체 범위 → 그보다 앞의 안쪽 블록에서 같은 이름을 쓰면 CS0136 (v116 GrayboxHUD.Hero `ts`). 새 지역 변수는 그 메서드 전체에서 이름을 grep.
 - if와 else 사이에 줄을 끼우지 말 것 (v103 CS8641). 코드를 지울 땐 그 코드만 쓰던 필드도 지움 (CS0414). `const bool`로 일찍 return 하지 말 것 (CS0162).
@@ -62,6 +63,8 @@ Unity 6000.3.24f1 · URP · Linear · Input System 전용. GitHub SableGood/proj
 - 탑승 콘솔 명령 = `GrayboxHUD.Console BuildCommands` · 칸 배치 = `ConsoleLayout`. 설정 = `GameSettings`(Load·Save·DrawSettings 세 곳).
 - 강화: 슈트(모함, 판 밖) · OR-15N 갈래(판 안) · 무기고 상점 = `Upgrades` 속성으로 읽기.
 - 시험 소환 = `DebrisSpawner.TestEnemy/TestDebris` (F1) — 새 적은 switch에도. 스테이지 대본 = `DebrisSpawner.Waves` · 보스 앞 공백은 예약과 Update 두 곳.
+- **전선 (v125)**: 표준 스테이지 = 적 모함(`EnemyBattlecruiser.Park`)이 `FrontDir` 쪽에 정박(무적) → 습격은 `Sortie1`로 모함에서 발진(`Enemy.Launch` 날아오는 동안 Think·거리 삭제 건너뜀) · Part.Dir = 갈래(0 가운데·1 왼쪽·2 오른쪽) · `Ev.Move` = 모함 이동 · 보스 = `Engage`(그때 시간 배율로 체력). 정박 중엔 `Debris.All`에서 빠짐 → 표적·HUD·보스 막대·음악이 안 봄 (HUD는 `spawner.Carrier`로 따로 그림).
+- v128: 모함(배틀크루저) = 1.5배(`EnemyBattlecruiser.Scale` · Build 끝에서 localScale) — 크기를 바꾸는 효과(WarpIn 등)는 **원래 localScale을 곱할 것** (Vector3.one으로 되돌리면 1.5배가 풀림). 표준 스테이지 = 6분 보스.
 - 메인 메뉴·모함 = GameFlow(씬 다시 읽기) + GrayboxHUD.Menu · 메뉴 중엔 `GrayboxHUD.Paused` 참.
 
 ### 정거장 · 모듈
@@ -98,6 +101,8 @@ Unity 6000.3.24f1 · URP · Linear · Input System 전용. GitHub SableGood/proj
 - 기체 분사 연출(v117)은 `Craft.NozzleMounts`(실제 분사구 부품 · 가변 추진기와 함께 돎)와 `Craft.EngineCol`(모델 발광색)에서 — 기체 뒤 가운데·고정 색으로 두면 기체마다 어긋남.
 - 이펙트 조각 한도(v115): 미사일 일제 사격(연기 꼬리·폭발)이 `FxPiece.MaxAlive`를 채우면 다른 이펙트가 통째로 안 나옴 ("안 보임" 신고의 첫 용의자) → 덜 중요한 조각은 `FxPiece.Crowded`면 줄임. 점 디더에서 짧은 섬광은 `Hold`로 처음엔 꽉 찬 색.
 - 타격감(v112): 맞은 적 하얗게 번쩍 = `HitFlash.Ping` (ToonLit `_HitFlash` · 속성 블록 Get→Set으로 손상 값 보존 · 툰 셰이딩을 끄면 안 보임) · 명중 표시·소리는 예광탄이 닿는 순간 · 철판 맞음/처치 소리 · 레일건은 피해 숫자(HUD).
+- 색 규칙(v127): 적 = `EnemyCol`(붉은 분홍) + 몸 테두리 `EnemyTint`(ToonLit `_RimColor` 속성 블록 · Enemy.Spawn에서) · 적 탄 = `ShotCol`(노랑 X) · 데브리 = 회청 옅게 · 덩어리 = 주황 · 빨강 = 정거장 위험 · 노랑 = 동력. 판 중 배경은 `PixelRender.BackDim`(설정 '전투 중 배경 밝기')으로 누름.
+- 위기 띠(v126) = `GrayboxHUD.Crises` 우선순위 목록 (사령부 > 대기권·추락 임박 > 적 예고 > 추력 부족 > 동력 > 드론) — 새 위기·경고는 여기에 넣고 위 가운데에 따로 띄우지 말 것. 궤도 미리보기 = `Station.DragOf` (궤도 계산과 같은 규칙) · `Station.CrashEta`.
 - 배경은 Backdrop 레이어(배경 카메라) · 배경이 정거장을 가려야 하면 깊이만 그리는 가림 메시 · 천체는 `SpaceLight.Apply` · 우주 배경은 코드(SkyDome).
 
 ### 함재기 · 조종 (v095~)
