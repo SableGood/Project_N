@@ -2,19 +2,21 @@
 
 namespace ProjectN
 {
-    // v065 OR-15N 갈래 표시
+    // v065 OR-10N 갈래 표시
     //  광학 센서 증강 (선외 활동): 조준 보정 표적에 하늘색 꺾쇠 + 조준점에서 표적까지 가는 선
     //  원격 전술 링크 (탑승): 표지한 적 = 도는 마름모 + 남은 초 · 진로 = 지금 속도로 6초 앞까지 점선 (위협 경로 강화 = 다가오는 모든 적)
     public partial class GrayboxHUD
     {
-        private static readonly Color AssistCol = new Color(0.5f, 0.9f, 1f), LinkCol = new Color(0.45f, 1f, 0.6f), PathCol = new Color(1f, 0.45f, 0.4f);
+        private static Color AssistCol => Ivory;
+        private static Color LinkCol => Act;   // v138 (partial 클래스의 static 값은 파일 사이 순서가 정해져 있지 않아 속성으로)
+        private static readonly Color PathCol = new Color(1f, 0.45f, 0.4f);
 
         private void DrawOrionEva(float k)
         {
             Debris d = player.AssistTarget;
             if (d == null || !d.Alive || Event.current.type != EventType.Repaint) return;
-            if (!ScreenOf(d.transform.position, out Vector2 p)) return;
-            float s = Mathf.Round(Mathf.Clamp(260f * d.Size / Mathf.Max(1f, (d.transform.position - cam.transform.position).magnitude), 10f, 46f) * k);
+            if (!ScreenOf(At(d), out Vector2 p)) return;
+            float s = Mathf.Round(Mathf.Clamp(260f * d.Size / Mathf.Max(1f, (At(d) - cam.transform.position).magnitude), 10f, 46f) * k);
             float t = Mathf.Max(1f, Mathf.Round(2f * k)), l = Mathf.Round(s * 0.45f);
             Color c = new Color(AssistCol.r, AssistCol.g, AssistCol.b, 0.9f);
             for (int sx = -1; sx <= 1; sx += 2)
@@ -43,7 +45,7 @@ namespace ProjectN
                 DrawPath(d, marked ? LinkCol : PathCol, k);
             }
             Debris m = TacticalLink.Target;
-            if (!TacticalLink.Active || m == null || !ScreenOf(m.transform.position, out Vector2 p)) return;
+            if (!TacticalLink.Active || m == null || !ScreenOf(At(m), out Vector2 p)) return;
             float r = Mathf.Round(18f * k), t = Mathf.Max(1f, 1.6f * k), a = Time.unscaledTime * 90f * Mathf.Deg2Rad;
             for (int i = 0; i < 4; i++)
             {
@@ -56,7 +58,7 @@ namespace ProjectN
         // 지금 속도로 6초 앞까지 (0.5초 간격 점선). 거의 멈춘 적은 정거장 쪽 짧은 선
         private void DrawPath(Debris d, Color col, float k)
         {
-            Vector3 p0 = d.transform.position, v = d.Velocity;
+            Vector3 p0 = At(d), v = d.Velocity;
             if (v.sqrMagnitude < 1f) v = (station.transform.position - p0).normalized * 6f;
             float t = Mathf.Max(0.6f, 0.9f * k);
             for (int i = 0; i < 12; i += 2)

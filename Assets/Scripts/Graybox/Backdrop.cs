@@ -68,6 +68,7 @@ namespace ProjectN
         void LateUpdate()
         {
             if (cam == null) return;
+            transform.position = PixelRender.BackOffset;   // v138
             float h = pixel != null ? pixel.BackdropPixelHeight : Screen.height;
             float ang = cam.fieldOfView * Mathf.Deg2Rad / Mathf.Max(1f, h);   // 화면 1픽셀이 보는 각도
             if (lastAngle > 0f && Mathf.Abs(ang - lastAngle) < lastAngle * 0.02f) return;

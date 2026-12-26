@@ -3,147 +3,142 @@ using UnityEngine;
 
 namespace ProjectN
 {
-    // 그레이박스용 아주 단순한 이펙트: 파편 튀기기, 잠깐 보이는 선(탄도·불꽃), 연기·불 뭉치(커졌다 작아짐)
-    //  v040 풀링: 수명이 끝나면 지우지 않고 꺼 두었다가 다시 씀 (상자 조각 · 선 따로). 화재·불꽃·연기가 초당 수십 개씩 나와도
-    //  오브젝트를 새로 만들지 않음. 풀이 PoolMax를 넘으면 그때만 지움. 장면이 바뀌어 지워진 것은 꺼낼 때 건너뜀
+    // 잠깐 보이는 선 (탄도·불꽃·번개·고리) + 조각·연기 부르는 곳
+    //  v156 조각·연기는 DotFx (3D 도트) · 선은 대형 포탑과 같은 점 디더 선(FxKit.AddLine): 끝점마다 최소 점 굵기, 사라질 때 가늘어지며 점점이
+    //  v040 풀링: 수명이 끝나면 지우지 않고 꺼 두었다가 다시 씀. 장면이 바뀌어 지워진 것은 꺼낼 때 건너뜀
     public class GrayboxFx : MonoBehaviour
     {
-        private Vector3 vel;
-        private float life, maxLife;
-        private Vector3 baseScale;
-        private bool isLine, isPuff;
-        private MeshRenderer mr;
+        private float life, maxLife, w, r0;
         private LineRenderer lr;
+        private Color col;
+        private Vector3 center, u, v;
+        private float radius;   // > 0 = 고리 (퍼짐)
 
-        private const int PoolMax = 600;
-        private static readonly Stack<GrayboxFx> cubes = new Stack<GrayboxFx>();
-        private static readonly Stack<GrayboxFx> lines = new Stack<GrayboxFx>();
+        private const int PoolMax = 400, RingSeg = 28;
+        private static readonly Stack<GrayboxFx> pool = new Stack<GrayboxFx>();
+        private static readonly Vector3[] ringPts = new Vector3[RingSeg];
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { cubes.Clear(); lines.Clear(); }
+        private static void ResetStatics() { pool.Clear(); }
 
-        public static void Burst(Vector3 pos, float size, Color c)
-        {
-            int n = Mathf.Clamp(Mathf.RoundToInt(4 + size * 3f), 4, 14);
-            Material m = GB.Unlit(c);
-            for (int i = 0; i < n; i++)
-            {
-                float s = Random.Range(0.15f, 0.35f) * Mathf.Max(1f, size * 0.6f);
-                GrayboxFx f = Cube(pos + Random.insideUnitSphere * size * 0.4f, Random.rotation, Vector3.one * s, m);
-                f.vel = Random.onUnitSphere * Random.Range(3f, 9f);
-                f.maxLife = f.life = Random.Range(0.5f, 1.1f);
-                f.baseScale = f.transform.localScale;
-            }
-        }
+        public static void Burst(Vector3 pos, float size, Color c) => DotFx.Burst(pos, size, c);
 
         // 연기·불 뭉치: 천천히 떠가며 커졌다 작아짐
-        public static void Puff(Vector3 pos, Vector3 vel, float size, Color c, float life)
-        {
-            GrayboxFx f = Cube(pos, Random.rotation, Vector3.one * size, GB.Unlit(c));
-            f.vel = vel;
-            f.maxLife = f.life = life;
-            f.baseScale = f.transform.localScale;
-            f.isPuff = true;
-            f.transform.localScale = Vector3.zero;
-        }
+        public static void Puff(Vector3 pos, Vector3 vel, float size, Color c, float life) => DotFx.Puff(pos, vel, size, c, life);
 
         public static void Line(Vector3 a, Vector3 b, Color c, float width, float duration)
         {
             Poly(new[] { a, b }, false, c, width, duration);
         }
 
-        // 고리 (장 범위 표시)
+        // 고리: 짧은 것은 퍼지며 나타남 (장 범위 표시 · 충격파)
         public static void Ring(Vector3 center, Vector3 normal, float radius, Color c, float width, float duration)
         {
-            Vector3 u = Vector3.Cross(normal, Mathf.Abs(normal.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
-            Vector3 v = Vector3.Cross(normal, u);
-            var pts = new Vector3[40];
-            for (int i = 0; i < pts.Length; i++)
-            {
-                float a = i * Mathf.PI * 2f / pts.Length;
-                pts[i] = center + (u * Mathf.Cos(a) + v * Mathf.Sin(a)) * radius;
-            }
-            Poly(pts, true, c, width, duration);
+            GrayboxFx f = Take(true, RingSeg, c, width, duration);
+            f.u = Vector3.Cross(normal, Mathf.Abs(normal.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            f.v = Vector3.Cross(normal, f.u).normalized;
+            f.center = center;
+            f.radius = Mathf.Max(0.001f, radius);
+            f.r0 = duration <= 0.7f ? 0.45f : 1f;
+            f.Draw(1f);
         }
 
-        // 지그재그 번개 (전기장)
+        // 지그재그 번개: 색 줄기 + 흰 심 + 닿은 곳 작은 섬광
         public static void Zap(Vector3 a, Vector3 b, Color c, float width, float duration)
         {
-            var pts = new Vector3[6];
-            float jitter = Vector3.Distance(a, b) * 0.08f;
+            var pts = new Vector3[7];
+            float len = Vector3.Distance(a, b), jitter = len * 0.08f;
             for (int i = 0; i < pts.Length; i++)
             {
                 float t = i / (pts.Length - 1f);
                 pts[i] = Vector3.Lerp(a, b, t) + (i == 0 || i == pts.Length - 1 ? Vector3.zero : Random.insideUnitSphere * jitter);
             }
-            Poly(pts, false, c, width, duration);
+            Poly(pts, false, c, width * 1.5f, duration);
+            Poly(pts, false, Color.Lerp(c, Color.white, 0.8f), width * 0.6f, duration * 0.8f);
+            if (len > 0.3f) FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, b, Random.rotation, Vector3.one * FxKit.S(b, width * 7f, 4f), Vector3.one * FxKit.S(b, width * 2f, 2f), Color.white, new Color(c.r, c.g, c.b, 0f), Mathf.Max(0.06f, duration));
         }
 
         public static void Poly(Vector3[] pts, bool loop, Color c, float width, float duration)
         {
+            GrayboxFx f = Take(loop, pts.Length, c, width, duration);
+            f.radius = 0f;
+            f.lr.SetPositions(pts);
+            f.Draw(1f);
+        }
+
+        private static GrayboxFx Take(bool loop, int n, Color c, float width, float duration)
+        {
             GrayboxFx f = null;
-            while (f == null && lines.Count > 0) f = lines.Pop();
+            while (f == null && pool.Count > 0) f = pool.Pop();
             if (f == null)
             {
                 var go = new GameObject("FxLine");
                 f = go.AddComponent<GrayboxFx>();
                 f.lr = go.AddComponent<LineRenderer>();
                 f.lr.useWorldSpace = true;
+                f.lr.sharedMaterial = FxKit.AddLine;
+                f.lr.textureMode = LineTextureMode.Stretch;
+                f.lr.alignment = LineAlignment.View;
                 f.lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 f.lr.receiveShadows = false;
             }
             else f.gameObject.SetActive(true);
-            LineRenderer lr = f.lr;
-            lr.loop = loop;
-            lr.positionCount = pts.Length;
-            lr.SetPositions(pts);
-            lr.startWidth = lr.endWidth = width;
-            BeamTex.Auto(lr, c, width);   // v047 단색 → 도트 무늬 (굵으면 흐르는 빔, 가늘면 가운데 심 + 흐린 가장자리)
-            f.maxLife = f.life = duration;
-            f.isLine = true;
-            f.isPuff = false;
-        }
-
-        // 상자 조각 하나 (풀에서 꺼내거나 새로)
-        private static GrayboxFx Cube(Vector3 pos, Quaternion rot, Vector3 scale, Material m)
-        {
-            GrayboxFx f = null;
-            while (f == null && cubes.Count > 0) f = cubes.Pop();
-            if (f == null)
-            {
-                GameObject go = GB.Prim(PrimitiveType.Cube, "Frag", null, pos, scale, m, rot.eulerAngles, false);
-                f = go.AddComponent<GrayboxFx>();
-                f.mr = go.GetComponent<MeshRenderer>();
-            }
-            else
-            {
-                f.transform.SetPositionAndRotation(pos, rot);
-                f.transform.localScale = scale;
-                f.mr.sharedMaterial = m;
-                f.gameObject.SetActive(true);
-            }
-            f.isLine = false;
-            f.isPuff = false;
+            f.lr.loop = loop;
+            f.lr.positionCount = n;
+            f.col = c;
+            f.w = width;
+            f.maxLife = f.life = Mathf.Max(0.001f, duration);
             return f;
         }
 
-        // 수명 끝: 꺼서 풀에 돌려놓음 (풀이 가득하면 지움)
-        private void Recycle()
+        // k = 남은 수명 1 → 0
+        private void Draw(float k)
         {
-            Stack<GrayboxFx> pool = isLine ? lines : cubes;
-            if (pool.Count >= PoolMax) { Destroy(gameObject); return; }
-            gameObject.SetActive(false);
-            pool.Push(this);
+            if (radius > 0f)
+            {
+                float e = 1f - k, r = radius * Mathf.Lerp(r0, 1f, 1f - (1f - e) * (1f - e) * (1f - e));
+                for (int i = 0; i < RingSeg; i++)
+                {
+                    float a = i * Mathf.PI * 2f / RingSeg;
+                    ringPts[i] = center + (u * Mathf.Cos(a) + v * Mathf.Sin(a)) * r;
+                }
+                lr.SetPositions(ringPts);
+            }
+            // 화면에서 한 점보다 가늘어지지 않게 (양 끝 깊이마다 따로)
+            float th = 0.4f + 0.6f * k;
+            Vector3 p0 = lr.GetPosition(0), p1 = lr.GetPosition(lr.positionCount - 1);
+            lr.startWidth = Mathf.Max(w * th, 1.15f * FxKit.Px(p0));
+            lr.endWidth = Mathf.Max(w * th, 1.15f * FxKit.Px(p1));
+            Color c = col;
+            c.a = Mathf.Clamp01(col.a * Mathf.Min(1f, k * 1.8f));
+            lr.startColor = lr.endColor = c;
         }
 
         void Update()
         {
-            life -= Time.deltaTime;
-            if (life <= 0f) { Recycle(); return; }
-            if (isLine) return;
-            transform.position += vel * Time.deltaTime;
-            float t = life / maxLife;
-            transform.localScale = baseScale * (isPuff ? Mathf.Sin(t * Mathf.PI) : t);
+            life -= DotFx.Dt;
+            if (life > 0f) { Draw(life / maxLife); return; }
+            if (pool.Count >= PoolMax) { Destroy(gameObject); return; }
+            gameObject.SetActive(false);
+            pool.Push(this);
+        }
+    }
+
+    // v157 늘 켜 두는 선(적 조준선·빔): 굵기를 바꾸는 쪽은 그대로 두고, 그리기 직전에 한 점보다 가늘면 그만큼만 굵게
+    [DefaultExecutionOrder(650)]
+    public class MinLine : MonoBehaviour
+    {
+        private LineRenderer lr;
+        private float s0 = -1f, s1 = -1f, b0, b1;
+        void Awake() { lr = GetComponent<LineRenderer>(); }
+        void LateUpdate()
+        {
+            if (lr == null || !lr.enabled || lr.positionCount < 2) return;
+            if (lr.startWidth != s0) b0 = lr.startWidth;   // 부르는 쪽이 새로 정한 굵기
+            if (lr.endWidth != s1) b1 = lr.endWidth;
+            lr.startWidth = s0 = Mathf.Max(b0, 1.2f * FxKit.Px(lr.GetPosition(0)));
+            lr.endWidth = s1 = Mathf.Max(b1, 1.2f * FxKit.Px(lr.GetPosition(lr.positionCount - 1)));
+            s0 = lr.startWidth; s1 = lr.endWidth;
         }
     }
 }

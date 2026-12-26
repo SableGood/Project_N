@@ -19,13 +19,15 @@ namespace ProjectN
     {
         public static bool PointerOverUi { get; private set; }   // 창·도식 위 → 월드 클릭 막음
         private static bool paused;
-        public static bool Paused { get => paused || RocheCinematic.Active || DeployCinematic.Active || GameFlow.InMenu; private set => paused = value; }   // Esc 메뉴 (시간 멈춤) · v070 시네마틱 동안도 (입력 막음) · v078 메인 메뉴·모함 동안도
+        public static bool Modal { get; private set; }   // v153 고르기·결과 화면 (입력은 화면 몫)
+        public static bool Paused { get => paused || Modal || Cine.Active || GameFlow.InMenu; private set => paused = value; }   // Esc 메뉴 (시간 멈춤) · v070 시네마틱 동안도 (입력 막음) · v078 메인 메뉴·모함 동안도
+        public static bool Frozen => Paused && !Net.Shared;   // v169 세계도 멈춤 (멀티에선 메뉴를 열어도 세계는 계속 → 입력을 막을 땐 Paused, 세계를 멈출 땐 Frozen)
         public static bool TestOpen { get; private set; }        // v025 시험 창 (F1): 열려 있으면 1인칭에서도 커서가 풀림
         private bool testNear = true;
         private Rect testRect;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { PointerOverUi = false; Paused = false; }
+        private static void ResetStatics() { PointerOverUi = false; Paused = false; Modal = false; }
 
         private Camera cam;
         private PixelRender pixel;
@@ -43,7 +45,7 @@ namespace ProjectN
         private ModuleSlot hoverSlot;      // 모듈 목록에서 마우스를 올린 자리 (화면에서 짚어 줌)
         private ModuleSlot worldHover;     // v056 탑승 화면에서 마우스를 올린 자리
         private float seenKill, seenPart;  // v052 격추·부위 파괴 알림을 대기열에 넣은 시각
-        private GUIStyle label, small, tiny, title, big, center, wrap;
+        private GUIStyle label, small, tiny, title, big, center, wrap, fine, fineWrap;
         private static Texture2D disc;
         private float uL, uS, uT, uB, uC;   // 배치 단위 (예전 글씨 크기)
         private int uF;                     // 모든 글씨 크기 (v016 통일)
@@ -51,26 +53,26 @@ namespace ProjectN
         private bool wireDrag;
         private float wireMoved;
 
-        private static readonly Color Threat = new Color(1f, 0.32f, 0.25f);
-        // v127 색 규칙 다시 (사용자: 데브리·적 시인성 · 무엇이 중요한지 모름): 적 = 진한 붉은 분홍(세상에서도 테두리가 붉게) · 적 탄 = 노랑 X
-        //  · 데브리 = 무채(회청, 옅게 — 늘 많으니 가라앉힘) · 트리톤 덩어리 = 주황(진하게) · 빨강 = 정거장 위험 · 노랑 = 동력
-        private static readonly Color ChunkCol = new Color(1f, 0.6f, 0.15f);
+        private static readonly Color Threat = new Color(1f, 0.36f, 0.3f);
+        // v138 색 규칙 (사용자: 메뉴부터 인게임까지 촌스러움 → 시안 B): 상아 = 글·선·고른 표시 · 주황(Act) = 누를 수 있는 것·고른 모듈 · 빨강 = 적과 위험 · 회청 = 이름표
+        //  · 세상 표시만: 적 탄 = 노랑 X · 데브리 = 옅은 회청 · 트리톤 덩어리 = 호박색 (늘 많은 것은 가라앉힘 · v127)
+        private static readonly Color ChunkCol = new Color(1f, 0.74f, 0.3f);
         private static readonly Color DebrisCol = new Color(0.7f, 0.78f, 0.84f, 0.6f);
-        private static readonly Color EnemyCol = new Color(1f, 0.28f, 0.55f);
+        private static readonly Color EnemyCol = new Color(1f, 0.36f, 0.3f);
         private static readonly Color ShotCol = new Color(1f, 0.86f, 0.25f);
         private static readonly Color WeakCol = new Color(1f, 0.9f, 0.3f);      // 약점 명중
-        private static readonly Color Good = new Color(0.4f, 1f, 0.55f);
-        private static readonly Color SelectCol = new Color(0.45f, 0.9f, 1f);
-        private static readonly Color SelectBoxCol = new Color(198f / 255f, 231f / 255f, 167f / 255f);   // v028 #C6E7A7 전술 뷰 선택 네모 (3D 선택 테두리와 같은 색)
+        private static readonly Color Good = new Color(0.945f, 0.933f, 0.886f);
+        private static readonly Color SelectCol = new Color(0.945f, 0.933f, 0.886f);
+        private static readonly Color SelectBoxCol = new Color32(0xFF, 0x7A, 0x2F, 0xFF);   // v138 고른 것 = 주황 (3D 선택 테두리 SelectOutline과 같은 색)
         private static readonly Color OffCol = new Color(0.40f, 0.47f, 0.60f);
         private static readonly Color Dim = new Color(1f, 1f, 1f, 0.6f);
-        private static readonly Color UpCol = new Color(1f, 0.7f, 0.35f);
-        // Project_D 메뉴 색
-        private static readonly Color MenuBg = new Color32(0x3A, 0x3A, 0x3A, 0xF0);
-        private static readonly Color Accent = new Color32(0xC6, 0xE7, 0xA7, 0xFF);
-        private static readonly Color MenuText = new Color32(0xED, 0xED, 0xE6, 0xFF);
-        private static readonly Color BtnBg = new Color(0.17f, 0.17f, 0.17f, 0.94f);
-        private static readonly Color OnBg = new Color(0.20f, 0.24f, 0.19f, 0.96f);   // 고른 버튼 바탕 (살짝 초록 기운만)
+        private static readonly Color UpCol = new Color(1f, 0.62f, 0.36f);
+        // 메뉴 색 (v138 연두 → 상아 · 회색 바탕 → 짙은 남색)
+        private static readonly Color MenuBg = new Color32(0x0C, 0x12, 0x22, 0xF2);
+        private static readonly Color Accent = new Color32(0xF1, 0xEE, 0xE2, 0xFF);
+        private static readonly Color MenuText = new Color32(0xE4, 0xE2, 0xD8, 0xFF);
+        private static readonly Color BtnBg = new Color(0.07f, 0.095f, 0.16f, 0.94f);
+        private static readonly Color OnBg = new Color(0.22f, 0.13f, 0.09f, 0.96f);   // 고른 버튼 바탕 (주황 기운)
 
         // v040: GUILayout·GUI.Window를 안 쓰므로 레이아웃 단계를 건너뜀 → OnGUI가 프레임마다 한 번 덜 돎 (그리기·문자열 만들기 절반 가까이)
         void Awake() { useGUILayout = false; }
@@ -79,6 +81,7 @@ namespace ProjectN
         {
             cam = c; pixel = p; orbit = o; player = pl; station = st; spawner = sp; companion = comp;
             startTime = Time.time;
+            Modal = false;
             Alerts.Clear();
             seenKill = seenPart = Time.time;
             wire = new GameObject("StationWire").AddComponent<StationWire>();
@@ -86,12 +89,13 @@ namespace ProjectN
             preview = new GameObject("ModulePreview").AddComponent<ModulePreview>();   // v055 콘솔 모듈 미리보기
             portrait = new GameObject("CommsPortrait").AddComponent<CommsPortrait>();  // v057 OR-10N 교신 초상화
             Comms.Clear();
+            Advisor.Clear();
             TechIcons.Ensure();   // v019: 테크 트리 상자에 실제 장치 모습
             gameObject.AddComponent<ScreenCover>();   // v087 화면 전환 검은 덮개
             // v078 메인 메뉴·모함: 시간을 멈춘 채 정거장을 배경으로 (출격하면 씬을 새로 불러 시작)
             if (GameFlow.InMenu)
             {
-                Time.timeScale = 0f;
+                GameClock.Set(0f);
                 OrbitCamera.SetLock(false);
                 if (st != null) gameObject.AddComponent<MenuCamera>().Init(c, st.transform);
             }
@@ -104,11 +108,21 @@ namespace ProjectN
         void Update()
         {
             if (GameFlow.InMenu) { MenuUpdate(); return; }   // v078 메인 메뉴·모함 (GrayboxHUD.Menu.cs)
-            if (GameFlow.Cover > 0f && !DeployCinematic.Active) GameFlow.Cover = Mathf.MoveTowards(GameFlow.Cover, 0f, Time.unscaledDeltaTime / 0.5f);   // v087 출격 덮개 (연출 생략이면 여기서 걷힘)
-            if (RocheCinematic.Active || DeployCinematic.Active) return;   // v070 시네마틱 동안 Esc·시험 키 막음 (Esc·스페이스 = 건너뛰기는 RocheCinematic) · v081 출격 연출도
-            SingleAssist.Tick(orbit, station, Paused);   // v109 전술 감속 (전술 뷰 동안 50% · 싱글만)
+            if (GameFlow.Cover > 0f && !DeployCinematic.Active && !GameFlow.Leaving) GameFlow.Cover = Mathf.MoveTowards(GameFlow.Cover, 0f, Time.unscaledDeltaTime / 0.5f);   // v087 출격 덮개 (연출 생략이면 여기서 걷힘)
+            TeamSend();   // v174
+            if (Cine.Active) return;   // v070 시네마틱 동안 Esc·시험 키 막음 (Esc·스페이스 = 건너뛰기는 RocheCinematic) · v081 출격 연출도
+            // v153 끝(연출 → 결과) · 스테이지 클리어(연출 → 고르기) — GrayboxHUD.Result.cs
+            if (station != null && station.Dead) { Comms.Tick(); EndUpdate(); return; }
+            ChoiceDone();   // v185
+            if (spawner != null && spawner.AwaitChoice && !paused) { Comms.Tick(); ChoiceUpdate(); return; }
+            FleetTick();
+            if (!Paused) Save.Tick(Time.unscaledDeltaTime);   // v146 저장소 플레이 시간
+            if (!Paused) Advisor.Tick(station, spawner);   // v134 지금 할 일
+            OrionDuty.Tick(station, player);   // v163
+            TeamTick();   // v170
+            SingleAssist.Tick(orbit, station, Paused);   // v109 전술 감속 (전술 뷰 동안 · 싱글만 · v132 75%)
             bool boarded = orbit != null && orbit.Boarded;
-            if (wire != null) wire.Show(boarded && !Paused && station != null);   // v055 탑승 콘솔에서만
+            if (wire != null) wire.Show(!Paused && station != null && orbit != null);   // v142 선외 활동·사수석·조종에서도 (왼쪽 아래 실루엣)
             if (preview != null && (!boarded || Paused)) preview.Show(null);
             // 시험용: F2 = He-3 +500
             if (!Paused && station != null && !station.Dead && GB.Pressed(Key.F2))
@@ -140,6 +154,7 @@ namespace ProjectN
             if (GB.Pressed(Key.Escape))
             {
                 if (Paused) SetPaused(false);
+                else if (Support.Open) Support.Close();   // v147 모함 지원 목록
                 else if (TetherPlayer.PanelOpen) TetherPlayer.ClosePanels();   // v069 무기고·원격 건설 창 먼저 닫음
                 else if (orbit != null && orbit.Gunner) player.ExitTurret();   // v055 사수석에서 나감 · v057 포탑 옆 선외 활동으로
                 else if (orbit != null && orbit.Boarded && CmdPageOpen) CmdPageBack();   // v057 강화 창 → 사령부 명령
@@ -165,44 +180,29 @@ namespace ProjectN
                 UpdateLock();   // v055 선외 활동 락온
                 if (!Paused && !TestOpen && boarded && !station.Dead && !orbit.Switching) ConsoleHotkeys();   // v055 명령판 단축키
             }
-            // v066 스테이지 클리어: 고를 수 있게 커서를 풀고 Enter = 무한 모드 · Backspace = 작전 종료
-            if (station != null && !station.Dead && spawner != null && spawner.AwaitChoice && !Paused)
-            {
-                if (!choiceUnlocked) { choiceUnlocked = true; OrbitCamera.SetLock(false); }
-                if (GB.Pressed(Key.Enter) || GB.Pressed(Key.NumpadEnter)) ChooseInfinite();
-                else if (GB.Pressed(Key.Backspace)) ChooseExtract();
-            }
-            if (station != null && station.Dead)
-            {
-                if (deadTime < 0f) { deadTime = Time.time; OrbitCamera.SetLock(false); DepositHaul(station.Extracted); }   // v052 결과 창 버튼을 누를 수 있게 · v079 He-3 → 모함
-                if (!Paused && (GB.Pressed(Key.Enter) || GB.Pressed(Key.NumpadEnter))) Restart();
-            }
         }
 
         private void Toast(string s) => Alerts.Push(s, UpCol, 1.6f);   // v052 알림 대기열로
 
         void OnDestroy()
         {
+            Save.WriteTime();   // v146
+            TeamEnd();
+            TypeOff();
             SingleAssist.Release();   // v109 전술 감속 풀기 (물리 간격 되돌림)
             if (!Paused) return;
             Paused = false;
-            Time.timeScale = 1f;
+            Modal = false;
+            GameClock.Set(1f);
         }
 
         private void SetPaused(bool on)
         {
             if (on && !Paused) Sfx.Play("ui.open");   // v052
             Paused = on;
-            Time.timeScale = on ? 0f : 1f;
+            GameClock.Set(on ? 0f : 1f);
             if (on) OrbitCamera.SetLock(false);
             else if (orbit != null && !orbit.Boarded) OrbitCamera.SetLock(true);
-        }
-
-        private static void Restart()
-        {
-            Paused = false;
-            Time.timeScale = 1f;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
         }
 
         void OnGUI()
@@ -212,7 +212,7 @@ namespace ProjectN
                 // 배경 먼저, 그 위에 정거장 화면(투명 바탕)을 겹침 · v089 PS1 색감(채널 32단계 + 디더)까지 한 번에
                 Rect full = new Rect(0f, 0f, Screen.width, Screen.height);
                 // v127 판 중엔 배경을 누름 (설정 '전투 중 배경 밝기') · 메뉴·시네마틱은 그대로
-                bool play = !GameFlow.InMenu && !RocheCinematic.Active && !DeployCinematic.Active && station != null;
+                bool play = !GameFlow.InMenu && !Cine.Active && station != null && !station.Dead;
                 PixelRender.BackDim = play && GameSettings.BackDim > 0 ? new Vector2(GameSettings.BackDimMul, 0.7f) : Vector2.one;
                 pixel.Draw(full);
                 // v081 모함 안 자리를 옮길 때 잠깐 어둡게 (메뉴 창 아래)
@@ -225,7 +225,7 @@ namespace ProjectN
                 }
             }
             if (cam == null || player == null || station == null) { PointerOverUi = false; return; }
-            if (RocheCinematic.Active || DeployCinematic.Active) { PointerOverUi = false; return; }   // v070 시네마틱: 게임 화면만 (띠·페이드는 RocheCinematic · v081 DeployCinematic)
+            if (Cine.Active) { PointerOverUi = false; return; }   // v070 시네마틱: 게임 화면만 (띠·페이드는 RocheCinematic · v081 DeployCinematic)
             EnsureStyles();
             HoverSound();
             float k = Screen.height / 1080f;
@@ -233,45 +233,65 @@ namespace ProjectN
             uL = UIFont.Px(20 * k); uS = UIFont.Px(14 * k); uT = UIFont.Px(10 * k); uB = UIFont.Px(34 * k); uC = UIFont.Px(22 * k);
             uF = UIFont.Px(14 * k);
             label.fontSize = small.fontSize = wrap.fontSize = tiny.fontSize = title.fontSize = big.fontSize = center.fontSize = uF;
+            foreach (GUIStyle st in new[] { label, small, wrap, tiny, center }) UIFont.Fit(st, 15f * k);   // v133 작은 글씨 12 → 15
+            if (fine == null) { fine = new GUIStyle(label); fineWrap = new GUIStyle(label) { wordWrap = true }; }
+            fine.font = fineWrap.font = UIFont.Regular;   // 자리가 모자랄 때만 쓰는 12
+            fine.fontSize = fineWrap.fontSize = uF;
+            if (small.fontSize <= uF)   // v142 1440p·720p: 12의 배수가 본문(20·10)보다 커서 '자리가 모자랄 때' 글이 오히려 커졌음 → Galmuri7
+            {
+                fine.font = fineWrap.font = UIFont.G7;
+                fine.fontSize = fineWrap.fontSize = 8 * Mathf.Max(1, Mathf.RoundToInt(1.5f * k));
+            }
             if (huge == null) huge = new GUIStyle(title);
             huge.fontSize = uF * 2;   // v055 He-3·탄수
+            StageStyles(k);   // v133
+            PxStyles();       // v138
+            FieldFonts();     // v142
             uiRects.Clear();
 
             if (GameFlow.InMenu) { PointerOverUi = true; DrawFlowMenu(k); return; }   // v078 메인 메뉴·모함: 멈춘 정거장을 배경으로 메뉴만
-            DrawReentry(k);   // v030 대기권 진입: 민트 화면 · 경고 / 궤도 0%면 화이트아웃
+            if (station.Dead) { PointerOverUi = true; if (endStarted) DrawResult(); return; }   // v153
+            if (choiceAt >= 0f) { PointerOverUi = true; DrawStageClear(); return; }
+            DrawReentry(k);   // v030 대기권 진입: 민트 화면 · 경고 (0% = 추락 연출 EndCinematic.Fall)
             DrawSwitchVignette();   // v044 부드러운 시점 전환 비네팅
             if (Paused) { PointerOverUi = true; DrawPause(k); return; }   // 메뉴만 (밑의 버튼이 클릭을 먼저 가져가지 않게)
 
             if (orbit.FirstPerson) DrawVisor(k);   // v043 헬멧 바이저 테두리 (다른 HUD 아래)
             DrawThreats(k);
+            DrawSupportMark();   // v147 궤도 포격 지점
+            DrawSalvage();   // v189 난파선 · 화물
+            DrawFoeMarks();   // v177 표식 · 모함 함포 표적
             if (orbit.Eva) DrawLock(k);   // v055 락온
+            FlushLabels();   // v142 이름표 (겹치면 앞 순서만)
             DrawElite(k);
             if (orbit.Boarded)
             {
                 // v055 탑승: 레이더 왼쪽 위 · 자원 오른쪽 위 · 아래 콘솔 (실루엣·미리보기·정보·명령판) · 코어·궤도는 실루엣 위
+                ScrimTop(0.62f);
                 DrawRadar(k);
-                DrawInfo(k);
                 DrawOverviewMarks(k);
-                DrawOrionBoard(k);   // v065 OR-15N 링크: 전술 표지 · 적 진로
+                DrawAdviceMark(k);   // v134
+                DrawOrionBoard(k);   // v065 OR-10N 링크: 전술 표지 · 적 진로
                 DrawConsole(k);
                 DrawResources(k);
-                DrawLinkBanner(k);   // v109 지휘 링크 · 전술 감속
+                DrawLinkBanner(k);   // v109 지휘 링크
+                if (cmdPage == 2 && !station.Dead) DrawOrionPage(k);   // v134
             }
             else if (orbit.Gunner)
             {
                 // v057 사수석도 선외 활동처럼: 레이더 · 정보 · 정거장 칸 · 무장 칸 · 자원
+                ScrimTop(0.5f); ScrimBottom(74f, 0.8f);   // v142
                 DrawRadar(k);
-                DrawInfo(k);
                 DrawStationHit(k);
                 DrawGunner(k);
-                DrawEvaStation(k);
+                DrawFieldStation();
                 DrawResources(k);
             }
             else if (orbit.Piloting)
             {
                 // v061 주인공 기체 조종: 청록 비행 HUD · 왼쪽 아래 기체 상태 · 오른쪽 아래 무장
+                ScrimTop(0.5f); ScrimBottom(74f, 0.8f);   // v142
                 DrawRadar(k);
-                DrawInfo(k);
                 DrawStationHit(k);
                 DrawHero(k);
                 DrawResources(k);
@@ -279,236 +299,114 @@ namespace ProjectN
             else
             {
                 // v055 선외 활동 (1인칭·3인칭): 헬멧 HUD
+                ScrimTop(0.5f); ScrimBottom(74f, 0.8f);   // v142
                 DrawRadar(k);
-                DrawInfo(k);
                 DrawStationHit(k);
                 DrawSuitHit(k);
-                DrawVisorInfo(k);   // v043 바이저에 비친 정보 (나침반·슈트/탄창 호·속도·표적)
+                DrawFieldVisor(k);   // v043 바이저에 비친 정보 (나침반 · 슈트·탄 호)
                 DrawCrosshair(k);
-                DrawOrionEva(k);   // v065 OR-15N 광학: 조준 보정 표적
-                DrawInteract(k);   // v057 F 탑승 (유인 포탑)
-                DrawEvaStation(k);
-                DrawWeapon(k);
+                DrawOrionEva(k);   // v065 OR-10N 광학: 조준 보정 표적
+                DrawFieldStation();
+                DrawFieldWeapon();   // v142 두 칸
                 DrawResources(k);
+                if (!TetherPlayer.PanelOpen) DrawInteract(k);   // v057 F 탑승 (유인 포탑)
             }
-            DrawComms(k);   // v057 OR-10N 교신 (예전 아래 자막)
+            bool panel = orbit.Eva && TetherPlayer.PanelOpen;   // v142 무기고·원격 건설 창이 열려 있으면 교신은 가림
+            DrawMates(k);   // v170 동료 이름표 · 신호
+            FlushLabels();
+            if (!panel && cmdPage != 2 && TeamRows > 0f) DrawTeam(10f + 10f * VisorInset, 6f + 8f * VisorInset + RingN + 21f);
+            if (!panel && cmdPage != 2) DrawDuty(10f + 10f * VisorInset, 6f + 8f * VisorInset + RingN + 5f);   // v163 [O] OR-10N 담당
+            if (!panel) DrawComms(k);   // v057 OR-10N 교신 (예전 아래 자막)
             DrawAlerts(k);
-            if (!orbit.Boarded)
-                Text(new Rect((10f + 44f * VisorInset) * k, Screen.height - uT * 1.5f - 6 * k - 26f * VisorInset * k, 600 * k, uT * 1.5f),
-                    "Project_N " + BuildInfo.Version + " · Esc: 메뉴·도움말 · T: 지휘 링크 (전술 뷰)", tiny, new Color(1f, 1f, 1f, 0.45f), TextAnchor.MiddleLeft);
+            if (panel) DrawInteract(k);
             testRect = TestOpen ? DrawTest(k) : Rect.zero;
             Vector2 mg = MouseGui();
             bool over = testRect.Contains(mg);
             if (orbit.Boarded) foreach (Rect ur in uiRects) if (ur.Contains(mg)) { over = true; break; }
             PointerOverUi = over;
 
-            if (spawner != null && spawner.AwaitChoice && !station.Dead) DrawStageClear(k);
-            DrawExtraction(k);   // v079
-            if (station.Dead) DrawResult(k);
+            DrawExtraction();   // v079
             DrawSwitchCover(k);   // v044 즉시 시점 전환 가림막 (맨 위)
         }
 
-        // ── v052 알림 대기열: 화면 위 가운데(이벤트 경고 아래)에 새 것이 위로, 끝날 때 흐려짐 ──
-        // v056 이벤트·웨이브·시스템 알림 = 위 가운데 팝업 (정해진 시간 동안, 나타날 때 내려오고 끝날 때 흐려짐)
-        //  맨 위 = 다가오는 이벤트 경고 (남은 초, 테두리 깜빡임) · 보스 체력 막대가 있으면 그 아래부터
-        private void DrawAlerts(float k)
-        {
-            Alerts.Prune();
-            float y = orbit != null && orbit.Eva ? (96f + 22f * VisorInset) * k : orbit != null && orbit.Piloting ? 96f * k : 58f * k;   // v061 조종: 나침반 아래
-            if (eliteBottom > 0f) y = Mathf.Max(y, eliteBottom + 8f * k);
-            // v057 다가오는 이벤트 경고는 OR-10N 교신 창 머리로 옮김 (남은 초)
-            // v126 위기 띠: 지금 가장 큰 위기 하나만 크게 (+ 할 일 한 줄) · 다음 위기 하나는 작게 (v125 전선 예고도 여기로)
-            //  사용자(12-23): 정보는 많은데 무엇이 중요한지 모름 · 추력 부족을 늦게 알아채 추락함
-            Crises();
-            if (crisis.Count > 0)
-            {
-                Crisis c0 = crisis[0];
-                y = Popup(c0.Text, c0.Col, 1f, 0f, y, k, true) + 2f * k;
-                if (c0.Sub != null) y = Popup(c0.Sub, c0.Col, 0.85f, 0f, y, k, false) + 2f * k;
-                if (crisis.Count > 1) y = Popup(crisis[1].Text, crisis[1].Col, 0.7f, 0f, y, k, false) + 2f * k;
-                y += 4f * k;
-            }
-            foreach (Alerts.Item it in Alerts.Items)
-            {
-                float age = Time.time - it.Time, left = it.Dur - age;
-                float a = Mathf.Clamp01(left / 0.4f) * Mathf.Clamp01(age / 0.15f);
-                float drop = (1f - Mathf.Clamp01(age / 0.2f)) * 10f * k;
-                y = Popup(it.Text, it.Color, a, drop, y, k, false) + 4f * k;
-            }
-        }
-
         // ── v126 위기 우선순위 (높을수록 먼저) ──
-        private struct Crisis { public float Pri; public string Text, Sub; public Color Col; }
+        private struct Crisis { public float Pri; public string Text, Num, Sub; public Color Col; }   // v138 Num = 크게 보일 숫자 (남은 초 등)
+        private const float LowPri = 4f;   // v139 이 순위는 작게 한 줄 (늘 떠 있는 할 일)
         private readonly List<Crisis> crisis = new List<Crisis>();
-        private void AddCrisis(float pri, string text, string sub, Color c) { crisis.Add(new Crisis { Pri = pri, Text = text, Sub = sub, Col = c }); }
+        private void AddCrisis(float pri, string text, string num, string sub, Color c) { crisis.Add(new Crisis { Pri = pri, Text = text, Num = num, Sub = sub, Col = c }); }
 
         private void Crises()
         {
             crisis.Clear();
+            if (NetWorld.Holding) AddCrisis(200f, NetWorld.HoldText, null, "모두 도착하면 작전을 시작합니다", Ivory);   // v182
             if (station == null || station.Dead || (spawner != null && spawner.StageCleared && !spawner.Infinite)) return;
             // 1 사령부 (35% 아래)
             StationSection core = station.Core;
             if (core != null && core.Hp01 < 0.35f)
-                AddCrisis(100f - core.Hp01 * 20f, $"사령부 위험 · 내구도 {core.Hp01 * 100f:0}%", "사령부에 붙은 적부터 · 로봇팔·절단기로 수리", Threat);
-            // 2 궤도: 대기권 진입 · 추락 임박(90초) · 고도 하강
+                AddCrisis(100f - core.Hp01 * 20f, "사령부 위험", $"{core.Hp01 * 100f:0}%", "붙은 적부터 처리하고 수리하세요", Threat);
+            // 2 궤도: v132 한도 때문에 추진기가 부서지거나 얼었을 때 · 무한 모드에서만 떨어짐
             float eta = station.CrashEta;
-            if (station.Orbit < Station.ReentryFrom)
-                AddCrisis(97f, $"대기권 진입 · 고도 {station.Orbit:0}%" + (eta >= 0f ? $" · 추락까지 {Clock(eta)}" : " · 회복 중"), eta >= 0f ? "추진기 강화·증설 · 무거운 모듈(대형·곁가지) 해체" : null, Threat);
-            else if (eta >= 0f)
-                AddCrisis(eta < 90f ? 95f : 72f, $"추력 부족 · 고도 하강 중 · 추락까지 {Clock(eta)}", $"추진 < 감소 ({station.OrbitRate:0.00}%/초) — 추진기 강화·증설 · 무거운 모듈 해체", Threat);
-            // 3 적 예고 (v125 전선)
-            if (spawner != null && spawner.StormWarning)
+            if (eta >= 0f)
+                AddCrisis(station.Orbit < Station.ReentryFrom ? 97f : eta < 90f ? 95f : 72f, "추락까지", Clock(eta), ThrusterHurt() ? "추진기를 수리하세요" : "추진기를 강화하세요", Threat);
+            // 적 예고 (v125 · v137 다시 여기로) · OR-10N 위협 예측이 있으면 90초 전부터 작게
+            float left = spawner != null ? spawner.StormAt - Time.time : -1f;
+            if (spawner != null && (spawner.StormWarning || Upgrades.Forecast && !Stages.Now.No(Ban.Radar) && left > 0f && left < 90f))
             {
                 List<int> wd = spawner.WarnDirs;
-                string dn = wd != null && wd.Count > 0 && wd[0] >= 0 && wd[0] < 4 ? DebrisSpawner.DirNames[wd[0]] : "트리톤";
-                float left = Mathf.Max(0f, spawner.StormAt - Time.time);
-                if (spawner.Infinite) AddCrisis(80f, $"{spawner.EventLabel} · {left:0}", null, spawner.EventIsEnemy ? EnemyCol : ChunkCol);
-                else if (spawner.NextEvent == DebrisSpawner.Ev.Move) AddCrisis(80f, $"적 모함 이동 → {dn}쪽 · {left:0}", "전선이 바뀜 — 새 방향에 방어 배치", EnemyCol);
-                else if (spawner.NextEvent == DebrisSpawner.Ev.Battlecruiser) AddCrisis(85f, $"적 모함 교전 개시 · {left:0}", "무적이 풀림 — 모든 화력을 모함으로", EnemyCol);
-                else AddCrisis(80f, $"적 발진 · {dn}쪽 · {left:0}", spawner.EventLabel, EnemyCol);
+                string dn = wd != null && wd.Count >= 4 ? "사방" : DebrisSpawner.DirText(wd);   // v139 여러 방향
+                float pri = spawner.StormWarning ? 80f : 10f;
+                string at = spawner.StormWarning ? $"{Mathf.Max(0f, left):0}초" : Clock(left);
+                Color ec = spawner.EventIsEnemy ? EnemyCol : ChunkCol;
+                string who = System.Text.RegularExpressions.Regex.Replace(spawner.EventName, " ×([0-9]+)", " $1기").Replace(" + ", ", ");   // v138 "남쪽에서 교란 드론 5기"
+                if (!spawner.Infinite && spawner.NextEvent == DebrisSpawner.Ev.Move) AddCrisis(pri, $"적 모함이 {dn}쪽으로 이동", at, "새 방향을 막으세요", ec);
+                else if (!spawner.Infinite && spawner.NextEvent == DebrisSpawner.Ev.Battlecruiser) AddCrisis(pri + 5f, "적 모함 교전 개시", at, "모든 화력을 모함으로", ec);
+                else AddCrisis(pri, wd != null && wd.Count >= 4 ? $"사방에서 {who.Replace("사방 · ", "")}" : $"{dn}쪽에서 {who}", at, null, ec);
             }
-            // 4 동력 부족
+            // v139 작전 지역 규칙: 얼음 조각 충돌 · 방사선 폭풍 · 낮은 줄(할 일 + 남은 시간)
+            if (spawner != null && !spawner.Infinite)
+            {
+                float ice = spawner.IceEta;
+                if (ice >= 0f) AddCrisis(ice < 25f ? 96f : 82f, "얼음 위성 조각 충돌까지", Clock(ice), "모든 화력을 모으세요", Threat);
+                float rad = spawner.RadIn;
+                if (spawner.RadNow) AddCrisis(58f, "방사선 폭풍 · 동력 -25%", null, "곧 지나갑니다", Threat);
+                else if (rad >= 0f && rad < DebrisSpawner.RadWarn) AddCrisis(62f, "방사선 폭풍", $"{Mathf.CeilToInt(rad)}초", "동력이 25% 줄어듭니다", Threat);
+                EscortShip esc = EscortShip.Now;   // v148
+                if (esc != null && esc.Arrived && esc.Alive && esc.Slowed) AddCrisis(esc.Hp01 < 0.25f ? 98f : 78f, "모함 위험", $"{esc.Hp01 * 100f:0}%", "모함에 붙은 적을 떼어 내세요", Threat);
+                if (spawner.NodeStatus(out string ntx, out string nnm)) AddCrisis(LowPri, ntx, nnm, null, Ivory);
+                if (spawner.Infinite && !station.Extracting && spawner.InfiniteTime > 3.6f) AddCrisis(LowPri - 1f, "채굴한 He-3 · 회수는 Esc 메뉴", station.Mined.ToString("N0"), null, Ivory);   // v153
+            }
+            if (Salvage.Now != null && Salvage.Now.FuseLeft >= 0f && orbit.Eva && Vector3.Distance(MePos, Salvage.Now.Center) < 45f)   // v189
+                AddCrisis(102f, "난파선 폭발까지", $"{Mathf.CeilToInt(Salvage.Now.FuseLeft)}초", $"{Salvage.BlastR:0}m 밖으로 물러나세요", Threat);
+            // 3 동력 부족 (드론 · 발전 모듈 파손 · 사령부 손상)
             if (station.Overloaded)
-                AddCrisis(60f, $"동력 부족 · {station.PowerDemand:0}/{station.PowerOut:0}", "일부 모듈이 꺼짐 — 보조 발전·사령부 강화 · 덜 급한 모듈 동력 차단", PowerCol);
-            // 5 드론 부착
-            if (station.Latched > 0)
-                AddCrisis(50f + station.Latched, $"교란 드론 {station.Latched}기 부착 · 동력 +{station.Drain:0}", "1인칭으로 떼어 내기 · EMP", EnemyCol);
+            {
+                int off = 0;
+                foreach (StationSection m in station.Sections) if (m != null && m.State == SectionState.Intact && !m.IsCore && m.Type != ModuleType.AuxPower && !m.ManualOff && !m.Powered) off++;
+                AddCrisis(60f, off > 0 ? $"동력 부족 · 모듈 {off}개 꺼짐" : "동력 부족", null, station.Latched > 0 ? $"붙은 드론 {station.Latched}기 떼어 내기" : "발전 모듈 수리 · 사령부 강화", Threat);
+            }
+            else if (station.Latched > 0) AddCrisis(50f + station.Latched, $"드론 {station.Latched}기 부착", null, "떼어 내기 · EMP", EnemyCol);
             crisis.Sort((a, b) => b.Pri.CompareTo(a.Pri));
         }
 
-        private float Popup(string text, Color c, float a, float drop, float y, float k, bool big)
+        private bool ThrusterHurt()
         {
-            GUIStyle st = big ? title : label;
-            float lh = Mathf.Round(uL * (big ? 1.8f : 1.5f));
-            float tw = st.CalcSize(new GUIContent(text)).x + 56f * k;
-            Rect r = new Rect(Mathf.Round((Screen.width - tw) * 0.5f), Mathf.Round(y - drop), tw, lh);
-            Fill(r, new Color(0.03f, 0.05f, 0.06f, 0.88f * a));
-            bool blink = big && Mathf.Repeat(Time.time, 0.5f) < 0.25f;
-            float lw = Mathf.Max(2f, Mathf.Round(2f * k));
-            Fill(new Rect(r.x, r.y, r.width, lw), new Color(c.r, c.g, c.b, (blink ? 1f : 0.75f) * a));
-            Fill(new Rect(r.x, r.yMax - 1f, r.width, 1f), new Color(1f, 1f, 1f, 0.1f * a));
-            float sq = Mathf.Round(7f * k);
-            Fill(new Rect(r.x + 14f * k, r.center.y - sq * 0.5f, sq, sq), new Color(c.r, c.g, c.b, a));
-            Text(new Rect(r.x + 28f * k, r.y, tw - 36f * k, lh), text, st, new Color(Mathf.Lerp(c.r, 1f, 0.25f), Mathf.Lerp(c.g, 1f, 0.25f), Mathf.Lerp(c.b, 1f, 0.25f), a), TextAnchor.MiddleCenter);
-            return r.yMax;
+            foreach (StationSection m in station.Sections)
+                if (m != null && m.Type == ModuleType.Thruster && (m.State != SectionState.Intact || m.Chilled)) return true;
+            int n = 0;
+            foreach (StationSection m in station.Sections) if (m != null && m.Type == ModuleType.Thruster) n++;
+            return n < Stages.Now.Thrusters;
         }
 
-        // ── v066 스테이지 클리어: 무한 모드 계속 / 작전 종료 ──
-        private void DrawStageClear(float k)
-        {
-            float u = uL, pad = u * 1.2f, bh = u * 1.9f, lh = u * 1.5f;
-            float w = Mathf.Min(Screen.width - 80f * k, Mathf.Max(640f * k, u * 30f));
-            float h = pad * 2f + uB * 1.5f + lh * 3f + u + bh;
-            Rect r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.4f, w, h);
-            Fill(r, MenuBg);
-            Corners(r, Good, Mathf.Max(1f, 2f * k), u * 0.9f);
-            float x = r.x + pad, cw = r.width - pad * 2f, y = r.y + pad;
-            Text(new Rect(x, y, cw, uB * 1.5f), "스테이지 클리어 · 배틀크루저 격파", big, Good, TextAnchor.MiddleLeft);
-            y += uB * 1.5f;
-            Text(new Rect(x, y, cw, lh), $"버틴 시간 {Clock(Survived)} · 적 격추 {station.EnemyKills} · 건설 {station.Builds} · 강화 {station.Upgrades}", label, MenuText, TextAnchor.MiddleLeft);
-            y += lh;
-            Text(new Rect(x, y, cw, lh), "무한 모드: 트리톤이 부서지며 파편이 끝없이 쏟아짐 · 더 버틸수록 더 채굴 (회수는 Esc 메뉴에서 요청)", label, Dim, TextAnchor.MiddleLeft);
-            y += lh;
-            Text(new Rect(x, y, cw, lh), $"회수 요청: 붕괴가 시작된 채 회수선이 올 때까지 {Station.ExtractTime:0}초 버티기 → 채굴한 He-3 전부 모함으로", label, Dim, TextAnchor.MiddleLeft);
-            y += lh + u;
-            float bw = u * 12f;
-            if (Btn(new Rect(r.xMax - pad - bw * 2f - 10f * k, y, bw, bh), "무한 모드 계속 (Enter)", !Paused, out _, TextAnchor.MiddleCenter)) ChooseInfinite();
-            if (Btn(new Rect(r.xMax - pad - bw, y, bw, bh), "회수 요청 (Backspace)", !Paused, out _, TextAnchor.MiddleCenter)) ChooseExtract();
-        }
-
-        // v079 회수 요청: 무한 모드(트리톤 붕괴)로 넘어가며 회수선 카운트다운 시작 (컷씬 동안은 시간이 멈춰 있어 끝난 뒤부터 셈)
-        private void ChooseExtract()
-        {
-            ChooseInfinite();
-            station.RequestExtraction();
-        }
-
-        private void DepositHaul(bool success)
-        {
-            if (hauled || station == null) return;
-            hauled = true;
-            haulGain = GameFlow.Deposit(station.Mined, success);
-        }
-
-        // v079 회수 카운트다운 띠 (위 가운데) · 무한 모드 중엔 회수 안내
-        private void DrawExtraction(float k)
-        {
-            if (station == null || station.Dead) return;
-            float u = uL, w = Mathf.Min(Screen.width * 0.5f, u * 26f), h = u * 2.2f;
-            Rect r = new Rect((Screen.width - w) * 0.5f, Screen.height * 0.1f, w, h);
-            if (station.Extracting)
-            {
-                Fill(r, new Color(0.1f, 0.12f, 0.1f, 0.8f));
-                Corners(r, Good, Mathf.Max(1f, 2f * k), u * 0.6f);
-                float f = 1f - station.ExtractLeft / Station.ExtractTime;
-                Fill(new Rect(r.x, r.yMax - Mathf.Max(2f, 3f * k), r.width * f, Mathf.Max(2f, 3f * k)), Good);
-                Text(r, $"회수선 접근 · {Clock(station.ExtractLeft)} · 사령부를 지키세요 (채굴 He-3 {station.Mined:0})", label, Good, TextAnchor.MiddleCenter);
-            }
-            else if (spawner != null && spawner.Infinite)
-                Text(new Rect(r.x, r.y, r.width, u * 1.4f), $"채굴 He-3 {station.Mined:0} · Esc 메뉴 → 회수 요청", small, new Color(1f, 1f, 1f, 0.55f), TextAnchor.MiddleCenter);
-        }
-
-        private void ChooseInfinite()
-        {
-            spawner.ContinueInfinite();
-            if (orbit != null && !orbit.Boarded) OrbitCamera.SetLock(true);
-        }
-
-        // ── v052 결과 창 (알파 검토 Q06): 어두운 바탕 + 버틴 시간 · 격추 · 건설 · 원인 · 다시 시작 ──
-        private void DrawResult(float k)
-        {
-            if (station.OrbitLost && Time.time - deadTime < 2.5f) return;   // 화이트아웃 먼저
-            string why = station.Extracted ? "회수 성공 · 작전 완료" : station.Ended ? "작전 종료 · 스테이지 클리어" : station.OrbitLost ? "궤도 이탈 · 해왕성 대기권 진입" : "사령부 파괴";
-            string cause = station.Extracted ? "회수선 도착" : station.Ended ? "배틀크루저 격파" : station.OrbitLost ? "추진기를 잃어 궤도를 지키지 못함" : "사령부 내구도 0";
-            if (spawner != null && spawner.Infinite) cause += $" · 무한 모드 {Clock(spawner.InfiniteTime)}";
-            string[,] rows =
-            {
-                { "버틴 시간", Clock(Survived) },
-                { "적 격추", station.EnemyKills.ToString() },
-                { "포탑 처치 · 내 처치", $"{station.ModuleKills} · {player.Kills}" },
-                { "건설 · 업그레이드", $"{station.Builds} · {station.Upgrades}" },
-                { "원인", cause },
-                { "채굴 He-3 → 모함", $"{station.Mined:0} → +{haulGain} ({(station.Extracted ? 100 : Mathf.RoundToInt(GameFlow.FailKeep * 100f))}%) · 모함 {GameFlow.Bank}" },   // v079
-            };
-            float u = uL, lh = u * 1.6f, pad = u * 1.2f, bh = u * 1.9f;
-            float w = Mathf.Min(Screen.width - 80f * k, Mathf.Max(640f * k, u * 30f));
-            float h = pad * 2f + uB * 1.5f + rows.GetLength(0) * lh + u + bh;
-            Rect r = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.45f, w, h);
-            Fill(new Rect(0f, 0f, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.35f));
-            Fill(r, MenuBg);
-            Corners(r, Accent, Mathf.Max(1f, 2f * k), u * 0.9f);
-            float x = r.x + pad, cw = r.width - pad * 2f, y = r.y + pad;
-            Text(new Rect(x, y, cw, uB * 1.5f), why, big, station.Ended ? Good : Threat, TextAnchor.MiddleLeft);
-            y += uB * 1.5f;
-            Fill(new Rect(x, y - 4f * k, cw, Mathf.Max(1f, 2f * k)), new Color(Accent.r, Accent.g, Accent.b, 0.5f));
-            for (int i = 0; i < rows.GetLength(0); i++)
-            {
-                Text(new Rect(x, y, cw, lh), rows[i, 0], label, Dim, TextAnchor.MiddleLeft);
-                Text(new Rect(x, y, cw, lh), rows[i, 1], label, MenuText, TextAnchor.MiddleRight);
-                y += lh;
-            }
-            y += u;
-            if (Btn(new Rect(r.xMax - pad - u * 11f, y, u * 11f, bh), "다시 출격 (Enter)", !Paused, out _, TextAnchor.MiddleCenter)) Restart();
-            if (Btn(new Rect(r.xMax - pad - u * 22f - 10f * k, y, u * 11f, bh), "모함으로 귀환", !Paused, out _, TextAnchor.MiddleCenter)) GameFlow.ReturnToShip();   // v078
-        }
-
-        // v030 궤도 30% 밑: 화면이 옅은 민트로 물들고 0%에 가까울수록 진해짐 + 깜빡이는 경고. 0%: 1.2초 동안 하얗게 → 잠시 그대로 → 조금 걷힘 (결과 글씨는 그 위)
+        // v030 궤도 30% 밑: 화면이 옅은 민트로 물들고 0%에 가까울수록 진해짐 + 깜빡이는 경고 (0% = v153 추락 연출)
         private void DrawReentry(float k)
         {
             Rect full = new Rect(0f, 0f, Screen.width, Screen.height);
-            if (station.OrbitLostTime >= 0f)
-            {
-                float t = Time.time - station.OrbitLostTime;
-                float a = t < 1.2f ? t / 1.2f : t < 3.5f ? 1f : Mathf.Lerp(1f, 0.75f, (t - 3.5f) / 2f);
-                Fill(full, new Color(1f, 1f, 1f, Mathf.Clamp01(a)));
-                return;
-            }
             float r = station.Reentry;
             if (r <= 0f || station.Dead) return;
             Fill(full, new Color(0.55f, 1f, 0.85f, Mathf.Lerp(0.06f, 0.5f, r)));
             if (Paused) return;
             Color wc = Mathf.Repeat(Time.time, 0.8f) < 0.5f ? Threat : Color.white;
-            Text(new Rect(0f, Screen.height * 0.2f, Screen.width, uL * 1.5f), $"경고 · 궤도 붕괴 — 해왕성 대기 진입 (궤도 {station.Orbit:0}%) · 추진기를 복구하세요", label, wc, TextAnchor.MiddleCenter);
+            Text(new Rect(0f, Screen.height * 0.2f, Screen.width, uL * 1.5f), $"경고 · 궤도 붕괴 — {Stages.Now.Planet} 대기 진입 (궤도 {station.Orbit:0}%) · 추진기를 복구하세요", label, wc, TextAnchor.MiddleCenter);
         }
 
         private static Vector2 MouseGui()
@@ -534,15 +432,22 @@ namespace ProjectN
             Vector2 mouse = MouseGui();
             Debris hov = null;
             Rect hovR = default, selR = default;
+            Vector2 focusAt = default;
+            bool focusOn = false;
             bool selShown = false;
             float hovBest = float.MaxValue;
             Debris sel = player.SelectedTarget;
+            // v144 큰 체력 막대: 지난 프레임에 정한 적 (겨눈 것 · 락온 · 조준점 가까이에서 맞은 것)
+            HpSweep();
+            Debris pLock = pilot ? (HangarModule.Piloted != null && HangarModule.Piloted.LockTarget != null ? HangarModule.Piloted.LockTarget : heroLock) : orbit.Eva ? lockT : null, nearHit = null;
+            float nearHitD = NearAimPx * k * 0.75f;
+            Debris focus = hpFocus;
             for (int i = 0; i < EdgeBins; i++) { binN[i] = 0; binEnemy[i] = false; binChunk[i] = false; binDist[i] = float.MaxValue; binDir[i] = Vector2.zero; }
             foreach (Debris d in Debris.All)
             {
-                if (d == null || !d.Threat) continue;   // 멀어지는 데브리는 표시 안 함
+                if (d == null || !d.Threat && !(d.Alive && (d == aimD || d == hpFocus))) continue;   // 멀어지는 데브리는 표시 안 함 (v145 겨눈 것은 늘)
                 if (d is EnemyShot shot && !shot.Rocket) continue;   // 소총탄(PR01)은 너무 빠르고 많음
-                Vector3 p = d.transform.position;
+                Vector3 p = At(d);
                 bool enemy = d.Kind == TargetKind.Enemy, proj = d.Kind == TargetKind.Projectile;
                 // v052 색 규칙: 분홍 = 적·적 미사일 / 주황 = 데브리(덩어리는 진하게) — v127 적 탄 노랑 · 데브리 회청. 모양도 다르게 (색약이어도 구분): 적 꼭짓점 괄호 · 데브리 마름모 끝 4점 · 미사일 X
                 Color c = enemy ? EnemyCol : proj ? ShotCol : d.IsChunk ? ChunkCol : DebrisCol;   // v127 적 탄 = 노랑
@@ -562,25 +467,34 @@ namespace ProjectN
                         if (hit.Contains(mouse) && md < hovBest) { hovBest = md; hov = d; hovR = sq; }
                     }
                     if (d == sel) { selR = sq; selShown = true; }
-                    if (enemy) Corners(sq, c, t, Mathf.Max(3f, s * 0.3f));
+                    if (d is EnemySwarm) { if (Event.current.type == EventType.Repaint) Fill(new Rect(Mathf.Round(sp.x) - P, Mathf.Round(sp.y - s * 0.4f) - P, P * 2f, P * 2f), c); }   // v160 군집은 머리 위 점 하나 (수십 기라 네모가 화면을 덮음)
+                    else if (enemy) Corners(sq, c, t, Mathf.Max(3f, s * 0.3f));
                     else if (proj) XMark(sp, s * 0.45f, c, t);
                     else Ticks(sp, s * 0.55f, c, t, Mathf.Max(3f, s * 0.22f));
                     // v052 이름표 (Q15): 전술 뷰는 적 코드만
                     // v056 선외 활동: 테두리는 늘 · 이름·거리·상태는 조준점 둘레(NearAimPx) 안에 들어온 것만 (적·데브리 모두)
-                    string tag = null;
-                    bool near = fp && lockT != d && (aimD == d || NearAim(sp, k));
+                    string tag = null;   // v142 어디서나 '이름 48m' (예전 = 상황마다 이름 · 거리 · 하는 짓)
+                    bool near = fp && lockT != d && (!(d is EnemySwarm) || aimD == d) && !(pilot && d == heroLock || pilot && HangarModule.Piloted != null && HangarModule.Piloted.LockTarget == d) && (aimD == d || NearAim(sp, k));
                     if (enemy && d is Enemy e)
                     {
-                        if (!fp) tag = e.Def.Code;
-                        else if (near) { string st = e.Status; tag = $"{e.Def.Name} · {dist:0}m" + (string.IsNullOrEmpty(st) ? "" : " · " + st); }
-                        if (d.Hp01 < 0.999f) Fill(new Rect(sp.x - s * 0.5f, sp.y - s * 0.5f - 5 * k, s * d.Hp01, Mathf.Max(2f, 3f * k)), c);
+                        if (fp ? near : !e.Def.Light) tag = Tag(d, dist);   // v133 전술 뷰의 작은 적은 네모만
                     }
-                    else if (near) tag = (proj ? "미사일" : d.Label) + $" · {dist:0}m";
-                    if (tag != null) Text(new Rect(sp.x - 110 * k, sp.y + s * 0.5f + 2 * k, 220 * k, uS * 1.4f), tag, small, c, TextAnchor.UpperCenter);
+                    else if (near) tag = Tag(d, dist);
+                    if (Barred(d) && Event.current.type == EventType.Repaint)   // v144 남은 체력
+                    {
+                        HpSeen hs = SeeHp(d);
+                        float ad = AimPri(sp);
+                        if (!orbit.Boarded && Time.time - hs.HitAt < 0.8f && ad < nearHitD) { nearHitD = ad; nearHit = d; }
+                        float half = d == pLock && !pilot ? Mathf.Max(s * 0.5f, Mathf.Clamp(1100f / Mathf.Max(1f, dist) * (0.6f + d.Size * 0.12f), 26f, 120f) * k * 0.5f) : s * 0.5f;
+                        if (d == focus) { focusAt = new Vector2(sp.x / P, Mathf.Max(30f, (sp.y - half) / P - 3f)); focusOn = true; }
+                        else if (hs.Hp < 0.999f || hs.Lag > hs.Hp) HpBar(sp.x / P, (sp.y - half) / P - 2f, enemy || d.IsChunk ? Mathf.Clamp(Mathf.Round(s / P), 18f, 30f) : Mathf.Clamp(Mathf.Round(s / P), 12f, 20f), 2f, hs, HpColOf(d), false, FlashOf(d));
+                    }
+                    if (tag != null) AddLabel(new Vector2(sp.x, sp.y + s * 0.5f + 2f * P), tag, c, aimD == d ? 0f : fp ? AimPri(sp) : dist);
                 }
+                else if (Stages.Now.No(Ban.Radar) && dist > 45f) { }   // v178 암흑: 화면 밖은 코앞의 것만
                 else if (fp && !pilot)
                 {
-                    if (dist <= FpEdgeRange) EdgeMark(vp, behind, c, enemy ? $"{((Enemy)d).Def.Code} {dist:0}" : $"{dist:0}", k, enemy ? 14f : d.IsChunk ? 16f : 11f);   // v052 1인칭은 80m 안 위협만
+                    if (dist <= FpEdgeRange) EdgeMark(vp, behind, c, enemy ? Tag(d, dist) : $"{dist:0}m", k, enemy ? 14f : d.IsChunk ? 16f : 11f);   // v052 1인칭은 80m 안 위협만
                 }
                 else
                 {
@@ -594,6 +508,11 @@ namespace ProjectN
                     if (d.IsChunk) binChunk[bi] = true;
                 }
             }
+            if (Event.current.type == EventType.Repaint)   // v144 큰 막대는 맨 위에 · 다음 프레임에 달 적 고르기
+            {
+                if (focusOn && focus != null && focus.Alive) { bool small = focus.Kind == TargetKind.Debris && !focus.IsChunk; HpBar(focusAt.x, focusAt.y, small ? 40f : 64f, small ? 3f : 4f, SeeHp(focus), HpColOf(focus), true, FlashOf(focus)); }
+                HpTarget(orbit.Boarded ? (hov != null ? hov : sel) : aimD, pLock, nearHit);
+            }
             // v057 마우스를 올린 것 · 고른 것: 굵은 네모 + 이름
             HoverThreat = hov;
             if (selShown && sel != null)
@@ -606,8 +525,7 @@ namespace ProjectN
                 Rect r2 = new Rect(hovR.x - 4f * k, hovR.y - 4f * k, hovR.width + 8f * k, hovR.height + 8f * k);
                 Fill(r2, new Color(1f, 1f, 1f, 0.08f));
                 Corners(r2, Color.white, Mathf.Max(2f, Mathf.Round(3f * k)), Mathf.Max(6f, r2.width * 0.3f));
-                string nm = hov is Enemy he ? he.Def.Name : hov.Kind == TargetKind.Projectile ? "미사일" : hov.Label;
-                Text(new Rect(r2.center.x - 140f * k, r2.y - uS * 1.5f, 280f * k, uS * 1.4f), nm, small, Color.white, TextAnchor.LowerCenter);
+                AddLabel(new Vector2(r2.center.x, r2.yMax + 2f * P), Tag(hov, Vector3.Distance(At(hov), me)), Color.white, -2f);
             }
             if (!fp || pilot)
                 for (int i = 0; i < EdgeBins; i++)
@@ -615,7 +533,7 @@ namespace ProjectN
                     if (binN[i] == 0) continue;
                     Color bc = binEnemy[i] ? EnemyCol : binChunk[i] ? ChunkCol : DebrisCol;
                     Vector2 v = binDir[i].normalized;
-                    string txt = binN[i] > 1 ? $"×{binN[i]} {binDist[i]:0}" : $"{binDist[i]:0}";
+                    string txt = binN[i] > 1 ? $"×{binN[i]} {binDist[i]:0}m" : $"{binDist[i]:0}m";
                     EdgeMarkDir(v, bc, txt, k, Mathf.Min(22f, 11f + binN[i] * 1.5f));
                 }
 
@@ -635,13 +553,13 @@ namespace ProjectN
         // v125 적 모함 (정박 · 무적): 늘 표시 — 화면 안이면 이름 + 상태 줄(다음 발진 · 예고 · 이동), 화면 밖이면 가장자리 큰 표시
         private void DrawCarrier(float k)
         {
-            if (spawner == null || !spawner.CarrierParked) return;
+            if (spawner == null || !spawner.CarrierShown) return;
             EnemyBattlecruiser cv = spawner.Carrier;
             bool warn = spawner.StormWarning;
             // v128 차분하게 (사용자: 그 방향을 계속 봐야 하는데 형광 분홍·빨강이라 눈이 아픔) — 평소 흐린 회갈색 · 예고 중엔 부드럽게 밝아지는 주황빛 (깜빡임 없음)
             float pulse = warn ? 0.5f + 0.5f * Mathf.Sin(Time.time * 5f) : 0f;
             Color c = warn ? Color.Lerp(new Color(0.9f, 0.72f, 0.55f, 0.75f), new Color(1f, 0.8f, 0.55f, 1f), pulse) : new Color(0.78f, 0.72f, 0.7f, 0.55f);
-            string line = spawner.CarrierLine;
+            string tag = $"적 모함 {Vector3.Distance(cv.transform.position, MePos):0}m";   // v142 이름 + 거리만 (다음 발진·예고는 위 가운데 글)
             Vector3 vp = cam.WorldToViewportPoint(cv.transform.position);
             bool behind = vp.z < 0f;
             if (!behind && vp.x > 0.04f && vp.x < 0.96f && vp.y > 0.06f && vp.y < 0.94f)
@@ -652,10 +570,9 @@ namespace ProjectN
                 Vector2 sp = new Vector2(vp.x * Screen.width, (1f - vp.y) * Screen.height);
                 Rect r = new Rect(sp.x - px, sp.y - px * 0.45f, px * 2f, px * 0.9f);
                 Corners(r, c, Mathf.Max(1f, Mathf.Round(2f * k)), Mathf.Max(8f, r.width * 0.08f));
-                Text(new Rect(r.center.x - 200f * k, r.y - uL * 2.6f, 400f * k, uL * 1.4f), "적 모함 · 무적", label, c, TextAnchor.LowerCenter);
-                if (line.Length > 0) Text(new Rect(r.center.x - 200f * k, r.y - uL * 1.3f, 400f * k, uL * 1.2f), line, small, c, TextAnchor.LowerCenter);
+                AddLabel(new Vector2(r.center.x, r.y - 11f * P), tag, c, 5000f);
             }
-            else EdgeMark(vp, behind, c, line.Length > 0 ? "적 모함 · " + line : "적 모함", k, warn ? 26f : 20f);
+            else EdgeMark(vp, behind, c, tag, k, warn ? 26f : 20f);
         }
 
         private const int EdgeBins = 24;
@@ -716,7 +633,7 @@ namespace ProjectN
             }
             float s = size * k;
             Fill(new Rect(sp.x - s * 0.5f, sp.y - s * 0.5f, s, s), c);
-            Text(new Rect(sp.x - 60 * k, sp.y + s * 0.5f, 120 * k, uS * 1.4f), text, small, c, TextAnchor.UpperCenter);
+            Text(new Rect(sp.x - 60 * k, sp.y + s * 0.5f, 120 * k, uS * 1.4f), text, p7, c, TextAnchor.UpperCenter);
         }
 
         // ── 1인칭: 조준점 + 명중 표시 (부수면 빨강, 아군 모듈이면 주황, 약점 노랑) ──
@@ -749,6 +666,7 @@ namespace ProjectN
 
         private void DrawCrosshair(float k)
         {
+            if (player.InspectT > 0.06f) return;   // v230 살펴보는 동안은 총을 가리지 않게 숨김
             WeaponDef w = player.Weapon;
             float cx = Mathf.Round(Screen.width * 0.5f), cy = Mathf.Round(Screen.height * 0.5f);
             bool inRange = player.AimDebris != null && player.AimDist <= w.Range;
@@ -756,11 +674,38 @@ namespace ProjectN
             float t = Mathf.Max(1f, Mathf.Round(2f * k));
             float sp = SpreadPx(player.SpreadNow);
             float o = 10 * k;   // 맞힘 표시 자리
-            switch (w.Reticle)
+            float ads = orbit.Aim01, sm = Mathf.Lerp(1f, 0.5f, ads), scope = orbit.ScopeTan;   // v145 우클릭 조준: 조준점이 작은 점 + 고리로 줄어듦
+            float dot = Mathf.Max(2f, Mathf.Round(3f * k));
+            if (scope > 0f)   // 조준경: 원 안을 가로지르는 가는 십자 + 눈금
+            {
+                float R = scope / Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * Screen.height * 0.5f, g0 = Mathf.Round(10f * k);
+                Color sc = new Color(Accent.r, Accent.g, Accent.b, 0.85f);
+                Fill(new Rect(cx - R, cy - t * 0.5f, R - g0, t), sc);
+                Fill(new Rect(cx + g0, cy - t * 0.5f, R - g0, t), sc);
+                Fill(new Rect(cx - t * 0.5f, cy - R, t, R - g0), sc);
+                Fill(new Rect(cx - t * 0.5f, cy + g0, t, R - g0), sc);
+                for (int i = 1; i <= 3; i++)
+                {
+                    float q0 = Mathf.Round(R * i * 0.22f), e0 = Mathf.Round((i == 2 ? 6f : 4f) * k);
+                    Fill(new Rect(cx - q0 - t * 0.5f, cy - e0, t, e0 * 2f), sc);
+                    Fill(new Rect(cx + q0 - t * 0.5f, cy - e0, t, e0 * 2f), sc);
+                    Fill(new Rect(cx - e0, cy + q0 - t * 0.5f, e0 * 2f, t), sc);
+                }
+            }
+            if (w.Family != GunFamily.None) o = FamilyReticle(w, cx, cy, k, t, sp, ads, inRange);   // v214 만든 곳마다 다른 조준점
+            else switch (w.Reticle)
             {
                 case Reticle.Cross:   // 십자 4선: 퍼짐만큼 벌어짐
                 {
-                    float g = Mathf.Round(4f * k + sp), l = Mathf.Round(9f * k);
+                    if (ads > 0.5f)   // 점 + 퍼짐만큼의 작은 고리
+                    {
+                        float r0 = Mathf.Max(7f * k, sp + 2f * k);
+                        Poly(cx, cy, r0, 20, 0f, c, t, 0f);
+                        Fill(new Rect(cx - dot * 0.5f, cy - dot * 0.5f, dot, dot), Act);
+                        o = r0;
+                        break;
+                    }
+                    float g = Mathf.Round(8f * k * (1f - ads) + sp), l = Mathf.Round(10f * k * sm);
                     Fill(new Rect(cx - g - l, cy - t * 0.5f, l, t), c);
                     Fill(new Rect(cx + g, cy - t * 0.5f, l, t), c);
                     Fill(new Rect(cx - t * 0.5f, cy - g - l, t, l), c);
@@ -771,7 +716,7 @@ namespace ProjectN
                 }
                 case Reticle.Circle:   // 산탄이 퍼지는 실제 범위 (원) + 가운데 점
                 {
-                    float r = Mathf.Max(8f * k, sp);
+                    float r = Mathf.Max(7f * k, sp);
                     Poly(cx, cy, r, 40, 0f, c, t, t * 2.5f);
                     Fill(new Rect(cx - t, cy - t, t * 2f, t * 2f), c);
                     o = r * 0.72f;
@@ -780,7 +725,7 @@ namespace ProjectN
                 case Reticle.Bracket:   // 차지할수록 바깥 괄호가 가운데 점으로 모임
                 {
                     float ch = player.Charge01;
-                    float d = Mathf.Round(Mathf.Lerp(40f * k, 6f * k, ch)), len = Mathf.Round(7f * k);
+                    float d = Mathf.Round(Mathf.Lerp(Mathf.Lerp(40f, 20f, ads) * k, 6f * k, ch)), len = Mathf.Round(7f * k * Mathf.Lerp(1f, 0.7f, ads));
                     Color bc = ch > 0f ? c : new Color(c.r, c.g, c.b, c.a * 0.55f);
                     Corners(new Rect(cx - d, cy - d, d * 2f, d * 2f), bc, t, len);
                     Fill(new Rect(cx - t, cy - t, t * 2f, t * 2f), c);
@@ -789,11 +734,11 @@ namespace ProjectN
                 }
                 case Reticle.Hex:   // 고정 육각 + 점. 사거리 안 아군 모듈을 겨누면 수리 표시가 켜짐
                 {
-                    float r = Mathf.Round(12f * k);
+                    float r = Mathf.Round(13f * k * sm);
                     Poly(cx, cy, r, 6, Mathf.PI / 6f, c, t, t * 1.5f);
                     Fill(new Rect(cx - t * 0.5f, cy - t * 0.5f, t, t), c);
                     StationSection sec = player.AimSection;
-                    if (sec != null && player.AimDist <= w.Range && sec.State != SectionState.Lost)
+                    if (sec != null && player.AimDist <= w.MaxRange && sec.State != SectionState.Lost)
                     {
                         bool need = sec.Damaged;
                         Color rc = need ? Good : new Color(Good.r, Good.g, Good.b, 0.45f);
@@ -806,10 +751,58 @@ namespace ProjectN
                     o = r;
                     break;
                 }
+                case Reticle.Line:   // v143 F-8: 산탄이 퍼지는 줄 (우클릭 = 가로 ↔ 세로)
+                {
+                    float L = Mathf.Max(24f * k, SpreadPx(w.LineHalf)), e = Mathf.Round(6f * k);
+                    bool ver = TetherPlayer.LineVertical;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        Vector2 a = ver ? new Vector2(cx, cy + side * 10f * k) : new Vector2(cx + side * 10f * k, cy), z = ver ? new Vector2(cx, cy + side * L) : new Vector2(cx + side * L, cy);
+                        DotLine(a, z, c, t, t * 3f);
+                        Fill(ver ? new Rect(z.x - e, z.y - t * 0.5f, e * 2f, t) : new Rect(z.x - t * 0.5f, z.y - e, t, e * 2f), c);
+                    }
+                    Fill(new Rect(cx - t, cy - t, t * 2f, t * 2f), c);
+                    o = 14f * k;
+                    break;
+                }
+                case Reticle.Lock:   // v143 M-6: 잠금 원 · 잠근 적 = 마름모 · 몇 / 여섯
+                {
+                    float r = SpreadPx(w.LockCone);
+                    int n = player.SwarmLocks.Count;
+                    Poly(cx, cy, r, 40, 0f, n > 0 ? c : new Color(c.r, c.g, c.b, 0.55f), t, t * 4f);
+                    Fill(new Rect(cx - t, cy - t, t * 2f, t * 2f), c);
+                    foreach (Debris q0 in player.SwarmLocks)
+                        if (q0 != null && ScreenOf(At(q0), out Vector2 lp)) Poly(lp.x, lp.y, 13f * k, 4, 0f, Act, t, 0f);
+                    if (n > 0)
+                    {
+                        T(cx / P, (cy + r) / P + 6f, $"{n} / {w.LockMax}  떼면 발사", p9, Act, 1);
+                        BoxU(cx / P - 20f, (cy + r) / P + 19f, 40f * player.SwarmNext01, 1f, Act);
+                    }
+                    else if (player.Ammo(player.WeaponIndex) > 0 && !player.Reloading) T(cx / P, (cy + r) / P + 6f, "누르고 잠금", p7, Soft, 1);
+                    o = 14f * k;
+                    break;
+                }
+                case Reticle.Arc:   // v143 E-5: 세 갈래 · 아군 모듈을 겨누면 '비상 급전'
+                {
+                    float r = Mathf.Round(14f * k * sm);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float a = (90f + i * 120f) * Mathf.Deg2Rad;
+                        Vector2 dv = new Vector2(Mathf.Cos(a), Mathf.Sin(a)), nv = new Vector2(-dv.y, dv.x), m0 = new Vector2(cx, cy);
+                        DotLine(m0 + dv * r * 0.45f, m0 + dv * r * 0.8f + nv * 3f * k, c, t, t);
+                        DotLine(m0 + dv * r * 0.8f + nv * 3f * k, m0 + dv * r * 1.4f, c, t, t);
+                    }
+                    Fill(new Rect(cx - t * 0.5f, cy - t * 0.5f, t, t), c);
+                    StationSection fs = player.AimSection;
+                    if (fs != null && player.AimDist <= w.MaxRange && fs.State != SectionState.Lost) T(cx / P + 16f, cy / P - 4f, fs.Fed ? "급전 중" : "비상 급전", p7, fs.Fed ? Act : Ivory);
+                    o = r;
+                    break;
+                }
                 default:   // 점: 표식을 붙일 수 있는 대상(사거리 안)을 괄호로 강조
                 {
-                    float d = Mathf.Max(2f, Mathf.Round(3f * k));
-                    Fill(new Rect(cx - d * 0.5f, cy - d * 0.5f, d, d), c);
+                    float d = dot;
+                    if (scope <= 0f) Poly(cx, cy, Mathf.Lerp(12f, 7f, ads) * k, 20, 0f, c, t, ads > 0.5f ? 0f : t * 3f);
+                    Fill(new Rect(cx - d * 0.5f, cy - d * 0.5f, d, d), ads > 0.5f ? Act : c);
                     Debris tg = player.AimDebris;
                     if (inRange && tg != null)
                     {
@@ -827,6 +820,11 @@ namespace ProjectN
                 }
             }
 
+            // v145 유효 사거리 밖: 닿지만 피해 절반 (막혀 보이지 않게 조준점 아래에 한마디)
+            bool far = player.AimDebris != null && player.AimDist > w.Range;
+            float fy = cy / P + (o > 40f * k ? 12f : o / P + 9f);
+            if (far && player.AimDist <= w.MaxRange) T(cx / P, fy, "피해 절반", p7, Soft, 1);
+            else if (far) T(cx / P, fy, "닿지 않음", p7, Threat, 1);
             if (Time.time - player.LastHitTime > 0.15f) return;
             bool friendly = Time.time - player.LastFriendlyHitTime < 0.15f;
             bool weak = !friendly && Time.time - player.LastWeakHitTime < 0.15f;
@@ -857,16 +855,27 @@ namespace ProjectN
         //  빨강 데브리 · 주황 트리톤 덩어리 (범위 밖은 가장자리에 작게) · 네모 = 모듈 (초록 정상 · 노랑~빨강 다침 · 깜빡 잔해 · 회청 꺼짐)
         private void DrawRadar(float k)
         {
-            float R = orbit.Eva ? Upgrades.EvaRadar : orbit.Piloting ? 300f : 200f;   // v055 탑승: 정거장 중심 200m (v057 사수석도) · 선외 = OR-10N 센서 확장 · v061 기체 300m
-            float size = Mathf.Round(230 * k), rad = size * 0.5f, t = Mathf.Max(1f, 2f * k);
-            Rect r = new Rect((16f + 30f * VisorInset) * k, (14f + 22f * VisorInset) * k, size, size);   // v043 1인칭은 바이저 안쪽으로
+            float R = (orbit.Eva ? Upgrades.EvaRadar : orbit.Piloting ? 300f : 200f) * Stages.Now.RadarMul;   // v139 미란다 60%
+              // v055 탑승: 정거장 중심 200m (v057 사수석도) · 선외 = OR-10N 센서 확장 · v061 기체 300m
+            float size = RingN * P, rad = size * 0.5f, t = P;   // v138 도트 격자
+            Rect r = RU(6f + 10f * VisorInset, 6f + 8f * VisorInset, RingN, RingN);   // v043 1인칭은 바이저 안쪽으로
             float cx = r.center.x, cy = r.center.y;
-            Disc(r, new Color(Accent.r, Accent.g, Accent.b, 0.55f));
-            Disc(new Rect(r.x + t, r.y + t, size - t * 2f, size - t * 2f), new Color(0.04f, 0.06f, 0.05f, 0.75f));
-            Color grid = new Color(1f, 1f, 1f, 0.12f);
-            Fill(new Rect(r.x + t, cy - 0.5f, size - t * 2f, 1f), grid);
-            Fill(new Rect(cx - 0.5f, r.y + t, 1f, size - t * 2f), grid);
-            Text(new Rect(r.x, r.yMax + 2 * k, size, uS * 1.5f), $"레이더 {R:0}m", small, Dim, TextAnchor.UpperCenter);
+            PatTex();
+            Tex(r, ringFill, new Color(Navy.r, Navy.g, Navy.b, 0.6f));
+            if (Stages.Now.No(Ban.Radar))   // v178 암흑: 잡음만
+            {
+                Tex(r, ringTex, new Color(Ivory.r, Ivory.g, Ivory.b, 0.35f));
+                int seed = Mathf.FloorToInt(Time.unscaledTime * 8f);
+                for (int i = 0; i < 40; i++)
+                {
+                    float a = Mathf.Repeat(i * 2.399f + seed * 1.7f, 6.2832f), d = (RingN * 0.5f - 6f) * Mathf.Sqrt(Mathf.Repeat(i * 0.7549f + seed * 0.371f, 1f));
+                    BoxU(Mathf.Round(r.center.x / P + Mathf.Cos(a) * d), Mathf.Round(r.center.y / P + Mathf.Sin(a) * d), 1f + i % 3, 1f, new Color(Ivory.r, Ivory.g, Ivory.b, 0.12f + 0.1f * (i % 4)));
+                }
+                T(r.center.x / P, r.center.y / P - 5f, "신호 없음", p7, Mathf.Repeat(Time.unscaledTime, 2f) < 1.3f ? Threat : new Color(Threat.r, Threat.g, Threat.b, 0.5f), 1);
+                return;
+            }
+            RadarWedge(r);   // v133 습격 방향
+            Tex(r, ringTex, new Color(Ivory.r, Ivory.g, Ivory.b, 0.6f));
 
             Vector3 pp = MePos;
             Vector3 f = cam.transform.forward;
@@ -880,8 +889,8 @@ namespace ProjectN
             {
                 if (m == null || m.State == SectionState.Lost) continue;
                 RadarPos(m.Center - pp, f, rt, R, inner, cx, cy, out Vector2 p);
-                float s = Mathf.Max(3f, (m.IsCore ? 8f : 5f) * k);
-                Fill(new Rect(p.x - s * 0.5f, p.y - s * 0.5f, s, s), ModuleColor(m));
+                Color mc = ModuleColor(m);
+                Blip(p, m.IsCore ? 3f : 2f, mc == Good ? Soft : mc);
             }
             Vector3 stPos = station.transform.position;
             foreach (Debris d in Debris.All)
@@ -890,22 +899,28 @@ namespace ProjectN
                 if (d is EnemyShot shot && !shot.Rocket) continue;
                 bool enemy = d.Kind == TargetKind.Enemy;
                 bool inside = RadarPos(d.transform.position - pp, f, rt, R, inner, cx, cy, out Vector2 p);
-                float s = Mathf.Max(2f, (enemy ? 7f : d.IsChunk ? 6f : 4f) * k * (inside ? 1f : 0.6f));
-                Fill(new Rect(p.x - s * 0.5f, p.y - s * 0.5f, s, s), enemy ? EnemyCol : d.Kind == TargetKind.Projectile ? ShotCol : d.IsChunk ? ChunkCol : DebrisCol);   // v052 색 규칙 · v127 적 탄 노랑
+                Blip(p, (enemy ? d is EnemySwarm ? 2f : 3f : d.IsChunk ? 2f : 1f) - (inside || !enemy ? 0f : 1f), enemy ? EnemyCol : d.Kind == TargetKind.Projectile ? ShotCol : d.IsChunk ? ChunkCol : DebrisCol);   // v052 색 규칙 · v127 적 탄 노랑
             }
+            foreach (RemoteAvatar ra in RemoteAvatar.All)   // v170 동료
+                if (ra.State.Mode != AvatarMode.Hub) { RadarPos(ra.transform.position - pp, f, rt, R, inner, cx, cy, out Vector2 rp2); Blip(rp2, 3f, ra.Tint); }
+            if (Salvage.Now != null && Salvage.Now.Here && Salvage.Now.Remain > 0) { RadarPos(Salvage.Now.Center - pp, f, rt, R, inner, cx, cy, out Vector2 sp2); Blip(sp2, 4f, Act); }   // v189
+            // v148 곁에 멈춘 우리 모함: 긴 막대 (뱃머리 방향)
+            EscortShip es = EscortShip.Now;
+            if (es != null && es.Alive)
+                for (int i = -4; i <= 4; i++)
+                    if (RadarPos(es.Center + es.transform.forward * (i * 28f) - pp, f, rt, R, inner, cx, cy, out Vector2 ep)) Blip(ep, i == 4 || i == -4 ? 2f : 4f, es.Slowed && Mathf.Repeat(Time.time, 0.6f) < 0.3f ? Threat : Ivory);
             // v125 적 모함: 범위 밖이면 가장자리에 크게 (예고 중이면 가운데에서 그쪽으로 점선)
-            if (spawner != null && spawner.CarrierParked)
+            if (spawner != null && spawner.CarrierShown)
             {
                 RadarPos(spawner.Carrier.transform.position - pp, f, rt, R, inner, cx, cy, out Vector2 cp);
                 Color cc = spawner.StormWarning ? new Color(1f, 0.78f, 0.55f) : new Color(0.78f, 0.72f, 0.7f, 0.8f);   // v128 차분하게
-                float cs = Mathf.Max(5f, 10f * k);
-                Fill(new Rect(cp.x - cs * 0.5f, cp.y - cs * 0.5f, cs, cs), cc);
-                if (spawner.StormWarning) DotLine(new Vector2(cx, cy), cp, new Color(cc.r, cc.g, cc.b, 0.7f), Mathf.Max(1f, 2f * k), Mathf.Max(3f, 6f * k));
+                Blip(cp, 4f, cc);
             }
-            float ps = Mathf.Max(2f, 4f * k);
-            Fill(new Rect(cx - ps * 0.5f, cy - ps * 0.5f, ps, ps), Color.white);
-            Fill(new Rect(cx - t * 0.5f, cy - ps * 2.5f, t, ps * 1.8f), Color.white);   // 보는 방향
+            if (!orbit.Boarded) for (int i = 0; i < 4; i++) Fill(new Rect(cx - (i + 0.5f) * P, cy + (i - 2.5f) * P, (i * 2 + 1) * P, P), Ivory);   // 나 = 보는 방향 세모
         }
+
+        // 도트 격자에 맞춘 점
+        private void Blip(Vector2 p, float n, Color c) => Fill(new Rect(Mathf.Round(p.x / P - n * 0.5f) * P, Mathf.Round(p.y / P - n * 0.5f) * P, n * P, n * P), c);
 
         // v061 지금 '나'의 자리 (기체 조종 중이면 기체)
         private Vector3 MePos => orbit != null && orbit.Piloting && HangarModule.Piloted != null && HangarModule.Piloted.Ship != null
@@ -945,6 +960,8 @@ namespace ProjectN
                 case "Top": return "사령부 윗면";
             }
             if (n.StartsWith("Thruster")) return $"건설 모듈 {DirName(n.Substring(8))} 대각";
+            if (n.StartsWith("Gun")) return $"사령부 {DirName(n.Substring(3))} 버팀대";   // v206
+            if (n.StartsWith("Special")) return $"사령부 {DirName(n.Substring(7))} 대각";
             string[] parts = n.Split('>');
             int depth = 1, pods = 0;
             for (int i = 1; i < parts.Length; i++) { if (parts[i] == "L" || parts[i] == "R") pods++; else depth++; }
@@ -1097,7 +1114,7 @@ namespace ProjectN
                 bool on = mt != null && mt.Manned;
                 return (on ? (mt.Deploy01 < 1f ? "전개 중" : "사수 탑승 · 사격") : mt != null && mt.Deploy01 < 1f ? "전개 중" : $"AI 사수 (피해 {Tuning.TurretAiMul * 100f:0}%) · 타면 100%") + $" · 내구도 {pct:0}%";
             }
-            if (m.IsBuilder) { Construction cn = station.Construction; return $"작업 {cn.Active}/{cn.SlotsMax}칸 · 속도 ×{cn.Speed:0.0#} · 내구도 {pct:0}%{(cn.Active > 0 ? " · C 마지막 공사 취소" : "")}"; }   // v066 · v069
+            if (m.IsBuilder) { Construction cn = station.Construction; return $"작업 {cn.Active}/{cn.SlotsMax}칸 · 속도 ×{cn.Speed:0.0#} · 내구도 {pct:0}%{(cn.Active > 0 ? " · C 마지막 건설 취소" : "")}"; }   // v066 · v069
             return $"작동 중 · 내구도 {pct:0}%";
         }
 
@@ -1134,7 +1151,7 @@ namespace ProjectN
                 case Gimmick.Bubble: return $"범위 {n.Range:0}m · 받는 피해 -{n.V1 * 100f:0}% · {n.V2:0.#}초마다 1개 소거 · 동력 {n.Power:0}";
                 case Gimmick.RateAura: return $"범위 {n.Range:0}m · 연사 +{n.V1 * 100f:0}% · 동력 {n.Power:0}";
             }
-            return $"사거리 {n.Range:0}m · 초당 {n.Rate:0.#}발 · 피해 {n.Damage:0}{(n.Type == ModuleType.Defense && n.V3 >= 2f ? " · 표적 2개" : "")} · 동력 {n.Power:0}";
+            return $"사거리 {n.Range:0}m · 초당 피해 {n.Dps:0} ({n.Rate:0.#}발 × {n.Damage:0.#}{(n.Gimmick == Gimmick.Pellets ? $" × {n.V1:0}" : "")}){(n.Targets > 1 ? $" · 표적 {n.Targets}개" : "")} · 동력 {n.Power:0}";
         }
 
         // ── 1인칭: 슈트 피격 (화면 테두리 분홍 + 맞은 쪽 표시) ──
@@ -1158,14 +1175,18 @@ namespace ProjectN
         {
             Enemy g = null;
             foreach (Debris d in Debris.All) if (d is EnemyBattlecruiser bc && bc.Alive) { g = bc; break; }
-            if (g == null) foreach (Debris d in Debris.All) if (d is EnemyGunship eg && eg.Alive) { g = eg; break; }
+            if (g == null) foreach (Debris d in Debris.All) if (d is Enemy eg && d is IBoss && eg.Alive) { g = eg; break; }   // v139 작전 지역 보스도
             eliteBottom = 0f;
             if (!(g is IBoss b)) return;
-            float w = Mathf.Round(Screen.width * 0.36f), x = (Screen.width - w) * 0.5f, y = (54f + 58f * VisorInset) * k;   // v043 1인칭은 나침반·버틴 시간 아래
-            float bh = Mathf.Max(4f, 8f * k);
-            Text(new Rect(x, y - uL * 1.5f, w, uL * 1.4f), $"{g.Def.Code} {g.Def.Name} · {g.Status}", label, EnemyCol, TextAnchor.MiddleCenter);
-            Fill(new Rect(x, y, w, bh), new Color(0f, 0f, 0f, 0.5f));
-            Fill(new Rect(x, y, w * g.Hp01, bh), EnemyCol);
+            float w = Mathf.Round(Screen.width * 0.36f), x = (Screen.width - w) * 0.5f, y = (54f + 58f * VisorInset) * k;   // v043 1인칭은 나침반 아래 · v133 스테이지 막대 아래
+            float bh = Mathf.Max(6f, 12f * k);   // v144 8 → 12 · 방금 깎인 몫 하얗게
+            var bcr = g as EnemyBattlecruiser;
+            Text(new Rect(x, y - uL * 1.5f, w, uL * 1.4f), bcr != null ? $"{g.Def.Name}  {bcr.PhaseText}" : g.Def.Name, mid, EnemyCol, TextAnchor.MiddleCenter);   // v161 페이즈
+            HpSeen gs0 = Event.current.type == EventType.Repaint ? SeeHp(g) : default;
+            Fill(new Rect(x, y, w, bh), new Color(HpCol.r, HpCol.g, HpCol.b, 0.26f));   // v145 검은 바탕 없이
+            Fill(new Rect(x, y, w * gs0.Lag, bh), Color.white);
+            Fill(new Rect(x, y, w * g.Hp01, bh), HpCol);
+            if (bcr != null) for (int i = 0; i < 2; i++) Fill(new Rect(Mathf.Round(x + w * (i == 0 ? EnemyBattlecruiser.Phase3At : EnemyBattlecruiser.Phase2At)) - P * 0.5f, y - 2f * P, P, bh + 4f * P), i + 1 < 4 - bcr.Phase ? Color.white : new Color(1f, 1f, 1f, 0.35f));   // 페이즈 경계
             // v043 부위 칸: 줄 나눔(PartRows, 배틀크루저 선체·엔진 3 / 무장 5 / 5). 칸이 좁으면 '파괴' 대신 이름만 흐리게
             int n = b.PartCount;
             int[] rows = b.PartRows;
@@ -1181,7 +1202,7 @@ namespace ProjectN
                 for (int j = 0; j < m; j++, idx++)
                 {
                     float px = x + j * (pw + 4f * k), h01 = b.PartHp01(idx);
-                    Fill(new Rect(px, py, pw, ph), new Color(0f, 0f, 0f, 0.5f));
+                    Fill(new Rect(px, py, pw, ph), new Color(WeakCol.r, WeakCol.g, WeakCol.b, 0.22f));
                     Fill(new Rect(px, py, pw * h01, ph), h01 > 0f ? WeakCol : OffCol);
                     string nm = h01 > 0f || narrow ? b.PartName(idx) : b.PartName(idx) + " 파괴";
                     Text(new Rect(px - 4f * k, py + ph, pw + 8f * k, uS * 1.4f), nm, small, h01 > 0f ? Dim : OffCol, TextAnchor.UpperCenter);
@@ -1207,35 +1228,16 @@ namespace ProjectN
         }
 
         // ── 왼쪽 아래 상태창 위 (v024): 1인칭은 접근·부숨만, 전술 뷰는 시간·모듈 처치·픽셀화까지 ──
-        private void DrawInfo(float k)
-        {
-            int incoming = 0, enemies = 0;
-            foreach (Debris d in Debris.All)
-            {
-                if (d == null || !d.Threat) continue;
-                if (d.Kind == TargetKind.Enemy) enemies++;
-                else if (d.Kind == TargetKind.Debris) incoming++;
-            }
-            string s;
-            // v052 주어를 붙임 (Q13) · 개발용 픽셀화 줄은 F1 시험 창으로 (Q14)
-            if (orbit.Eva) s = $"접근 중 {incoming} · 적 {enemies}\n내 처치 {player.Kills}";
-            else s = $"버틴 시간 {Clock(Survived)}\n접근 중 데브리 {incoming} · 적 {enemies}\n포탑 처치 {station.ModuleKills} · 내 처치 {player.Kills}";
-            // v055 레이더 아래 (왼쪽 아래는 탑승 = 콘솔, 선외 = 정거장 칸)
-            int lines = orbit.Eva ? 2 : 3;
-            float top = (14f + 22f * VisorInset) * k + Mathf.Round(230 * k) + uS * 1.6f + 6f * k;
-            Text(new Rect((16f + 30f * VisorInset) * k, top, 900 * k, uL * 1.3f * lines), s, label, Color.white, TextAnchor.UpperLeft);
-        }
-
         // ── v025 시험 창 (F1): 레이더 아래. 버튼으로 적·데브리 소환 (가까이 = 플레이어 앞 35m / 멀리 = 평소 출현 거리) ──
-        private static readonly EnemyDef[] TestEnemies = { EnemyDefs.Drone, EnemyDefs.Drone, EnemyDefs.Boarder, EnemyDefs.Cryo, EnemyDefs.Carrier, EnemyDefs.Gunship, EnemyDefs.Battlecruiser, EnemyDefs.Fighter };
-        private static readonly string[] TestEnemyNames = { "EN01 드론", "EN01 ×3", "EN02 침투병", "EN03 제압정", "EN04 수송선", "EN05 포격함", "EN06 배틀크루저", "EN06-A ×3" };
+        private static readonly EnemyDef[] TestEnemies = { EnemyDefs.Drone, EnemyDefs.Drone, EnemyDefs.Boarder, EnemyDefs.Cryo, EnemyDefs.Carrier, EnemyDefs.Gunship, EnemyDefs.Battlecruiser, EnemyDefs.Fighter, EnemyDefs.Swarm };
+        private static readonly string[] TestEnemyNames = { "EN01 드론", "EN01 ×3", "EN02 침투병", "EN03 제압정", "EN04 수송선", "EN05 포격함", "EN06 배틀크루저", "EN06-A ×3", "EN10 군집 ×14" };
         private static readonly string[] TestDebrisNames = { "작은 데브리", "큰 데브리", "트리톤 덩어리", "폭풍 ×8" };
 
         private Rect DrawTest(float k)
         {
             float u = uL, pad = u * 0.5f, bh = u * 1.5f, gap = 4 * k, lh = uS * 1.6f;
             float w = Mathf.Max(320 * k, u * 15f), cw = (w - pad * 2f - gap) * 0.5f;
-            int rows = 4 + 2 + 4;   // v042 적 버튼 4줄 (EN06 · EN06-A) · v043 기타 3줄 (주인공 기체) · v108 + 밸런스 CSV 1줄
+            int rows = 5 + 2 + 6;   // v042 적 버튼 4줄 (EN06 · EN06-A) · v043 기타 3줄 (주인공 기체) · v108 + 밸런스 CSV 1줄
             float h = pad * 2f + lh * 4f + rows * (bh + gap);
             float top = (14f + 22f * VisorInset) * k + Mathf.Round(230 * k) + uS * 1.5f + 12 * k + uL * 1.3f * 3f;   // 레이더·버틴 시간 줄 아래
             Rect r = new Rect(16 * k, top, w, h);
@@ -1256,7 +1258,7 @@ namespace ProjectN
                 if (Btn(b, TestEnemyNames[i], live, out _, TextAnchor.MiddleCenter))
                     Toast("시험: " + spawner.TestEnemy(TestEnemies[i], i == 1 || i == 7 ? 3 : 1, testNear, at) + (testNear ? " (가까이)" : ""));
             }
-            y += 4 * (bh + gap);
+            y += 5 * (bh + gap);
 
             Text(new Rect(x, y, w, lh), "데브리", small, Dim, TextAnchor.MiddleLeft);
             y += lh;
@@ -1283,6 +1285,12 @@ namespace ProjectN
             hero = HeroShip.Test != null;   // v047 방금 지웠으면 아래 줄에서 Test가 null (NRE)
             string dock = !hero ? "결합 ↔ 분리" : HeroShip.Test.State == HeroShip.Dock.Docked || HeroShip.Test.State == HeroShip.Dock.Docking ? "분리하기" : "결합하기";
             if (Btn(new Rect(x + cw + gap, y, cw, bh), dock, hero && !Paused, out _, TextAnchor.MiddleCenter)) Toast("시험: 주인공 기체 " + HeroShip.Test.ToggleDock());
+            y += bh + gap;
+            // v168 다른 사람 눈에 보이는 내 모습 (1.2초 전 · 옆에 섬)
+            if (Btn(new Rect(x, y, cw * 2f + gap, bh), RemoteAvatar.EchoOn ? "동료 눈에 보이는 나 지우기" : "동료 눈에 보이는 나", live, out _, TextAnchor.MiddleCenter, RemoteAvatar.EchoOn)) { RemoteAvatar.ToggleEcho(station); Toast(RemoteAvatar.EchoOn ? "시험: 1.2초 전의 내가 옆에 보임" : "시험: 지움"); }
+            y += bh + gap;
+            // v198 멀티 인원에 맞춘 적의 양을 혼자 시험 (다음에 나오는 적부터)
+            if (Btn(new Rect(x, y, cw * 2f + gap, bh), $"인원 흉내: {Crew.N}명 · 적 ×{Crew.Amount:0.#}", !Net.Online, out _, TextAnchor.MiddleCenter, Crew.Fake > 1)) { Crew.Fake = Crew.Fake % Net.MaxPlayers + 1; Toast($"시험: {Crew.N}명 몫의 적 (수 ×{Crew.More:0.0#} · 체력 ×{Crew.Hp:0.0#} · 보스 체력 ×{Crew.Boss:0.0#}) · 넓은 정거장은 작전을 다시 시작하면"); }
             y += bh + gap;
             // v108 밸런스 CSV (Resources/Data) 다시 읽기 · 새로 생기는 것부터 반영
             if (Btn(new Rect(x, y, cw * 2f + gap, bh), "밸런스 CSV 다시 읽기", true, out _, TextAnchor.MiddleCenter)) Toast("밸런스: " + BalanceData.Load());
@@ -1320,21 +1328,25 @@ namespace ProjectN
             Fill(nav, new Color(0f, 0f, 0f, 0.22f));
             Fill(new Rect(nav.xMax - t, nav.y, t, nav.height), new Color(Accent.r, Accent.g, Accent.b, 0.5f));
             float nx = nav.x + pad * 0.7f, nw = navW - pad * 1.4f, ny = nav.y + pad * 0.8f;
-            Text(new Rect(nx, ny, nw, uB * 1.3f), "일시정지", big, Accent, TextAnchor.MiddleLeft);
+            Text(new Rect(nx, ny, nw, uB * 1.3f), "일시정지", head, Accent, TextAnchor.MiddleLeft);
             ny += uB * 1.3f;
             Text(new Rect(nx, ny, nw, uS * 1.4f), "Project_N " + BuildInfo.Version, small, Dim, TextAnchor.MiddleLeft);
             ny += uS * 1.4f + 18 * k;
             float bh = u * 2f, gap = 8 * k;
             if (Btn(new Rect(nx, ny, nw, bh), "계속하기 (Esc)", true, out _)) SetPaused(false);
             ny += bh + gap;
-            if (Btn(new Rect(nx, ny, nw, bh), "다시 시작", true, out _)) { DepositHaul(false); Restart(); }   // v079 작전 포기 = 실패 몫만
+            if (Btn(new Rect(nx, ny, nw, bh), "다시 시작", !GameFlow.Leaving && !Net.Online, out _)) { DepositHaul(false); GameFlow.Leave(true); }   // v079 작전 포기 = 실패 몫만
             ny += bh + gap;
             // v079 무한 모드 중 회수 요청 (60초 버티면 채굴한 He-3 전부)
-            bool canExtract = station != null && !station.Dead && spawner != null && spawner.Infinite && station.ExtractAt < 0f;
+            bool canExtract = station != null && !station.Dead && spawner != null && spawner.Infinite && station.ExtractAt < 0f && !NetWorld.Guest;
             if (canExtract && Btn(new Rect(nx, ny, nw, bh), "회수 요청", true, out _)) { station.RequestExtraction(); SetPaused(false); }
             if (canExtract) ny += bh + gap;
             bool alive = station != null && !station.Dead;
-            if (Btn(new Rect(nx, ny, nw, bh), alive ? "모함으로 귀환 (포기)" : "모함으로 귀환", true, out _)) { DepositHaul(station != null && station.Extracted); GameFlow.ReturnToShip(); }   // v078 작전 포기 → 모함
+            if (Btn(new Rect(nx, ny, nw, bh), alive && GameFlow.TestCraft == null ? NetWorld.Host ? "작전 끝내기 (모두 귀환)" : "모함으로 귀환 (포기)" : "모함으로 귀환", !GameFlow.Leaving, out _))   // v078 작전 포기 → v153 결과 화면을 보고 모함으로 (테스트 비행은 바로)
+            {
+                if (GameFlow.TestCraft != null || station == null) { DepositHaul(false); GameFlow.Leave(false); }
+                else station.Abort();
+            }
             ny += bh + gap + 10 * k;
             Fill(new Rect(nx, ny, nw, 1f), new Color(1f, 1f, 1f, 0.12f));
             ny += 12 * k;
@@ -1347,7 +1359,7 @@ namespace ProjectN
 
             // 오른쪽 내용
             Rect content = new Rect(nav.xMax + pad, r.y + pad, r.xMax - nav.xMax - pad * 2f, r.height - pad * 2f);
-            Text(new Rect(content.x, content.y, content.width, uB * 1.2f), tabs[Mathf.Clamp(menuTab, 0, 3)], title, MenuText, TextAnchor.MiddleLeft);
+            Text(new Rect(content.x, content.y, content.width, uB * 1.2f), tabs[Mathf.Clamp(menuTab, 0, 3)], head, MenuText, TextAnchor.MiddleLeft);
             float cy = content.y + uB * 1.2f + 6f * k;
             Fill(new Rect(content.x, cy, content.width, t), Accent);
             cy += t + 14f * k;
@@ -1370,9 +1382,11 @@ namespace ProjectN
                 "#탑승 (사령부 운용)",
                 "화살표 · 끌기|정거장 둘레로 카메라 · 휠 확대·축소",
                 "좌클릭|모듈·확장 가능한 모듈·적 선택 (누르고 있으면 다친 모듈 원격 수리)",
-                "Q W E / A S D / Z X|명령판 (건설·강화·전원·해체) · 사령부: W 슈트 강화 · E OR-15N 강화",
-                "Tab|다음 모듈 (명령판 위 탭)",
-                "C|공사 중인 모듈(또는 건설 모듈)을 고르고 = 공사 취소 (He-3 전액)",
+                "G|OR-10N이 말한 곳으로 바로 가기 (모듈을 고르거나 강화 창을 엶)",
+                "O|OR-10N에게 맡기기: 수리 ↔ 화력 (어느 화면에서나 · 수리 = 자동 수리 · 화력 = 요격 연사 +20%, 대형 포탑 AI 80%)",
+                "Q W E A S D · Z X|오른쪽 아래 버튼 (건설·강화·전원·해체) · 사령부: E OR-10N 강화",
+                "Tab|다음 모듈",
+                "C|건설 중인 모듈(또는 건설 모듈)을 고르고 = 건설 취소 (He-3 전액)",
                 "F|선외 활동 (에어록으로 나감)",
                 "대형 포탑 고르고 W|사수석 탑승 · A · S = 보조 모듈 Q · E 자리 (Lv3) · Z 동력 · X 해체",
                 "Esc|강화 창 닫기 → 선택 해제 → 메뉴",
@@ -1390,10 +1404,13 @@ namespace ProjectN
                 "#선외 활동 (전투)",
                 "WASD · Space · Ctrl|이동 · 위 · 아래",
                 "마우스 · 좌클릭|시점 · 사격",
-                "1~6 · R|무장 바꾸기 · 재장전 (카빈·절단기 말고는 무기고에서 삼)",
-                "7 · 8 · 9|소모품: 나노 수리 키트 · 관통 탄창 · 비상 실드 셀",
+                "1 · 2 · R|무기 두 정 바꿔 들기 · 재장전 (다른 무기 = 무기고 · 모함 화기)",
+                "우클릭|조준 (산탄 줄 = 가로/세로 · 살보 = 잠금 · 브레이커 = 조준점 유도)",
+                "I|들고 있는 무기 살펴보기 (1인칭 · 쏘거나 조준하면 바로 끊김)",
+                "3 · 4 · 5|소모품: 나노 수리 키트 · 관통 탄창 · 비상 실드 셀 (무기고에서 삼)",
                 "F (정비형 슈트)|겨눈 빈 자리·모듈 원격 건설·강화 (하늘색 테두리 · 숫자 키)",
                 "Q|다음 락온 표적",
+                "H → 1 · 2|모함 지원: 궤도 포격 · 보급 투하 (탑승·사수석·조종 중에도)",
                 "F|탑승·상호작용: 겨눈 사령부·대형 포탑에 타기 · 무기고 = 상점 (Tab 탭)",
                 "B|생명선 회수 (에어록으로 끌려가 탑승)",
                 "V|1인칭 ↔ 3인칭",
@@ -1414,34 +1431,36 @@ namespace ProjectN
             DrawHelpColumn(new Rect(area.x, area.y, colW, area.height), k, new[]
             {
                 "#목표",
-                "버티기|해왕성 궤도 정거장을 지킴. 궤도 유지가 0%가 되거나 사령부가 부서지면 끝",
+                "버티기|궤도 정거장을 지킴. 궤도 유지가 0%가 되거나 사령부가 부서지면 끝",
+                "작전 지역|트리톤 = 전선 방어 · 이오 = 5분 안에 포대 파괴 · 토성 고리 = 파편 폭풍 · 미란다 = 사방 매복 · 카론 = 모함 지키기",
                 "#운영",
                 "He-3|궤도 테더가 채취. 건설·강화에 씀 (해체하면 절반 돌려받음)",
-                "동력|사령부가 만듦 (+ 보조 발전 모듈). 모자라면 우선순위 낮은 모듈부터 꺼짐",
+                "동력|사령부가 만듦 (+ 보조 발전 모듈). 한도를 넘는 건설·강화는 할 수 없음 · 드론이 붙어 모자라지면 우선순위 낮은 모듈부터 꺼짐",
                 "건설|건설 모듈의 기계팔이 시간을 들여 짓고 강화함. 레벨 = 확장 범위·동시 작업·속도 · 짓는 모듈을 절단기로 쏘면 2배",
-                "궤도|궤도 추진기가 지킴. 추진기가 다치면 궤도가 내려감",
-                "궤도 미리보기|짓기·강화·해체 설명에 궤도 여유 지금 → 뒤 · 빨간 ! = 지으면 고도가 떨어짐",
-                "위기 띠|화면 위 가운데 = 지금 가장 큰 위기 하나 + 할 일 (사령부 · 궤도 · 적 발진 · 동력 · 드론 순) · 궤도 막대 ▼m:ss = 추락까지",
+                "궤도 하중|모듈이 늘면 무거워짐. 한도 = 추진기 힘 · 한도를 넘는 건설은 할 수 없음 · 추진기가 다치면 한도가 줄어 추락함",
+                "미리보기|명령에 마우스를 올리면 오른쪽 위 동력·궤도 막대에 바뀔 몫이 밝게 보이고, 아래 가운데에 지금 → 다음 수치",
+                "위기 띠|화면 위 가운데 = 지금 가장 큰 위기 하나 + 할 일 (사령부 · 궤도 · 적 발진 · 동력 · 드론 순)",
                 "확장|사령부 사방과 위·아래로 모듈을 붙임 · 윗면엔 대형 포탑 1기",
                 "강화|요격·방어 모듈은 갈래를 골라 올림 (되돌릴 수 없음) · 그 밖은 레벨",
-                "사령부|사령부 강화 = 슈트·OR-15N 강화 단계 해금 (명령판 E·R 창에서 삼)",
+                "사령부|사령부 강화 = 슈트·OR-10N 강화 단계 해금 (사령부를 고르고 W · E)",
             });
             DrawHelpColumn(new Rect(area.x + colW + 40 * k, area.y, colW, area.height), k, new[]
             {
                 "#전투",
                 "선외 활동|에어록 밖에서 직접 싸움. 적의 약점·함선 부위는 직접 쏴야 부서짐",
-                "사거리|무장마다 유효 사거리. 넘어도 쏠 수 있지만 피해가 줄어듦",
+                "유효 사거리|무장마다 다름. 넘어도 맞지만 피해가 절반 (조준점 아래 '피해 절반') · 절단기·방전기만 두 배 거리까지",
                 "대형 포탑|안 타면 AI 사수가 피해 50%로 쏨. 선외 활동 중 겨누고 F(또는 콘솔)로 타면 100% · 보조 모듈 · 우클릭 기믹",
                 "지휘 링크 (T)|선외 활동·사수석·조종 중 T = 전술 뷰. 몸은 그 자리, 포탑·기체는 AI. 다시 T = 돌아감",
-                "전술 감속|전술 뷰(탑승 콘솔·지휘 링크) 동안 시간 50% (싱글)",
+                $"전술 감속|전술 뷰(탑승 콘솔·지휘 링크) 동안 시간 {Tuning.TacticalSlow * 100f:0}% (싱글)",
+                "모함 지원 (H)|궤도 포격 = 고른·겨눈 적(없으면 가장 모인 곳)에 함포 5발 · 보급 투하 = He-3 · 모듈 수리 · 탄약 · 소모품 · 재사용은 따로 · 모함 탭에서 강화",
                 "슈트|적 탄에 깎임. 0이면 생명선 강제 회수 → 잠깐 선외 활동 불가",
-                "#OR-15N 교신",
-                "왼쪽 창|경고·알림을 OR-15N이 초상화로 말함 (초록 알림 · 노랑 주의 · 빨강 경고)",
+                "#OR-10N 교신",
+                "왼쪽 창|지금 할 일 하나를 말함 (초록 제안 · 노랑 주의 · 빨강 위기) · G = 그곳으로 바로 · 정거장에서도 그 모듈에 표시",
                 "적 모함|한쪽 하늘 500m에 정박 (무적) · 모든 적이 여기서 발진 · 주황 줄(예고·발진 때) = 들어오는 길 · 3분에 옆 방향으로 옮김",
                 "다가오는 습격|15초 전: 위 가운데에 방향·남은 초 · 들어오는 길에 주황 줄 · 모함 유도등이 깜빡 (6초 전) · 데브리는 사방에서 (가끔 몇 개씩 몰려옴)",
                 "스테이지|6분에 적 모함이 다가와 보스전 (그때 무적이 풀림) → 잡으면 클리어 → 무한 모드 계속 / 작전 종료",
                 "#화면 보기",
-                "색|모듈 노랑→주황→빨강 = 다침 · 어두움 = 꺼짐 · 분홍 괄호 = 적 (몸 테두리도 붉게) · 노랑 X = 적 탄 · 회색 = 데브리 · 주황 = 트리톤 덩어리",
+                "색|모듈 상아→주황→빨강 = 다침 · 어두움 = 꺼짐 · 빨강 괄호 = 적 (몸 테두리도 붉게) · 노랑 X = 적 탄 · 회색 = 데브리 · 주황 = 트리톤 덩어리",
             });
         }
 
@@ -1495,8 +1514,8 @@ namespace ProjectN
                 float tx = ir.xMax + 10f * k, tw2 = c.xMax - tx - ip;
                 Text(new Rect(tx, c.y + ip, tw2, uL * 1.4f), d.Name, title, MenuText, TextAnchor.MiddleLeft);
                 float dh = c.yMax - ip - (c.y + ip + uL * 1.5f) - uS * 1.5f;
-                Text(new Rect(tx, c.y + ip + uL * 1.5f, tw2, dh), d.Desc, wrap, DimText, TextAnchor.UpperLeft);
-                Text(new Rect(c.x + ip, c.yMax - ip - uS * 1.4f, c.width - ip * 2f, uS * 1.4f), StatText(ty, d, 1), small, Accent, TextAnchor.MiddleLeft);
+                Text(new Rect(tx, c.y + ip + uL * 1.5f, tw2, dh), d.Desc, wrap.CalcHeight(new GUIContent(d.Desc), tw2) > dh ? fineWrap : wrap, DimText, TextAnchor.UpperLeft);
+                FitLeft(new Rect(c.x + ip, c.yMax - ip - uS * 1.4f, c.width - ip * 2f, uS * 1.4f), StatText(ty, d, 1), small, Accent);
             }
         }
 
@@ -1518,7 +1537,7 @@ namespace ProjectN
             Fill(d, BtnBg);
             Frame(d, new Color(EnemyCol.r, EnemyCol.g, EnemyCol.b, 0.4f), 1f);
             float x = d.x + 18f * k, w = d.width - 36f * k, y = d.y + 14f * k;
-            Text(new Rect(x, y, w, uB * 1.3f), def != null ? def.Name : e.Code, big, EnemyCol, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y, w, uB * 1.3f), def != null ? def.Name : e.Code, head, EnemyCol, TextAnchor.MiddleLeft);
             Text(new Rect(x, y, w, uB * 1.3f), $"{e.Code} · {e.Kind}", label, DimText, TextAnchor.MiddleRight);
             y += uB * 1.3f + 8f * k;
             Fill(new Rect(x, y, w, 1f), new Color(1f, 1f, 1f, 0.12f));
@@ -1568,6 +1587,8 @@ namespace ProjectN
         private void DrawHelpColumn(Rect area, float k, string[] lines)
         {
             float y = area.y, keyW = area.width * 0.28f;
+            foreach (string line in lines)   // v142 긴 키 이름이 설명과 겹치지 않게
+                if (line[0] != '#') keyW = Mathf.Min(area.width * 0.42f, Mathf.Max(keyW, TextW(small, line.Substring(0, line.IndexOf('|'))) + 14f * k));
             foreach (string line in lines)
             {
                 if (line.StartsWith("#"))
@@ -1580,7 +1601,7 @@ namespace ProjectN
                 int bar = line.IndexOf('|');
                 string key = line.Substring(0, bar), desc = line.Substring(bar + 1);
                 float dh = Mathf.Max(uS * 1.5f, wrap.CalcHeight(new GUIContent(desc), area.width - keyW));
-                Text(new Rect(area.x, y, keyW, uS * 1.5f), key, small, Accent, TextAnchor.UpperLeft);
+                FitLeft(new Rect(area.x, y, keyW - 6f * k, uS * 1.5f), key, small, Accent);
                 Text(new Rect(area.x + keyW, y, area.width - keyW, dh), desc, wrap, MenuText, TextAnchor.UpperLeft);
                 y += dh + 4 * k;
             }
@@ -1592,8 +1613,11 @@ namespace ProjectN
         {
             switch (b)
             {
-                case "중화기": return new Color(1f, 0.7f, 0.4f);
-                case "저격": return new Color(0.55f, 0.8f, 1f);
+                case "속사": return new Color(1f, 0.86f, 0.5f);
+                case "입자": return new Color(0.5f, 0.88f, 1f);
+                case "제압": return new Color(1f, 0.62f, 0.35f);
+                case "가속": return new Color(0.92f, 0.9f, 0.86f);
+                case "유도탄": return new Color(1f, 0.5f, 0.45f);
             }
             return Accent;
         }
@@ -1601,7 +1625,7 @@ namespace ProjectN
         private void DrawTree(Rect area, ModuleType type, float k)
         {
             string head = type == ModuleType.Interceptor
-                ? "소총 포탑에서 세 갈래: 소총 강화(SMG·정밀 소총) / 중화기 포탑으로 / 저격 포탑으로 — Project_D 트리 그대로. 고른 갈래는 되돌릴 수 없음"
+                ? "요격 기관포에서 다섯 줄기로: 속사(가까운 작은 것) · 입자(관통) · 제압(무리) · 가속(큰 덩어리) · 유도탄(아주 멀리). 모두 5단계 · 고른 줄기는 되돌릴 수 없음"
                 : "데브리·적 투사체만 막음 (적대 세력은 공격하지 않음). 능동 요격 / 감속장(Project_D 디버프) / 방어막(Project_D 지원) 세 갈래";
             Text(new Rect(area.x, area.y, area.width, uS * 1.5f), head, small, Dim, TextAnchor.UpperLeft);
             float top = uS * 2.1f, infoH = uS * 1.5f * 3f + uL * 1.5f;
@@ -1717,7 +1741,7 @@ namespace ProjectN
             big = new GUIStyle(title);
         }
 
-        // Project_D 버튼: 어두운 바탕 + 연두 테두리, 마우스를 올리면 밝게, 고른 탭은 연두 바탕
+        // 버튼: 짙은 남색 바탕 + 상아 테두리 · 마우스를 올리거나 고르면 왼쪽에 주황 막대
         private Rect hoverBtn, lastHoverBtn;
 
         // v052 지난 그리기에서 마우스를 올린 버튼이 바뀌었으면 소리 (그리기 시작에 부름)
@@ -1736,7 +1760,7 @@ namespace ProjectN
             float lw = Mathf.Max(1f, Mathf.Round(Screen.height / 540f));
             Fill(r, on ? OnBg : BtnBg);
             Frame(r, new Color(Accent.r, Accent.g, Accent.b, on || hover ? 0.95f : 0.35f), lw);
-            if (on || hover) Fill(new Rect(r.x, r.y, lw * 3f, r.height), Accent);
+            if (on || hover) Fill(new Rect(r.x, r.y, lw * 3f, r.height), Act);
             Color tc = !enabled ? new Color(MenuText.r, MenuText.g, MenuText.b, 0.35f) : on || hover ? Accent : MenuText;
             float p = uL * 0.45f;
             Text(new Rect(r.x + p, r.y, r.width - p * 2f, r.height), text, label, tc, anchor, false);

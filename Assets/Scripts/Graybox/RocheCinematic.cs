@@ -90,8 +90,9 @@ namespace ProjectN
         private IEnumerator Run()
         {
             running = true;
-            Time.timeScale = 0f;
-            Sfx.Play("alarm", 0.8f, 0.7f);
+            GameClock.Set(0f);
+            PixelFx.Unscaled = true;   // v221 멈춘 시간에 폭발·연기가 굳은 채 화면에 남던 것 → 실제 시간으로 마저 사그라짐
+            Voice("warn", 0.55f);        // v222 버저 → 낮은 경보 세 번
             yield return Fade(0f, 1f, FadeFromGame, null);
 
             foreach (GameObject g in keep) if (g != null) Destroy(g);
@@ -135,6 +136,7 @@ namespace ProjectN
                 camFov = AFov;
                 camOn = true;
                 brk?.Set(BreakA);
+                Voice("a", 0.95f);
                 Quaternion turn0 = Quaternion.LookRotation((o - (p + camRot * ATriton0)).normalized, poleUp);
                 Quaternion turn1 = Quaternion.LookRotation((o - (p + camRot * ATriton1)).normalized, poleUp);
                 yield return Shot(ShotA, t =>
@@ -206,6 +208,7 @@ namespace ProjectN
                     }
                 }
                 camFov = BFov;
+                Voice("b", 1f);
                 float camRad = -1f, nextBit = 0f, last = 0f, jolt = 0f;
                 yield return Shot(ShotB, t =>
                 {
@@ -278,7 +281,7 @@ namespace ProjectN
                 for (int i = 0; i < CLarge; i++) plan.Add((Early(4.5f), 2));
                 for (int i = 0; i < CMedium; i++) plan.Add((Early(5.5f), 1));
                 for (int i = 0; i < CSmall; i++) plan.Add((Early(6.2f), 0));
-                Sfx.Play("exp.boss", 1f, 0.55f);
+                Voice("c", 1f);   // v222 예전 = 큰 폭발음을 느리게 돌린 것 하나
                 yield return Shot(ShotC, t =>
                 {
                     float clock = t * ShotC;
@@ -313,8 +316,10 @@ namespace ProjectN
             temp.Clear();
             fade = 1f;
             camOn = false;
+            PixelFx.Unscaled = false;
+            Voice(null, 0f);
             TritonApproach.Hold = false;
-            Time.timeScale = 1f;
+            GameClock.Set(1f);
             running = false;   // 게임 입력·시간 되돌림 (검정에서 걷히는 동안은 화면만)
             done?.Invoke();
             yield return Fade(1f, 0f, BackIn, null);
@@ -455,6 +460,46 @@ namespace ProjectN
             return Quaternion.LookRotation(f, u2);
         }
 
+        // ── v222 연출 소리 (사용자 12-26: 지금은 허접하고 유리 깨지는 소리도 남) ──
+        //  컷마다 한 덩어리로 만든 소리 (Resources/Sound/Roche · ArtSource/Sound/gen_roche_sounds.py): 경보 → 떠오르는 트리톤 → 갈라지는 땅 → 쪼개지는 대륙판
+        //  컷이 바뀌면 앞 소리는 0.7초에 걸쳐 물러남 (울림이 뚝 끊기지 않게) · 건너뛰면 빨리
+        private readonly AudioSource[] voices = new AudioSource[2];
+        private readonly float[] voiceVol = new float[2];
+        private int voiceIx;
+        private void Voice(string file, float vol)
+        {
+            voiceVol[voiceIx] = 0f;
+            if (file == null) return;
+            AudioClip clip = Resources.Load<AudioClip>("Sound/Roche/" + file);
+            if (clip == null) return;
+            voiceIx = 1 - voiceIx;
+            AudioSource a = voices[voiceIx];
+            if (a == null)
+            {
+                a = voices[voiceIx] = gameObject.AddComponent<AudioSource>();
+                a.playOnAwake = false;
+                a.spatialBlend = 0f;
+                a.ignoreListenerPause = true;
+                a.priority = 0;
+            }
+            a.Stop();
+            a.clip = clip;
+            a.volume = voiceVol[voiceIx] = vol * GameSettings.SfxVol;
+            a.Play();
+        }
+        private void VoiceStep()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                AudioSource a = voices[i];
+                if (a == null || !a.isPlaying) continue;
+                float to = skip && running ? 0f : voiceVol[i];
+                if (a.volume != to) a.volume = Mathf.MoveTowards(a.volume, to, Time.unscaledDeltaTime * (skip ? 4f : 1.4f) * Mathf.Max(0.1f, GameSettings.SfxVol));
+                if (to <= 0f && a.volume <= 0.001f) a.Stop();
+            }
+        }
+        void OnDestroy() { if (running) PixelFx.Unscaled = false; }
+
         private static Light FindSun()
         {
             foreach (Light l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) return l;
@@ -503,6 +548,7 @@ namespace ProjectN
 
         void Update()
         {
+            VoiceStep();
             if (running && (GB.Pressed(UnityEngine.InputSystem.Key.Escape) || GB.Pressed(UnityEngine.InputSystem.Key.Space))) skip = true;
             if (running && camOn && (GB.LMBDown || GB.RMBDown)) nextCut = true;   // v073 클릭 = 다음 컷
         }
@@ -520,6 +566,8 @@ namespace ProjectN
         private Vector3[] baseV, work, cryoBase, cryoWork;
         private float[] depthV, zoneV;
         private int[] allTris;
+        private bool blend;                                   // v221 한 재질로 섞음 (예전 = 삼각형마다 셋 중 하나)
+        private readonly List<Vector2> brkUv = new List<Vector2>();   // (깊이 · 안쪽 정도)
         private readonly List<int>[] parts = { new List<int>(), new List<int>(), new List<int>() };
         private Vector3 cLocal;
         private float amount = -1f, tanAmount = -1f;
@@ -552,9 +600,11 @@ namespace ProjectN
                 var mr = go.GetComponent<MeshRenderer>();
                 if (mr != null)
                 {
+                    Material bl = TritonArt.Blend();
+                    b.blend = bl != null;
                     Material m0 = TritonArt.Surface() ?? mr.sharedMaterial;
                     Material m1 = TritonArt.Cracking() ?? m0, m2 = TritonArt.MantleLit() ?? m0;
-                    mr.sharedMaterials = new[] { m0, m1, m2 };
+                    mr.sharedMaterials = b.blend ? new[] { bl } : new[] { m0, m1, m2 };
                 }
             }
             if (b.core == null) b.MakeCore(go.transform);
@@ -601,7 +651,7 @@ namespace ProjectN
                     occluder.transform.SetParent(transform, false);
                     occluder.AddComponent<MeshFilter>().sharedMesh = mesh;   // 깎이는 메시를 그대로 같이 씀
                     var mr = occluder.AddComponent<MeshRenderer>();
-                    mr.sharedMaterials = new[] { occMat, occMat, occMat };   // 메시가 세 덩어리(겉면·갈라짐·맨틀)
+                    mr.sharedMaterials = blend ? new[] { occMat } : new[] { occMat, occMat, occMat };   // 예전 방식이면 메시가 세 덩어리(겉면·갈라짐·맨틀)
                     mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     mr.receiveShadows = false;
                 }
@@ -651,12 +701,14 @@ namespace ProjectN
             if (w <= 0f) return 1f;
             float n = Mathf.PerlinNoise(d.x * 3.1f + d.y * 1.7f + 10f, d.z * 3.3f - d.y * 2.2f + 10f);
             float n2 = Mathf.PerlinNoise(d.x * 9f + 3f, d.z * 9f + d.y * 5f + 7f);
-            float blk = Mathf.Floor(Mathf.PerlinNoise(d.x * 6.5f - d.z * 2f + 21f, d.y * 6.5f + d.z * 3f + 4f) * 4f) * 0.25f;   // 계단진 덩어리 (뜯겨 나간 자리)
+            float blk = Terrace(Mathf.PerlinNoise(d.x * 6.5f - d.z * 2f + 21f, d.y * 6.5f + d.z * 3f + 4f) * 4f) * 0.25f;   // 계단진 덩어리 (뜯겨 나간 자리)
             float depth = amount * w * (0.28f + 0.38f * n + 0.1f * n2 + 0.16f * blk);
             // 가장자리 단층: 깎인 곳 둘레가 계단처럼 꺾임
-            if (w > 0.02f && w < 0.5f) depth += amount * 0.05f * Mathf.Round(n2 * 3f);
+            //  v221 메시 한 칸(4~7m)보다 급한 계단은 톱니로 깨져 보임 → 두세 칸에 걸친 비탈로 (자리의 안팎 끝도 서서히)
+            depth += amount * 0.05f * Terrace(n2 * 3f + 0.5f) * Mathf.Clamp01((w - 0.02f) / 0.12f) * Mathf.Clamp01((0.52f - w) / 0.12f);
             return 1f - depth;
         }
+        private static float Terrace(float x) { float f = Mathf.Floor(x); return f + Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.12f, 0.88f, x - f)); }
         private float Radius(Vector3 d) => Radius(d, out _);
 
         // 크라이오마그마층 반지름 비율 (트리톤 기준): 무너지는 한가운데만 함께 깎여 핵이 드러남
@@ -690,18 +742,14 @@ namespace ProjectN
                 zoneV[i] = w;
             }
             mesh.vertices = work;
-            // v074 삼각형 나누기: 0 겉면 · 1 갈라지는 자리(깎이는 자리 안, 얕음) · 2 깊이 깎인 자리(얼음 맨틀)
-            foreach (List<int> l in parts) l.Clear();
-            for (int t = 0; t < allTris.Length; t += 3)
+            if (blend)   // v221 깊이·안쪽 정도를 꼭짓점에 실어 셰이더가 점마다 섞음
             {
-                int i0 = allTris[t], i1 = allTris[t + 1], i2 = allTris[t + 2];
-                float dm = Mathf.Max(depthV[i0], Mathf.Max(depthV[i1], depthV[i2]));
-                float wm = Mathf.Max(zoneV[i0], Mathf.Max(zoneV[i1], zoneV[i2]));
-                List<int> l = dm > DeepCut ? parts[2] : wm > 0.01f ? parts[1] : parts[0];
-                l.Add(i0); l.Add(i1); l.Add(i2);
+                brkUv.Clear();
+                for (int i = 0; i < depthV.Length; i++) brkUv.Add(new Vector2(depthV[i], zoneV[i]));
+                mesh.SetUVs(1, brkUv);
+                TritonArt.SetGlow(a);
             }
-            mesh.subMeshCount = 3;
-            for (int k = 0; k < 3; k++) mesh.SetTriangles(parts[k], k, false);
+            else SplitTris();
             mesh.RecalculateNormals();
             // v076 깎인 모양에 맞춰 법선 맵 방향도 (매 프레임은 무거워서 0.05씩만 · 원래 구의 탄젠트로도 거의 맞음)
             if (Mathf.Abs(a - tanAmount) >= 0.05f || a >= 1f) { mesh.RecalculateTangents(); tanAmount = a; }
@@ -715,6 +763,22 @@ namespace ProjectN
                 cryoMesh.vertices = cryoWork;
                 cryoMesh.RecalculateNormals();
             }
+        }
+
+        private void SplitTris()
+        {
+            // v074 삼각형 나누기: 0 겉면 · 1 갈라지는 자리(깎이는 자리 안, 얕음) · 2 깊이 깎인 자리(얼음 맨틀)
+            foreach (List<int> l in parts) l.Clear();
+            for (int t = 0; t < allTris.Length; t += 3)
+            {
+                int i0 = allTris[t], i1 = allTris[t + 1], i2 = allTris[t + 2];
+                float dm = Mathf.Max(depthV[i0], Mathf.Max(depthV[i1], depthV[i2]));
+                float wm = Mathf.Max(zoneV[i0], Mathf.Max(zoneV[i1], zoneV[i2]));
+                List<int> l = dm > DeepCut ? parts[2] : wm > 0.01f ? parts[1] : parts[0];
+                l.Add(i0); l.Add(i1); l.Add(i2);
+            }
+            mesh.subMeshCount = 3;
+            for (int k = 0; k < 3; k++) mesh.SetTriangles(parts[k], k, false);
         }
 
         // v076 측지구 (단위 구, 바깥에서 보이게 감김) · 한 번 만들어 둠

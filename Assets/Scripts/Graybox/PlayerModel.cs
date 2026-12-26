@@ -25,6 +25,8 @@ namespace ProjectN
             public Transform Root, Body, OrionBase, Arm1, Arm2, Head, Lens;
             public Renderer LensRenderer;
             public Transform Pose, Helmet, ArmL, ArmR, LegL, LegR;   // v041 (없으면 null)
+            public Transform ForeL, ForeR, ShinL, ShinR;             // v167 팔꿈치 아래 · 무릎 아래
+            public int Paint;                                        // v195 도장 (Paints)
         }
 
         private static readonly Dictionary<string, string> Tex = new Dictionary<string, string>
@@ -39,7 +41,7 @@ namespace ProjectN
         public static int Version { get; private set; }   // v063 슈트를 바꿀 때마다 +1 (1인칭 팔 복사본이 다시 만듦)
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { mats.Clear(); model = null; meshes.Clear(); suits.Clear(); Last = null; Version = 0; }
+        private static void ResetStatics() { mats.Clear(); keyOf.Clear(); model = null; meshes.Clear(); suits.Clear(); Last = null; Version = 0; gearJ = null; gearTried = false; }
 
         public static bool Has => Load() != null;
 
@@ -97,6 +99,21 @@ namespace ProjectN
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
                 m.SetColor("_EmissionColor", new Color(1f, 0.92f, 0.7f) * 1.4f);
             }
+            else if (key == "cyan" || key == "green")
+            {
+                // v188 부품 불빛 (축전 띠 · 감지기 렌즈 · 생체 화면)
+                Color c = key == "cyan" ? new Color(0.35f, 0.95f, 1f) : new Color(0.4f, 1f, 0.55f);
+                m.SetColor("_BaseColor", c * 0.4f);
+                m.SetFloat("_Smoothness", 0.6f);
+                m.EnableKeyword("_EMISSION");
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                m.SetColor("_EmissionColor", c * 1.2f);
+            }
+            else if (key == "orange")
+            {
+                m.SetColor("_BaseColor", new Color(0.93f, 0.47f, 0.13f));   // v188 부품 포인트 색 (정거장 1단계 주황)
+                m.SetFloat("_Smoothness", 0.25f);
+            }
             else if (key == "lens")
             {
                 m.SetColor("_BaseColor", new Color(0.1f, 0.13f, 0.18f));
@@ -108,6 +125,7 @@ namespace ProjectN
                 m.SetFloat("_Smoothness", 0.3f);
             }
             mats[key] = m;
+            keyOf[m] = key;
             return m;
         }
 
@@ -130,6 +148,100 @@ namespace ProjectN
             mesh.RecalculateBounds();
             meshes[tag + o.name] = mesh;
             return mesh;
+        }
+
+        // ── v167 팔꿈치·무릎 ──
+        //  팔·다리 메시는 부품 덩어리(천·둥근 관절·띠·장갑)로 되어 있어, 둥근 관절(회색 실리콘 공)보다 아래 덩어리만 떼면 이음매 없이 굽힘
+        public static readonly Vector3 ElbowR = new Vector3(0.16f, -0.175f, 0f), ElbowL = new Vector3(-0.16f, -0.175f, 0f);
+        public static readonly Vector3 KneeR = new Vector3(0.025f, -0.395f, 0f), KneeL = new Vector3(-0.025f, -0.395f, 0f);
+        private static bool Limb(string name, out Vector3 joint, out Vector3 axis, out string low)
+        {
+            bool r = name.EndsWith("R");
+            joint = axis = Vector3.zero; low = null;
+            if (name == "SuitArmL" || name == "SuitArmR") { joint = r ? ElbowR : ElbowL; axis = new Vector3(r ? 0.31f : -0.31f, -0.53f, 0.09f).normalized; low = r ? "SuitForeR" : "SuitForeL"; return true; }
+            if (name == "SuitLegL" || name == "SuitLegR") { joint = r ? KneeR : KneeL; axis = new Vector3(r ? 0.02f : -0.02f, -1f, 0.03f).normalized; low = r ? "SuitShinR" : "SuitShinL"; return true; }
+            return false;
+        }
+
+        // 위(원래 관절 기준)·아래(팔꿈치·무릎 기준) 메시. 재질 칸은 둘 다 원래 순서 그대로 (빈 칸이 있어도 됨)
+        private static void SplitLimb(ObjJ o, string tag, Vector3 joint, Vector3 axis, out Mesh upper, out Mesh lower)
+        {
+            string ku = tag + o.name + "/up", kl = tag + o.name + "/low";
+            if (meshes.TryGetValue(ku, out upper) && upper != null && meshes.TryGetValue(kl, out lower) && lower != null) return;
+            int n = o.v.Length / 3;
+            var pos = new Vector3[n];
+            for (int i = 0; i < n; i++) pos[i] = new Vector3(o.v[i * 3], o.v[i * 3 + 1], o.v[i * 3 + 2]);
+            var par = new int[n];
+            for (int i = 0; i < n; i++) par[i] = i;
+            int Find(int a) { while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; } return a; }
+            void Union(int a, int b) { a = Find(a); b = Find(b); if (a != b) par[a] = b; }
+            var mat = new string[n];
+            foreach (SubJ sj in o.subs)
+                for (int t = 0; t + 2 < sj.tri.Length; t += 3)
+                {
+                    Union(sj.tri[t], sj.tri[t + 1]); Union(sj.tri[t + 1], sj.tri[t + 2]);
+                    mat[sj.tri[t]] = mat[sj.tri[t + 1]] = mat[sj.tri[t + 2]] = sj.mat;
+                }
+            var weld = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < n; i++)
+            {
+                var q = new Vector3Int(Mathf.RoundToInt(pos[i].x * 10000f), Mathf.RoundToInt(pos[i].y * 10000f), Mathf.RoundToInt(pos[i].z * 10000f));
+                if (weld.TryGetValue(q, out int j)) Union(i, j); else weld[q] = i;
+            }
+            var lo = new Dictionary<int, float>(); var hi = new Dictionary<int, float>();
+            for (int i = 0; i < n; i++)
+            {
+                int r = Find(i);
+                float s = Vector3.Dot(pos[i], axis);
+                lo[r] = lo.TryGetValue(r, out float a) ? Mathf.Min(a, s) : s;
+                hi[r] = hi.TryGetValue(r, out float b) ? Mathf.Max(b, s) : s;
+            }
+            float ball = Vector3.Dot(joint, axis);
+            var low = new Dictionary<int, bool>();
+            for (int i = 0; i < n; i++)
+            {
+                int r = Find(i);
+                if (low.ContainsKey(r)) continue;
+                float c = (lo[r] + hi[r]) * 0.5f;
+                bool cloth = mat[i] == "fabric" || mat[i] == "band";
+                low[r] = !(mat[i] == "silicone" && Mathf.Abs(c - ball) < 0.05f) && c > ball + (cloth ? 0.02f : -0.01f);
+            }
+            Mesh Make(bool below)
+            {
+                var map = new int[n];
+                for (int i = 0; i < n; i++) map[i] = -1;
+                var v = new List<Vector3>(); var nm = new List<Vector3>(); var uv = new List<Vector2>();
+                var subs = new List<int>[o.subs.Length];
+                for (int m = 0; m < o.subs.Length; m++)
+                {
+                    subs[m] = new List<int>();
+                    int[] tri = o.subs[m].tri;
+                    for (int t = 0; t + 2 < tri.Length; t += 3)
+                    {
+                        if (low[Find(tri[t])] != below) continue;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            int vi = tri[t + k];
+                            if (map[vi] < 0)
+                            {
+                                map[vi] = v.Count;
+                                v.Add(below ? pos[vi] - joint : pos[vi]);
+                                nm.Add(new Vector3(o.n[vi * 3], o.n[vi * 3 + 1], o.n[vi * 3 + 2]));
+                                uv.Add(o.uv != null && o.uv.Length >= (vi + 1) * 2 ? new Vector2(o.uv[vi * 2], o.uv[vi * 2 + 1]) : Vector2.zero);
+                            }
+                            subs[m].Add(map[vi]);
+                        }
+                    }
+                }
+                var mesh = new Mesh { name = "Suit_" + o.name + (below ? "_low" : "_up") };
+                mesh.SetVertices(v); mesh.SetNormals(nm); mesh.SetUVs(0, uv);
+                mesh.subMeshCount = o.subs.Length;
+                for (int m = 0; m < o.subs.Length; m++) mesh.SetTriangles(subs[m], m);
+                mesh.RecalculateBounds();
+                return mesh;
+            }
+            upper = meshes[ku] = Make(false);
+            lower = meshes[kl] = Make(true);
         }
 
         // v063 슈트 바꿔 입기: 지금 모델(Last)의 같은 이름 부위에 그 슈트의 메시·재질을 끼움 (관절 자리·애니메이션 그대로)
@@ -155,13 +267,103 @@ namespace ProjectN
                 var mf = t.GetComponent<MeshFilter>();
                 var mr = t.GetComponent<MeshRenderer>();
                 if (mf == null || mr == null) continue;
-                mf.sharedMesh = MeshOf(o, path + "/");
                 var ms = new Material[o.subs.Length];
                 for (int s = 0; s < ms.Length; s++) ms[s] = Mat(o.subs[s].mat);
                 mr.sharedMaterials = ms;
+                if (Limb(o.name, out Vector3 jt, out Vector3 ax, out string ln) && byName.TryGetValue(ln, out Transform lt))   // v167
+                {
+                    SplitLimb(o, path + "/", jt, ax, out Mesh um, out Mesh lm);
+                    mf.sharedMesh = um;
+                    lt.GetComponent<MeshFilter>().sharedMesh = lm;
+                    lt.GetComponent<MeshRenderer>().sharedMaterials = ms;
+                    continue;
+                }
+                mf.sharedMesh = MeshOf(o, path + "/");
             }
             if (rig == Last) Version++;
+            if (rig.Paint > 0) ApplyPaint(rig, rig.Paint);   // v195 새로 끼운 재질에도
             return true;
+        }
+
+        private readonly struct Repaint : IDisposable { private readonly Rig r; public Repaint(Rig rig) { r = rig; } public void Dispose() { if (r.Paint > 0) ApplyPaint(r, r.Paint); } }
+        // ── v195 도장: 재질을 색을 곱한 사본으로 바꿈 (OR-10N은 그대로) ──
+        private static readonly Dictionary<Material, string> keyOf = new Dictionary<Material, string>();
+        public static void ApplyPaint(Rig rig, int paint)
+        {
+            if (rig == null || rig.Root == null) return;
+            if (paint < 0 || paint >= Paints.All.Length) paint = 0;
+            rig.Paint = paint;
+            foreach (MeshRenderer r in rig.Root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (rig.OrionBase != null && r.transform.IsChildOf(rig.OrionBase)) continue;
+                Material[] ms = r.sharedMaterials;
+                bool any = false;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    if (ms[i] == null || !keyOf.TryGetValue(ms[i], out string key)) continue;
+                    Material want = Painted(key, paint);
+                    if (want != ms[i]) { ms[i] = want; any = true; }
+                }
+                if (any) r.sharedMaterials = ms;
+            }
+            if (rig == Last) Version++;   // 1인칭 팔이 다시 베낌
+        }
+        private static Material Painted(string key, int paint)
+        {
+            Material m = Mat(key);
+            Color? c = Paints.Of(paint, key);
+            if (c == null) return m;
+            string pk = key + "#" + paint;
+            if (mats.TryGetValue(pk, out Material p) && p != null) return p;
+            p = new Material(m) { name = "Suit_" + pk };
+            p.SetColor("_BaseColor", key == "orange" ? c.Value : m.GetColor("_BaseColor") * c.Value);
+            if (key == "gold") p.SetColor("_EmissionColor", m.GetColor("_EmissionColor") * c.Value);
+            mats[pk] = p;
+            keyOf[p] = key;
+            return p;
+        }
+
+        // ── v188 우주복 부품 (헬멧 · 배낭 · 장갑): gear.json의 물건을 부위 관절에 붙임 (슈트가 바뀌어도 그대로) ──
+        //  gear = SuitParts.Gear (4비트씩) · 만드는 곳: ArtSource/Blend/tools/gear/gen_gear.py
+        private static ModelJ gearJ;
+        private static bool gearTried;
+        public const string GearTag = "Gear_";
+        public static void ApplyGear(Rig rig, int gear)
+        {
+            if (rig == null || rig.Root == null) return;
+            var old = new List<GameObject>();
+            var byName = new Dictionary<string, Transform>();
+            foreach (Transform t in rig.Root.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith(GearTag, StringComparison.Ordinal)) old.Add(t.gameObject);
+                else if (!byName.ContainsKey(t.name)) byName[t.name] = t;
+            foreach (GameObject g in old) { g.transform.SetParent(null, false); g.SetActive(false); UnityEngine.Object.Destroy(g); }
+            if (rig == Last) Version++;   // 1인칭 팔이 다시 베낌
+            if ((gear & 0xFFF) == 0) return;
+            using var after = new Repaint(rig);   // v195 끝나면 부품에도 같은 도장
+            if (!gearTried)
+            {
+                gearTried = true;
+                TextAsset ta = Resources.Load<TextAsset>("Player/gear");
+                if (ta != null) gearJ = JsonUtility.FromJson<ModelJ>(ta.text);
+                else Debug.LogWarning("[PlayerModel] Resources/Player/gear.json 없음");
+            }
+            if (gearJ == null || gearJ.objects == null) return;
+            for (int s = 0; s < 3; s++)
+            {
+                int i = gear >> 4 * s & 15;
+                if (i == 0) continue;
+                string pre = "HPG"[s].ToString() + i + "_";
+                foreach (ObjJ o in gearJ.objects)
+                {
+                    if (!o.name.StartsWith(pre, StringComparison.Ordinal) || !byName.TryGetValue(o.parent, out Transform par)) continue;
+                    var go = new GameObject(GearTag + o.name);
+                    go.transform.SetParent(par, false);
+                    go.layer = par.gameObject.layer;
+                    MeshRenderer mr = AddMesh(go, MeshOf(o, "gear/"), o);
+                    MeshRenderer pr = par.GetComponent<MeshRenderer>();
+                    if (pr != null) { mr.enabled = pr.enabled; mr.shadowCastingMode = pr.shadowCastingMode; }
+                }
+            }
         }
 
         // ── v041 몸 나누기 ──
@@ -301,6 +503,17 @@ namespace ProjectN
                 go.transform.SetParent(par, false);
                 go.transform.localPosition = new Vector3(o.pos[0], o.pos[1], o.pos[2]);
                 made[o.name] = go.transform;
+                if (Limb(o.name, out Vector3 jt, out Vector3 ax, out string ln))   // v167 팔꿈치·무릎
+                {
+                    SplitLimb(o, "", jt, ax, out Mesh um, out Mesh lm);
+                    AddMesh(go, um, o);
+                    var lg = new GameObject(ln);
+                    lg.transform.SetParent(go.transform, false);
+                    lg.transform.localPosition = jt;
+                    AddMesh(lg, lm, o);
+                    made[ln] = lg.transform;
+                    continue;
+                }
                 if (o.name != "PlayerBody" || presplit) { AddMesh(go, MeshOf(o), o); continue; }
                 Mesh[] parts = SplitBody(o);
                 AddMesh(go, parts[0] ?? MeshOf(o), o);
@@ -325,6 +538,8 @@ namespace ProjectN
                 made.TryGetValue(SegNames[4], out rig.LegL);
                 made.TryGetValue(SegNames[5], out rig.LegR);
             }
+            made.TryGetValue("SuitForeL", out rig.ForeL); made.TryGetValue("SuitForeR", out rig.ForeR);   // v167
+            made.TryGetValue("SuitShinL", out rig.ShinL); made.TryGetValue("SuitShinR", out rig.ShinR);
             made.TryGetValue("PlayerBody", out rig.Body);
             made.TryGetValue("OrionBase", out rig.OrionBase);
             made.TryGetValue("OrionArm1", out rig.Arm1);

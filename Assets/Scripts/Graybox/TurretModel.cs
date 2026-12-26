@@ -46,7 +46,7 @@ namespace ProjectN
             {
                 ArtModel.MatJ o = j.mats[i];
                 var m = new ArtModel.MatJ { name = o.name, kind = o.kind, tex = o.tex, col = o.col, emi = o.emi };
-                if (m.kind == "glass" && m.name != null && m.name.Contains("AmberGlass")) { m.kind = "visor"; ms[i] = m; continue; }   // v060 캐노피 = 헬멧 바이저 금박 (모든 단계)
+                if (m.kind == "glass" && m.name != null && m.name.Contains("AmberGlass")) { m.kind = "canopy"; ms[i] = m; continue; }   // v204 캐노피 = 맑은 유리 (안에 탄 사람이 보이게 · 예전 = 불투명한 금박)
                 if (tier >= 3)
                 {
                     if (m.kind == "atlas" && !string.IsNullOrEmpty(m.tex) && Resources.Load<Texture2D>("Ships/Tex/" + m.tex + "_t3") != null) m.tex += "_t3";

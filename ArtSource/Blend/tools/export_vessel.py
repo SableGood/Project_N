@@ -93,10 +93,11 @@ def part_of(n):
 PIVOTS = {"RoboArm_Base": (-1.45, 6.65, 1.32), "RoboArm_Lower": (-1.45, 6.65, 1.54), "RoboArm_Upper": (-1.2, 6.72, 2.12)}
 
 def box_uv(p, n):
-    # 사용자 스크립트 apply_box_uv_to_patch와 같은 투영 (블렌더 좌표 · 좌우 대칭 |x|) · 단위 = 게임 m (한 장 = 46.875m)
-    #  윗면/밑면 (|x|, y) · 옆면 (y, z) · 앞뒤면 (|x|, z)
+    # 사용자 스크립트 apply_box_uv_to_patch와 같은 투영 (블렌더 좌표) · 단위 = 게임 m (한 장 = 46.875m)
+    #  윗면/밑면 (x, y) · 옆면 (y, z) · 앞뒤면 (x, z)
+    #  v147 예전 = 좌우 대칭 |x|: 가운데를 가로지르는 면(갑판·방 바닥·함수 앞면, 겉넓이의 34%)은 양 끝이 같은 u가 돼 텍스처가 한 줄로 늘어났음 → 그냥 x
     ax, ay, az = abs(n[0]), abs(n[1]), abs(n[2])
-    x = abs(p[0])
+    x = p[0]
     if az >= ax and az >= ay: u, v = x, p[1]
     elif ax >= ay and ax >= az: u, v = p[1], p[2]
     else: u, v = x, p[2]

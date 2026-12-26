@@ -112,3 +112,6 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Project_N v190: save signing key (never commit)
+/[Aa]ssets/Scripts/Core/SaveKey.Local.cs*

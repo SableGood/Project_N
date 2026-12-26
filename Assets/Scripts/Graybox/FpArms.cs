@@ -52,6 +52,10 @@ namespace ProjectN
             modelVer = PlayerModel.Version;
             Transform[] src = { rig.ArmR, rig.ArmL };
             if (src[0] == null || src[1] == null) return;
+            // v167 3인칭 팔이 굽혀져 있어도 1인칭 팔은 곧은 모양에서 베낌
+            Quaternion fr = rig.ForeR != null ? rig.ForeR.localRotation : Quaternion.identity, fl = rig.ForeL != null ? rig.ForeL.localRotation : Quaternion.identity;
+            if (rig.ForeR != null) rig.ForeR.localRotation = Quaternion.identity;
+            if (rig.ForeL != null) rig.ForeL.localRotation = Quaternion.identity;
             for (int i = 0; i < 2; i++)
             {
                 var pivot = new GameObject(i == 0 ? "SuitArmR_FP" : "SuitArmL_FP").transform;
@@ -75,6 +79,8 @@ namespace ProjectN
                 }
                 model[i] = pivot;
             }
+            if (rig.ForeR != null) rig.ForeR.localRotation = fr;
+            if (rig.ForeL != null) rig.ForeL.localRotation = fl;
             useModel = true;
             for (int i = 0; i < 2; i++) { arm[i].gameObject.SetActive(false); cuff[i].gameObject.SetActive(false); hand[i].gameObject.SetActive(false); }
         }

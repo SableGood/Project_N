@@ -120,7 +120,7 @@ namespace ProjectN
                     {
                         skillOn = true;
                         skillUntil = now + Tuning.BreachTime;
-                        Sfx.At("hero.launch", ship.transform.position, 0.7f, 0.9f);
+                        Sfx.Play("craft.ab.ignite", 1.1f, 0.85f);
                         Alerts.Push(ship.Def.Skill, HeroCol, 1.2f);
                         shake = Mathf.Max(shake, 0.2f);
                     }
@@ -233,9 +233,8 @@ namespace ProjectN
             if (d == null || !d.Alive || !d.Threat) return false;
             if (d.Kind == TargetKind.Debris) return false;                                            // 데브리는 기관포로
             if (d.Kind == TargetKind.Projectile && !(d is EnemyShot es && es.Rocket)) return false;   // 적 탄 중 로켓만 요격
-            Vector3 to = d.transform.position - eye;
-            float m = to.magnitude;
-            return m > 5f && m <= 900f && Vector3.Dot(to / m, f) >= cosHalf;
+            float a = d.AngleFrom(eye, f, out Vector3 to), m = to.magnitude;   // v217
+            return m > 5f && m <= 900f && a <= Mathf.Acos(Mathf.Clamp(cosHalf, -1f, 1f)) * Mathf.Rad2Deg;
         }
 
         // 잠근 표적마다 한 발 (0.06초 간격 · 날개 밑 왼쪽/오른쪽 번갈아 옆으로 튀어나갔다가 꺾음)
@@ -251,7 +250,7 @@ namespace ProjectN
                 float side = (volleyIx++ & 1) == 0 ? -1f : 1f, w = Mathf.Max(1.5f, ship.Radius * 0.45f);
                 Vector3 mp = s.position + s.right * (side * w) - s.up * 0.5f;
                 Vector3 kick = (s.forward * 0.55f + s.right * (side * 0.75f) - s.up * 0.3f).normalized;
-                float dist = Vector3.Distance(mp, d.transform.position);
+                float dist = Vector3.Distance(mp, d.AimFrom(mp));
                 float dmg = sec.Def.Stat[Lv] * Tuning.CraftDamageK * Tuning.VolleyDamageMul;
                 TurretModel.Missile("MT_A", out Mesh mm, out Material[] mmat);
                 float spd = Mathf.Max(60f, Tuning.VolleySpeed);
@@ -275,7 +274,7 @@ namespace ProjectN
         {
             MannedTurret.MarkHit(kill, false);
             bool enemy = d != null && d.Kind == TargetKind.Enemy;
-            Sfx.Play(enemy ? "mt.hit.metal" : "mt.hitrock", 1f, 0.85f);
+            Sfx.Play(enemy ? "mt.hit.heavy" : "mt.hitrock", 1f);
             if (kill && enemy) Sfx.Play("mt.kill");
         }
 
@@ -304,7 +303,7 @@ namespace ProjectN
                     away = away.sqrMagnitude > 1e-4f ? away.normalized : -ship.transform.forward;
                     vel = away * Mathf.Max(12f, vel.magnitude * 0.5f);   // 튕겨 나옴
                     GrayboxFx.Burst(p - away * ship.Radius, 2.4f, new Color(1f, 0.7f, 0.35f));
-                    Sfx.At("st.hit", p, 1f, 0.6f);
+                    Sfx.At("mt.hit.heavy", p, 1.2f, 0.75f);
                     shake = Mathf.Max(shake, 0.55f);
                     MannedTurret.Feedback(o, k, false, o.transform.position, ship.transform.forward, 5f);
                     continue;
@@ -316,7 +315,7 @@ namespace ProjectN
                     overheated = false;
                     ramBonus = 1;
                     GrayboxFx.Burst(o.transform.position, 2f, new Color(1f, 0.7f, 0.35f));
-                    Sfx.At("st.hit", o.transform.position, 1f, 0.7f);
+                    Sfx.At("mt.hit.heavy", o.transform.position, 1.2f, 0.8f);
                     shake = Mathf.Max(shake, 0.35f);
                     MannedTurret.Feedback(o, true, false, o.transform.position, ship.transform.forward, 5f);
                 }
@@ -333,7 +332,7 @@ namespace ProjectN
         private HangarModule owner;
         private Station st;
         private Vector2 steer;
-        private float speed, age, dmg;
+        private float speed, age, dmg, smokeAt;
         private bool done;
         public float Age01 => age / Life;
 
@@ -356,7 +355,8 @@ namespace ProjectN
 
         public void AddSteer(Vector2 deg) { steer.x = Mathf.Clamp(steer.x + deg.x, -30f, 30f); steer.y = Mathf.Clamp(steer.y + deg.y, -30f, 30f); }
 
-        void Update()
+        void Update() { using (NetWorld.Me()) Step(); }   // v184 늘 내가 쏜 것
+        private void Step()
         {
             if (done) return;
             float dt = Time.deltaTime;
@@ -379,13 +379,14 @@ namespace ProjectN
             foreach (Debris o in Debris.All)
             {
                 if (o == null || !o.Alive || o.Kind != TargetKind.Enemy) continue;
-                float rr = 4f + o.Size * 0.5f;
-                if ((o.transform.position - p0).sqrMagnitude > rr * rr) continue;
+                if (!o.Brush(p0, transform.forward, 0.01f, 4f, out _, out _)) continue;   // v217
                 Boom(p0, o, false);
                 return;
             }
             transform.position = p0 + step;
-            if (Random.value < 0.8f) GrayboxFx.Puff(p0 - transform.forward * 1.6f, -transform.forward * 6f, 0.5f, new Color(0.75f, 0.72f, 0.7f), 0.6f);
+            TurretFx.MissileFlame(p0 - transform.forward * 1.6f, 1f);
+            smokeAt += step.magnitude;
+            if (smokeAt >= (FxPiece.Crowded ? 9f : 4f)) { smokeAt = 0f; TurretFx.MissileSmoke(p0 - transform.forward * 1.8f, -transform.forward, 1f); }
             if (age >= Life) Boom(transform.position, null, false);
         }
 
@@ -394,13 +395,12 @@ namespace ProjectN
             done = true;
             if (d != null && d.Alive)
             {
-                bool kill = d.Hit(dmg * (weak ? 2f : 1f));
+                bool kill = d.HitAt(dmg * (weak ? 2f : 1f), at);
                 if (kill && st != null) st.AddModuleKill();
                 MannedTurret.Feedback(d, kill, weak, at, transform.forward, 50f);
             }
-            if (st != null) TurretModule.Blast(at, Blast, dmg * 0.5f, d, st, true);   // v106 주변 적도
-            WeaponFx.Explosion(at, Blast * 0.6f);
-            PixelFx.Play(PixelFx.Explosion, at, Vector3.zero, 0.12f, null, 1f, 1f, Color.white);
+            if (st != null) TurretModule.Blast(at, Blast, dmg * 0.5f, d, st, true, false);   // v106 주변 적도
+            TurretFx.Explosion(at, Blast * 0.6f, 1.3f, d);   // v157 큰 미사일 = 대형 포탑 폭발 그대로 (예전 = 네모 + 2D 그림 둘 겹침)
             Sfx.Explode(at, 10f);
             if (owner != null) owner.OnCruiseEnd();
             Destroy(gameObject, 0.05f);

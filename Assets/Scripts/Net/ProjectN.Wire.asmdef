@@ -1,0 +1,26 @@
+{
+    "name": "ProjectN.Wire",
+    "rootNamespace": "ProjectN",
+    "references": [
+        "Unity.Networking.Transport",
+        "Unity.Collections",
+        "Unity.Services.Core",
+        "Unity.Services.Authentication",
+        "Unity.Services.Multiplayer"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.services.multiplayer",
+            "expression": "2.0.0",
+            "define": "PN_RELAY"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -17,7 +17,7 @@ namespace ProjectN
         // 적 AI가 노릴 수 있는 기체 (수동 조종 · 은신 아님) · 맞을 수 있는 기체 (수동 조종이면 은신이어도 맞음)
         public static HangarModule Targetable => Piloted != null && Piloted.CanBeHit && !Piloted.Stealthed ? Piloted : null;
         public static HangarModule Hittable => Piloted != null && Piloted.CanBeHit ? Piloted : null;
-        public bool CanBeHit => ship != null && (State == Mode.Manual || (State == Mode.Escort && Aboard));   // v109 지휘 링크 중 AI 호위도 맞음
+        public bool CanBeHit => ship != null && !Puppet && (State == Mode.Manual || (State == Mode.Escort && Aboard));   // v109 지휘 링크 중 AI 호위도 맞음
         public Vector3 ShipPos => ship != null ? ship.transform.position : transform.position;
         public float HitRadius => ship != null ? ship.Radius * 0.6f : 2f;
 
@@ -48,12 +48,12 @@ namespace ProjectN
             LastHitTime = Time.time;   // v109 지휘 링크 띠 깜빡임
             Vector3 p = ship.transform.position, n = from - p;
             n = n.sqrMagnitude > 1e-4f ? n.normalized : -ship.transform.forward;
-            WeaponFx.HitSpark(p + n * ship.Radius * 0.6f, n, Mathf.Clamp(dmg / 20f, 0.5f, 2.5f));
+            WeaponFx.HitSpark(p + n * ship.Radius * 0.6f, -n, Mathf.Clamp(dmg / 20f, 0.5f, 2.5f));
             shake = Mathf.Max(shake, Mathf.Clamp(dmg / 60f, 0.12f, 0.6f));
+            Sfx.Play("craft.hit", Mathf.Clamp(0.6f + dmg / 60f, 0.6f, 1.3f), Random.Range(0.92f, 1.08f) * (dmg > 40f ? 0.85f : 1f));   // v165 맞을 때마다 (예전 = 경고 글이 뜰 때만)
             if (Time.time >= nextHitAlert || Hull01 <= 0.3f && Time.time >= nextHitAlert - 0.6f)
             {
                 nextHitAlert = Time.time + 1.2f;
-                Sfx.At("st.hit", p, 0.7f, 1.2f);
                 Alerts.Push($"피격 · 선체 {Hull01 * 100f:0}%", Hull01 <= 0.3f ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.6f, 0.4f), 1.2f);
             }
             return dmg;
@@ -71,8 +71,8 @@ namespace ProjectN
                 Debris o = Debris.All[i];
                 if (o == null || !o.Alive || o.Kind == TargetKind.Projectile) continue;
                 float rr = r0 + o.Size * 0.6f;
-                Vector3 d = o.transform.position - p;
-                if (d.sqrMagnitude > rr * rr) continue;
+                Vector3 d = (o.Hollow ? o.AimFrom(p) : o.transform.position) - p;
+                if (o.Hollow ? o.Gap(p) > r0 : d.sqrMagnitude > rr * rr) continue;   // v217 큰 배 = 남아 있는 선체에 닿았을 때만
                 float rel = (vel - o.Velocity).magnitude;
                 float k = Mathf.Clamp(rel / 30f, 0.4f, 2f);
                 bool big = o.Kind == TargetKind.Enemy || o.IsChunk || o.Size >= 3f;
@@ -93,7 +93,7 @@ namespace ProjectN
                 if (into > 0f) vel += away * (into * 1.4f);
                 vel += away * 4f;
                 GrayboxFx.Burst(p - away * ship.Radius * 0.7f, 1.8f, Flame);
-                Sfx.At("st.hit", p, 1f, 0.8f);
+                Sfx.Play("craft.hit", 1.1f, 0.85f);
             }
         }
     }

@@ -17,7 +17,7 @@ namespace ProjectN
     {
         private static Shader shader;
         private static Material addSoft, addFlat, addFlare, alphaSoft, addLine, alphaFlat;
-        private static Mesh sphere, quad, ring, spike, petals, ico, star;
+        private static Mesh sphere, quad, ring, ringThin, spike, petals, ico, star;
         private static PixelRender pixel;
         private static Camera pixelCam;
         private static Texture2D flareTex, lineTex;
@@ -29,7 +29,8 @@ namespace ProjectN
         {
             shader = null;
             addSoft = addFlat = addFlare = alphaSoft = addLine = alphaFlat = null;
-            sphere = quad = ring = spike = petals = ico = star = null;
+            sphere = quad = ring = ringThin = spike = petals = ico = star = null;
+            viewFrame = -1;
             pixel = null; pixelCam = null;
             flareTex = lineTex = null;
             cam = null; camFrame = -1;
@@ -65,6 +66,22 @@ namespace ProjectN
             float h = pixel != null && pixel.On ? pixel.Height : Screen.height;
             float d = Mathf.Max(0.2f, Vector3.Dot(p - c.transform.position, c.transform.forward));
             return 2f * d * Mathf.Tan(c.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(90f, h);
+        }
+
+        // v172 그 자리에서 화면 높이가 몇 m인지 (카메라까지의 거리 기준) — 화면을 덮을 만큼 큰 조각을 묶을 때
+        private static int viewFrame = -1;
+        private static Vector3 viewAt;
+        private static float viewTan;
+        public static float View(Vector3 p)
+        {
+            if (viewFrame != Time.frameCount)
+            {
+                viewFrame = Time.frameCount;
+                Camera c = Cam;
+                viewTan = c != null ? 2f * Mathf.Tan(c.fieldOfView * 0.5f * Mathf.Deg2Rad) : 0f;
+                if (c != null) viewAt = c.transform.position;
+            }
+            return viewTan <= 0f ? 1e6f : Mathf.Max(0.05f, (p - viewAt).magnitude) * viewTan;
         }
 
         // v112 크기 = 실제 m 또는 점 minPx개 중 큰 쪽 (멀어도 점 몇 개는 보이게)
@@ -276,13 +293,13 @@ namespace ProjectN
         }
 
         // 고리: XY 평면, 반지름 1 (안 0.72 ~ 밖 1), 가운데가 진하고 안·밖 가장자리는 투명
-        public static Mesh Ring
+        public static Mesh Ring => ring != null ? ring : ring = MakeRing(16, 0.74f, 0.88f);
+        // v172 가는 고리: 화면을 가로지를 만큼 큰 충격파 (굵은 띠는 점으로 화면을 덮음)
+        public static Mesh RingThin => ringThin != null ? ringThin : ringThin = MakeRing(32, 0.95f, 0.98f);
+        private static Mesh MakeRing(int seg, float r0, float r1)
         {
-            get
             {
-                if (ring != null) return ring;
-                const int seg = 16;   // v112 각지게
-                float[] rad = { 0.74f, 0.88f, 1f };
+                float[] rad = { r0, r1, 1f };
                 float[] al = { 0f, 1f, 0f };
                 var v = new Vector3[seg * 3];
                 var c = new Color[seg * 3];
@@ -306,10 +323,10 @@ namespace ProjectN
                     int a = i * 3, b = ((i + 1) % seg) * 3;
                     for (int j = 0; j < 2; j++) t.AddRange(new[] { a + j, b + j, b + j + 1, a + j, b + j + 1, a + j + 1 });
                 }
-                ring = new Mesh { name = "FxRing", vertices = v, colors = c, normals = n, uv = uv };
-                ring.SetTriangles(t, 0);
-                ring.RecalculateBounds();
-                return ring;
+                var m = new Mesh { name = "FxRing", vertices = v, colors = c, normals = n, uv = uv };
+                m.SetTriangles(t, 0);
+                m.RecalculateBounds();
+                return m;
             }
         }
 
@@ -425,17 +442,20 @@ namespace ProjectN
         private static readonly int ColorId = Shader.PropertyToID("_Color");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { pool.Clear(); alive = 0; mpb = null; }
+        private static void ResetStatics() { pool.Clear(); alive = 0; mpb = null; BaseDelay = 0f; }
 
         private MeshFilter mf;
         private MeshRenderer mr;
         private Vector3 vel, s0, s1, spin, followLocal;
         private Color c0, cm, c1;
         private float life, max, drag, ease, midAt, roll, delay;
-        private bool face, hasMid, inUse, stretch;
+        private bool face, hasMid, inUse, stretch, glue, solid;
+        private int kind;                // v172 0 가는 것(불티·화염) · 1 덩이 · 2 별 · 3 고리
+        private Quaternion glueRot;
         private Transform follow;
         private Quaternion baseRot;
 
+        public static float BaseDelay;   // v156 지금부터 만드는 조각을 모두 이만큼 늦게 (큰 적의 연쇄 폭발 · 쓰고 나면 0으로)
         public static bool Full => alive >= MaxAlive;
         public static bool Crowded => alive >= MaxAlive * 0.55f;   // v115 붐빔: 연기·불티 같은 덜 중요한 조각은 줄이거나 건너뜀 (총구·레일건·폭발 심 자리를 남겨 둠)
 
@@ -461,15 +481,17 @@ namespace ProjectN
             f.transform.SetPositionAndRotation(pos, rot);
             f.baseRot = rot;
             f.s0 = size0; f.s1 = size1; f.c0 = col0; f.c1 = col1;
+            f.kind = mesh == FxKit.Ico ? 1 : mesh == FxKit.Star ? 2 : mesh == FxKit.Ring || mesh == FxKit.RingThin ? 3 : 0;
+            f.solid = mat == FxKit.AlphaSoft || mat == FxKit.AlphaFlat;
             f.life = f.max = lifeTime;
             f.vel = f.spin = Vector3.zero;
-            f.drag = 0f; f.ease = 1f; f.roll = 0f; f.delay = 0f;
-            f.face = f.hasMid = f.stretch = false;
+            f.drag = 0f; f.ease = 1f; f.roll = 0f; f.delay = BaseDelay;
+            f.face = f.hasMid = f.stretch = f.glue = false;
             f.follow = null;
             f.inUse = true;
             alive++;
             f.Apply(0f);
-            f.mr.enabled = true;
+            f.mr.enabled = f.delay <= 0f;
             return f;
         }
 
@@ -481,13 +503,14 @@ namespace ProjectN
         public FxPiece Mid(Color c, float at) { cm = c; midAt = Mathf.Clamp(at, 0.01f, 0.99f); hasMid = true; Apply(0f); return this; }
         public FxPiece Hold(float at) => Mid(c0, at);   // v115 처음 색을 at까지 그대로 (점 디더에선 알파가 곧 점 개수 → 바로 옅어지면 거의 안 보였음)
         public FxPiece Follow(Transform t) { follow = t; if (t != null) followLocal = t.InverseTransformPoint(transform.position); return this; }
+        public FxPiece Stick(Transform t) { Follow(t); glue = t != null; if (glue) glueRot = Quaternion.Inverse(t.rotation) * transform.rotation; return this; }   // v154 자리·방향까지 붙음 · 대상이 없어지면 같이 사라짐 (그물 · 금)
         public FxPiece Stretch() { stretch = true; return this; }   // 날아가는 쪽으로 늘 돌아섬 (불티)
-        public FxPiece Delay(float s) { delay = Mathf.Max(0f, s); if (delay > 0f) mr.enabled = false; return this; }
+        public FxPiece Delay(float s) { delay = BaseDelay + Mathf.Max(0f, s); if (delay > 0f) mr.enabled = false; return this; }
 
         void LateUpdate()
         {
             if (!inUse) return;
-            float dt = Time.deltaTime;
+            float dt = DotFx.Dt;   // v156 출격 연출 중엔 실제 시간
             if (delay > 0f)
             {
                 delay -= dt;
@@ -495,8 +518,8 @@ namespace ProjectN
                 mr.enabled = true;
             }
             life -= dt;
-            if (life <= 0f) { Release(); return; }
-            if (follow != null) transform.position = follow.TransformPoint(followLocal);
+            if (life <= 0f || glue && follow == null) { Release(); return; }
+            if (follow != null) { transform.position = follow.TransformPoint(followLocal); if (glue) transform.rotation = follow.rotation * glueRot; }
             else if (vel.sqrMagnitude > 0f)
             {
                 transform.position += vel * dt;
@@ -515,13 +538,37 @@ namespace ProjectN
         private void Apply(float t)
         {
             float e = ease == 1f ? t : 1f - Mathf.Pow(1f - t, ease);
-            transform.localScale = Vector3.LerpUnclamped(s0, s1, e);
+            Vector3 sc = Vector3.LerpUnclamped(s0, s1, e);
             Color c;
             if (hasMid) c = t < midAt ? Color.Lerp(c0, cm, t / midAt) : Color.Lerp(cm, c1, (t - midAt) / (1f - midAt));
             else c = Color.Lerp(c0, c1, t);
+            if (kind != 0) sc *= Fit(sc.x, t, ref c);
+            transform.localScale = sc;
             if (mpb == null) mpb = new MaterialPropertyBlock();
             mpb.SetColor(ColorId, c);
             mr.SetPropertyBlock(mpb);
+        }
+
+        // v172 (사용자 12-26: 도트는 좋은데 범위가 큰 것은 시야를 가리고 어지러움)
+        //  - 한 조각이 화면을 덮지 못하게: 화면 높이의 연기 26% · 불덩이 60→32% · 별 75% · 고리 110%까지 (연출 중에는 1.35배)
+        //  - 화면에서 큰 덩이는 옅어지며 넓은 점 격자를 남기는 대신, 또렷한 채로 줄어들어 없어짐 (작은 것은 예전처럼 점으로 흩어짐)
+        public const float SmokeCap = 0.26f, FireCap = 0.6f, FireLate = 0.32f, StarCap = 0.75f, RingCap = 1.1f, Solid = 0.88f;
+        private float Fit(float size, float t, ref Color c)
+        {
+            float view = FxKit.View(transform.position), k = size * (kind == 3 ? 2f : 1f) / view;
+            float cap = kind == 3 ? RingCap : kind == 2 ? StarCap : solid ? SmokeCap : Mathf.Max(FireLate, FireCap - 1.1f * t);
+            if (kind != 3 && Cine.Active) cap *= 1.35f;
+            float f = k > cap ? cap / k : 1f;
+            if (kind == 1 && c1.a < 0.05f && c.a < Solid)
+            {
+                float w = Mathf.Clamp01((k * f - 0.03f) / 0.06f);
+                if (w > 0f)
+                {
+                    f *= Mathf.Lerp(1f, Mathf.Pow(Mathf.Clamp01(c.a / Solid), 0.6f), w);
+                    c.a = Mathf.Lerp(c.a, Solid, w);
+                }
+            }
+            return f;
         }
 
         private void Release()
@@ -542,6 +589,7 @@ namespace ProjectN
     public class FxLight : MonoBehaviour
     {
         public const int MaxAlive = 10;
+        public static bool Busy => alive >= 5;   // v154 작은 포탑은 절반까지만
         private static readonly Stack<FxLight> pool = new Stack<FxLight>();
         private static int alive;
 
@@ -554,7 +602,7 @@ namespace ProjectN
 
         public static void Pulse(Vector3 pos, Color c, float intensity, float range, float lifeTime)
         {
-            if (alive >= MaxAlive || lifeTime <= 0f) return;
+            if (alive >= MaxAlive || lifeTime <= 0f || FxPiece.BaseDelay > 0f) return;
             FxLight f = null;
             while (pool.Count > 0 && f == null) f = pool.Pop();
             if (f == null)
@@ -578,7 +626,7 @@ namespace ProjectN
         void LateUpdate()
         {
             if (!inUse) return;
-            life -= Time.deltaTime;
+            life -= DotFx.Dt;
             if (life <= 0f)
             {
                 inUse = false;
@@ -604,6 +652,8 @@ namespace ProjectN
             public Vector3 From, To;
             public bool Bright, Hit, Rock, Manned, Kill, Weak, OnTarget;   // Hit = 무엇엔가 닿음 · OnTarget = 적·데브리를 맞힘 (정거장 벽 = 아님)
             public Debris Target;   // 맞은 적·데브리 (없으면 To 고정)
+            public float K, KP;     // v154 작은 포탑: 크기 배율 · 최소 점 배율 (0 = 대형 포탑)
+            public bool Fp;         // v157 손에 든 총: 눈앞에서 굵게 번지지 않게 총구 쪽 8m는 가늘게
         }
         private class Shot
         {
@@ -649,10 +699,19 @@ namespace ProjectN
             float head = Mathf.Min(s.travel, dist);
             Vector3 hp = s.s.From + dir * head;
             float px = FxKit.Px(hp);
-            float len = Mathf.Max(s.len, px * 14f), tail = Mathf.Max(0f, s.travel - len);
-            s.lr.SetPosition(0, s.s.From + dir * Mathf.Min(tail, head - 0.01f));
+            float kp = s.s.K > 0f ? s.s.KP : 1f;
+            float len = Mathf.Max(s.len, px * 14f * kp), tail = Mathf.Max(0f, s.travel - len);
+            float t0 = Mathf.Min(tail, head - 0.01f);
+            Vector3 tp = s.s.From + dir * t0;
+            s.lr.SetPosition(0, tp);
             s.lr.SetPosition(1, hp);
-            s.lr.widthMultiplier = Mathf.Max(s.width, px * (s.s.Bright ? 3f : 2f));
+            float m = Mathf.Max(1f, (s.s.Bright ? 3f : 2f) * kp);
+            if (s.s.Fp)
+            {
+                s.lr.startWidth = Mathf.Max(Mathf.Lerp(0.003f, s.width, t0 / 8f), FxKit.Px(tp) * m * 0.6f);
+                s.lr.endWidth = Mathf.Max(Mathf.Lerp(0.004f, s.width, head / 8f), px * m);
+            }
+            else s.lr.startWidth = s.lr.endWidth = Mathf.Max(s.width, px * m);
         }
 
         void LateUpdate()
@@ -695,17 +754,26 @@ namespace ProjectN
         private Color c0, c1;
         private Vector3 a, b;
         private Vector3[] pts, offs;
+        private static readonly Stack<BeamLine> pool = new Stack<BeamLine>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() { pool.Clear(); }
 
         public static void Play(Vector3 from, Vector3 to, float width, Color start, Color end, float lifeTime, float jitter = 0f, int points = 2)
         {
-            var go = new GameObject("BeamLine");
-            var bl = go.AddComponent<BeamLine>();
-            bl.lr = FxKit.NewLine("Line", go.transform);
+            BeamLine bl = null;
+            while (pool.Count > 0 && bl == null) bl = pool.Pop();   // v154 작은 포탑도 쓰므로 돌려 씀
+            if (bl == null)
+            {
+                var go = new GameObject("BeamLine");
+                bl = go.AddComponent<BeamLine>();
+                bl.lr = FxKit.NewLine("Line", go.transform);
+            }
+            else bl.gameObject.SetActive(true);
             bl.a = from; bl.b = to; bl.w0 = width; bl.c0 = start; bl.c1 = end; bl.life = bl.max = lifeTime; bl.jitter = jitter;
             int n = Mathf.Max(2, points);
             bl.lr.positionCount = n;
-            bl.pts = new Vector3[n];
-            bl.offs = new Vector3[n];
+            if (bl.pts == null || bl.pts.Length != n) { bl.pts = new Vector3[n]; bl.offs = new Vector3[n]; }
             Vector3 d = to - from;
             Vector3 p = FxKit.Perp(d.sqrMagnitude > 1e-6f ? d.normalized : Vector3.forward), q = Vector3.Cross(d.normalized, p);
             for (int i = 0; i < n; i++)
@@ -720,8 +788,8 @@ namespace ProjectN
 
         void LateUpdate()
         {
-            life -= Time.deltaTime;
-            if (life <= 0f) { Destroy(gameObject); return; }
+            life -= DotFx.Dt;
+            if (life <= 0f) { gameObject.SetActive(false); pool.Push(this); return; }
             Apply(1f - life / max);
         }
 
@@ -749,7 +817,8 @@ namespace ProjectN
         // k = 세기 (0~1, 세 단계로 보임) · 개틀링 0.3 (연사 중 계속 1/3) · 함재기 총 0.5 · 미사일 0.8 · 레일건 1
         public static void Ping(Debris d, float k)
         {
-            if (d == null) return;
+            if (d == null || d.Size >= 30f) return;   // v159 배틀크루저·공성함은 안 번쩍 (사용자 12-25: 덩치가 커서 깜빡이는 게 보기 불편) — 맞은 자리 불꽃으로 알림
+            if (d.Size >= 12f) k = Mathf.Min(k * 0.5f, 0.3f);   // 포격함 등 큰 배는 가장 약한 단계만
             HitFlash h = d.GetComponent<HitFlash>();
             if (h == null) h = d.gameObject.AddComponent<HitFlash>();
             h.amt = Mathf.Max(h.amt, Mathf.Clamp01(k));
@@ -793,6 +862,18 @@ namespace ProjectN
 
         private static Vector3 V(float s) => new Vector3(s, s, s);
 
+        // v154 같은 이펙트를 작게 (요격 모듈): Begin(크기 배율, 최소 점 배율) … End() 사이에 부른 것은 길이·속도·빛이 모두 줄어듦 (1 = 대형 포탑 그대로)
+        private static float K = 1f, KP = 1f;
+        public static void Begin(float k, float kp) { K = k; KP = kp; }
+        public static void End() { K = KP = 1f; }
+        private static float S(Vector3 p, float m, float px) => FxKit.S(p, m * K, px * KP);
+        private static float RS(Vector3 p, float m, float px) => FxKit.S(p, m, px * KP);   // 레일건은 scale이 이미 크기
+        private static void Light(Vector3 p, Color c, float intensity, float range, float life)
+        {
+            if (K < 1f && FxLight.Busy) return;   // 빛은 열 개까지 → 작은 포탑은 자리가 남을 때만
+            FxLight.Pulse(p, c, intensity * Mathf.Lerp(0.5f, 1f, K), range * Mathf.Max(K, 0.35f), life);
+        }
+
         // ── 개틀링 ──
         // 총구: 꽃잎 화염 + 3D 별 섬광 (총구를 따라감) + 두 발마다 빛
         public static void GatlingMuzzle(Transform mz, Vector3 dir)
@@ -801,16 +882,22 @@ namespace ProjectN
             Vector3 p = mz.position;
             Quaternion q = Quaternion.LookRotation(dir) * Quaternion.Euler(0f, 0f, Random.Range(0f, 90f));
             // v115 더 크고 오래 (점 7~18개 이상 · 0.07초 중 앞 60%는 꽉 찬 색) — v112엔 너무 작고 바로 옅어져 거의 안 보였음
-            float w = FxKit.S(p, 1.4f, 8f), len = FxKit.S(p, Random.Range(3f, 4.6f), 20f);
+            float w = S(p, 1.4f, 8f), len = S(p, Random.Range(3f, 4.6f), 20f);
             FxPiece.Spawn(FxKit.Petals, FxKit.AddFlat, p, q, new Vector3(w, w, len) * 0.9f, new Vector3(w * 1.2f, w * 1.2f, len * 1.1f), Hot, new Color(1f, 0.45f, 0.1f, 0f), 0.07f)?.Hold(0.6f).Follow(mz);
-            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p + dir * 0.3f, Random.rotation, V(FxKit.S(p, 2.2f, 12f)), V(FxKit.S(p, 1.2f, 6f)), Color.white, new Color(1f, 0.6f, 0.15f, 0f), 0.065f)?.Hold(0.55f).Follow(mz);
-            FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p + dir * 0.6f, Random.rotation, V(FxKit.S(p, 0.9f, 5f)), V(FxKit.S(p, 1.4f, 7f)), Hot, new Color(1f, 0.5f, 0.1f, 0f), 0.06f)?.Hold(0.5f).Follow(mz);
-            if ((shotCount++ & 1) == 0) FxLight.Pulse(p + dir * 1.5f, new Color(1f, 0.7f, 0.35f), 4.5f, 16f, 0.06f);
+            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p + dir * (0.3f * K), Random.rotation, V(S(p, 2.2f, 12f)), V(S(p, 1.2f, 6f)), Color.white, new Color(1f, 0.6f, 0.15f, 0f), 0.065f)?.Hold(0.55f).Follow(mz);
+            FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p + dir * (0.6f * K), Random.rotation, V(S(p, 0.9f, 5f)), V(S(p, 1.4f, 7f)), Hot, new Color(1f, 0.5f, 0.1f, 0f), 0.06f)?.Hold(0.5f).Follow(mz);
+            if ((shotCount++ & (K < 1f ? 3 : 1)) == 0) Light(p + dir * (1.5f * K), new Color(1f, 0.7f, 0.35f), 4.5f, 16f, 0.06f);
         }
 
         // 예광탄 (밝은 것 = 두 발마다 · 길고 굵게)
         public static void GatlingTracer(TracerFx.Spec s)
         {
+            if (s.K > 0f)   // v154 작은 포탑
+            {
+                if (s.Bright) TracerFx.Fire(s, 420f, 13f * s.K, 0.3f * s.K, new Color(1f, 0.97f, 0.8f), new Color(1f, 0.45f, 0.1f));
+                else TracerFx.Fire(s, 420f, 9f * s.K, 0.2f * s.K, new Color(1f, 0.85f, 0.5f), new Color(0.95f, 0.32f, 0.06f));
+                return;
+            }
             if (s.Bright) TracerFx.Fire(s, 760f, 15f, 0.32f, new Color(1f, 0.97f, 0.8f), new Color(1f, 0.45f, 0.1f));
             else TracerFx.Fire(s, 760f, 10f, 0.22f, new Color(1f, 0.85f, 0.5f), new Color(0.95f, 0.32f, 0.06f));
         }
@@ -818,8 +905,9 @@ namespace ProjectN
         // 탄피 (놋쇠, 돌며 옆으로 튀어 떠감)
         public static void Casing(Vector3 p, Vector3 side, Vector3 up)
         {
-            Vector3 v = side * Random.Range(5f, 9f) + up * Random.Range(1f, 3f) + Random.insideUnitSphere * 1.5f;
-            FxPiece.Spawn(FxKit.Spike, FxKit.AlphaFlat, p, Random.rotation, new Vector3(0.16f, 0.16f, 0.4f), new Vector3(0.16f, 0.16f, 0.4f),
+            Vector3 v = (side * Random.Range(5f, 9f) + up * Random.Range(1f, 3f) + Random.insideUnitSphere * 1.5f) * Mathf.Lerp(0.25f, 1f, K);
+            Vector3 cs = new Vector3(0.16f, 0.16f, 0.4f) * K;
+            FxPiece.Spawn(FxKit.Spike, FxKit.AlphaFlat, p, Random.rotation, cs, cs,
                 new Color(0.95f, 0.72f, 0.3f, 1f), new Color(0.6f, 0.45f, 0.2f, 0f), Random.Range(0.9f, 1.4f))
                 ?.Move(v, 0.6f).Spin(Random.insideUnitSphere * 900f);
         }
@@ -827,24 +915,26 @@ namespace ProjectN
         // 탄 착탄 (예광탄이 닿는 순간): 별 섬광(맞은 적을 따라감) + 불티 + 연기 · 적 번쩍 · 사람이 쏜 탄이면 명중 표시 + 화면 맞음 소리
         public static void BulletImpact(TracerFx.Spec s)
         {
+            float k0 = K, kp0 = KP;
+            if (s.K > 0f) { K = s.K; KP = s.KP; }   // v154 작은 포탑의 탄
             Vector3 p = s.To, back = (s.From - s.To).normalized;
             bool rock = s.Rock;
             Transform follow = s.Target != null ? s.Target.transform : null;
-            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p + back * 0.3f, Random.rotation, V(FxKit.S(p, 2f, 9f)), V(FxKit.S(p, 0.9f, 4f)), Color.white, rock ? new Color(0.8f, 0.75f, 0.7f, 0f) : new Color(1f, 0.5f, 0.1f, 0f), 0.08f)?.Follow(follow);
-            if (!rock) FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p + back * 0.3f, Random.rotation, V(FxKit.S(p, 0.9f, 4f)), V(FxKit.S(p, 1.6f, 6f)), Hot, new Color(1f, 0.35f, 0.05f, 0f), 0.09f)?.Follow(follow);
-            int n = FxPiece.Crowded ? 2 : rock ? 3 : Random.Range(3, 6);   // v115 붐비면 불티를 줄임
+            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p + back * (0.3f * K), Random.rotation, V(S(p, 2f, 9f)), V(S(p, 0.9f, 4f)), Color.white, rock ? new Color(0.8f, 0.75f, 0.7f, 0f) : new Color(1f, 0.5f, 0.1f, 0f), 0.08f)?.Follow(follow);
+            if (!rock) FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p + back * (0.3f * K), Random.rotation, V(S(p, 0.9f, 4f)), V(S(p, 1.6f, 6f)), Hot, new Color(1f, 0.35f, 0.05f, 0f), 0.09f)?.Follow(follow);
+            int n = FxPiece.Crowded ? 2 : rock || K < 1f ? 3 : Random.Range(3, 6);   // v115 붐비면 불티를 줄임
             for (int i = 0; i < n; i++)
             {
                 Vector3 d = FxKit.Cone(back, 70f);
-                float w = FxKit.S(p, 0.14f, 1.5f), l = FxKit.S(p, 1.6f, 7f);
+                float w = S(p, 0.14f, 1.5f), l = S(p, 1.6f, 7f);
                 FxPiece.Spawn(FxKit.Spike, rock ? FxKit.AlphaFlat : FxKit.AddFlat, p, Quaternion.LookRotation(d), new Vector3(w, w, l), new Vector3(w, w, l * 0.6f),
                     rock ? new Color(0.75f, 0.72f, 0.68f, 1f) : new Color(1f, 0.85f, 0.4f), rock ? new Color(0.5f, 0.48f, 0.45f, 0f) : Ember, Random.Range(0.18f, 0.32f))
-                    ?.Move(d * Random.Range(28f, 55f) * Mathf.Max(1f, l / 1.6f), 3f).Stretch();
+                    ?.Move(d * Random.Range(28f, 55f) * Mathf.Max(K, l / 1.6f), 3f).Stretch();
             }
             if (!FxPiece.Crowded && (rock || Random.value < 0.3f))
-                FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, p + back * 0.5f, Random.rotation, V(FxKit.S(p, 0.6f, 4f)), V(FxKit.S(p, 2.2f, 8f)),
-                    rock ? new Color(0.6f, 0.58f, 0.55f, 0.8f) : Smoke, SmokeEnd, Random.Range(0.45f, 0.7f))?.Move(back * 2f + Random.insideUnitSphere, 1.5f).Ease(2.5f);
-            if (Random.value < 0.25f) FxLight.Pulse(p + back * 0.8f, new Color(1f, 0.65f, 0.3f), 3f, 12f, 0.07f);
+                FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, p + back * (0.5f * K), Random.rotation, V(S(p, 0.6f, 4f)), V(S(p, 2.2f, 8f)),
+                    rock ? new Color(0.6f, 0.58f, 0.55f, 0.8f) : Smoke, SmokeEnd, Random.Range(0.45f, 0.7f))?.Move((back * 2f + Random.insideUnitSphere) * K, 1.5f).Ease(2.5f);
+            if (Random.value < 0.25f * K) Light(p + back * (0.8f * K), new Color(1f, 0.65f, 0.3f), 3f, 12f, 0.07f);
             HitFlash.Ping(s.Target, 0.3f);   // 연사 중엔 1/3 밝기로 계속 (맞고 있는 중)
             if (s.Manned && s.OnTarget)
             {
@@ -852,7 +942,8 @@ namespace ProjectN
                 Sfx.Play(rock ? "mt.hitrock" : s.Weak ? "mt.hitweak" : "mt.hit.metal", 1f, Random.Range(0.92f, 1.1f));
                 if (s.Kill && !rock) Sfx.Play("mt.kill");
             }
-            else if (s.OnTarget && Random.value < 0.15f) Sfx.At(rock ? "mt.hitrock" : "mt.hit.metal", p, 0.5f, Random.Range(0.9f, 1.1f));   // AI 사수: 가끔 그 자리 소리
+            else if (s.OnTarget && Random.value < 0.15f) Sfx.At(rock ? "mt.hitrock" : "mt.hit.metal", p, s.K > 0f ? 0.35f : 0.5f, Random.Range(0.9f, 1.1f) * (s.K > 0f ? 1.15f : 1f));   // AI 사수: 가끔 그 자리 소리
+            K = k0; KP = kp0;
         }
 
         // ── 미사일 ──
@@ -861,45 +952,45 @@ namespace ProjectN
         public static void MissileLaunch(Transform mz, Vector3 dir)
         {
             if (mz == null) return;
-            Vector3 p = mz.TransformPoint(new Vector3(0f, 0f, 1.25f)), rear = mz.TransformPoint(new Vector3(0f, 0f, -1.6f));
+            Vector3 p = mz.TransformPoint(new Vector3(0f, 0f, 1.25f * K)), rear = mz.TransformPoint(new Vector3(0f, 0f, -1.6f * (K < 1f ? K * 1.6f : 1f)));
             Vector3 back = (rear - p).sqrMagnitude > 1e-4f ? (rear - p).normalized : -dir;
-            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p, Random.rotation, V(FxKit.S(p, 3f, 10f)), V(FxKit.S(p, 1.4f, 5f)), Color.white, new Color(1f, 0.5f, 0.15f, 0f), 0.09f)?.Follow(mz);
-            float fw = FxKit.S(p, 0.9f, 4f), fl = FxKit.S(p, 2f, 8f);
+            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p, Random.rotation, V(S(p, 3f, 10f)), V(S(p, 1.4f, 5f)), Color.white, new Color(1f, 0.5f, 0.15f, 0f), 0.09f)?.Follow(mz);
+            float fw = S(p, 0.9f, 4f), fl = S(p, 2f, 8f);
             FxPiece.Spawn(FxKit.Petals, FxKit.AddFlat, p, Quaternion.LookRotation(dir), new Vector3(fw, fw, fl), new Vector3(fw * 1.3f, fw * 1.3f, fl * 1.2f), Hot, new Color(1f, 0.45f, 0.1f, 0f), 0.07f);
-            float w = FxKit.S(rear, 1.5f, 6f), l = FxKit.S(rear, 3.5f, 14f);
+            float w = S(rear, 1.5f, 6f), l = S(rear, 3.5f, 14f);
             FxPiece.Spawn(FxKit.Petals, FxKit.AddFlat, rear, Quaternion.LookRotation(back), new Vector3(w, w, l), new Vector3(w * 1.4f, w * 1.4f, l * 1.4f), Hot, new Color(1f, 0.4f, 0.1f, 0f), 0.1f);
             for (int i = 0; i < 3; i++)
             {
-                Vector3 v = back * Random.Range(6f, 12f) + Random.insideUnitSphere * 3f;
-                FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, rear + back * (0.4f + i * 0.6f), Random.rotation, V(FxKit.S(p, 1.2f, 5f)), V(FxKit.S(p, Random.Range(4f, 5.5f), 14f)),
+                Vector3 v = (back * Random.Range(6f, 12f) + Random.insideUnitSphere * 3f) * K;
+                FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, rear + back * ((0.4f + i * 0.6f) * K), Random.rotation, V(S(p, 1.2f, 5f)), V(S(p, Random.Range(4f, 5.5f), 14f)),
                     new Color(0.82f, 0.8f, 0.78f, 0.85f), new Color(0.6f, 0.59f, 0.58f, 0f), Random.Range(1.1f, 1.6f))?.Move(v, 1.8f).Ease(3f).Spin(Random.insideUnitSphere * 60f);
             }
             for (int i = 0; i < 4; i++)
             {
                 Vector3 d = FxKit.Cone(back, 40f);
-                float sw = FxKit.S(rear, 0.18f, 1.5f), sl = FxKit.S(rear, 2f, 7f);
-                FxPiece.Spawn(FxKit.Spike, FxKit.AddFlat, rear, Quaternion.LookRotation(d), new Vector3(sw, sw, sl), new Vector3(sw, sw, sl * 0.5f), new Color(1f, 0.85f, 0.45f), Ember, 0.25f)?.Move(d * Random.Range(20f, 40f), 3f).Stretch();
+                float sw = S(rear, 0.18f, 1.5f), sl = S(rear, 2f, 7f);
+                FxPiece.Spawn(FxKit.Spike, FxKit.AddFlat, rear, Quaternion.LookRotation(d), new Vector3(sw, sw, sl), new Vector3(sw, sw, sl * 0.5f), new Color(1f, 0.85f, 0.45f), Ember, 0.25f)?.Move(d * Random.Range(20f, 40f) * K, 3f).Stretch();
             }
-            FxLight.Pulse(p, new Color(1f, 0.7f, 0.35f), 5f, 20f, 0.12f);
+            Light(p, new Color(1f, 0.7f, 0.35f), 5f, 20f, 0.12f);
         }
 
         // 날아가는 미사일 분사 불꽃 (매 프레임, 짧게 · 3D 별)
         public static void MissileFlame(Vector3 p, float k)
         {
-            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p, Random.rotation, V(FxKit.S(p, 1.3f * k, 5f)), V(FxKit.S(p, 0.6f * k, 3f)), Hot, new Color(1f, 0.45f, 0.1f, 0f), 0.06f);
+            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p, Random.rotation, V(S(p, 1.3f * k, 5f)), V(S(p, 0.6f * k, 3f)), Hot, new Color(1f, 0.45f, 0.1f, 0f), 0.06f);
         }
 
         // 미사일 연기 꼬리 한 뭉치 (지나간 거리마다, 오래 남음 · 각진 덩어리가 점점이 사라짐)
         public static void MissileSmoke(Vector3 p, Vector3 back, float k)
         {
-            FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, p + back * 0.6f, Random.rotation, V(FxKit.S(p, 0.7f * k, 3f)), V(FxKit.S(p, Random.Range(2f, 2.7f) * k, 7f)),
-                new Color(0.85f, 0.83f, 0.8f, 0.7f), new Color(0.6f, 0.59f, 0.58f, 0f), Random.Range(0.9f, 1.3f))?.Move(back * 2f + Random.insideUnitSphere * 0.8f, 1.2f).Ease(2.5f).Spin(Random.insideUnitSphere * 50f);
+            FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, p + back * (0.6f * K), Random.rotation, V(S(p, 0.7f * k, 3f)), V(S(p, Random.Range(2f, 2.7f) * k, 7f)),
+                new Color(0.85f, 0.83f, 0.8f, 0.7f), new Color(0.6f, 0.59f, 0.58f, 0f), Random.Range(0.9f, 1.3f))?.Move((back * 2f + Random.insideUnitSphere * 0.8f) * K, 1.2f).Ease(2.5f).Spin(Random.insideUnitSphere * 50f);
         }
 
         // ── 폭발 (미사일·로켓 착탄 · 3D 도트): 흰 심 → 각진 불덩이(노랑 → 주황 → 검붉게) + 충격파 고리 + 불티 + 검은 연기 + 파편 + 빛 · target이 있으면 번쩍 ──
         public static void Explosion(Vector3 p, float r, float loud = 1f, Debris target = null)
         {
-            r = Mathf.Max(r, 14f * FxKit.Px(p));   // 멀어도 점 14개 이상
+            r = Mathf.Max(r, 14f * KP * FxKit.Px(p));   // 멀어도 점 14개 이상
             FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p, Random.rotation, V(r * 0.4f), V(r * 1.4f), Color.white, new Color(1f, 0.8f, 0.35f, 0f), 0.14f)?.Ease(3f);
             FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p, Random.rotation, V(r * 2.2f), V(r * 1.2f), Color.white, new Color(1f, 0.6f, 0.2f, 0f), 0.1f);
             for (int i = 0; i < 3; i++)
@@ -923,15 +1014,15 @@ namespace ProjectN
             {
                 Vector3 o = Random.insideUnitSphere * r * 0.5f;
                 FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, p + o, Random.rotation, V(r * 0.6f), V(r * Random.Range(2f, 2.7f)),
-                    Smoke, SmokeEnd, Random.Range(1.5f, 2.3f))?.Move(o * 0.8f + Random.insideUnitSphere * 2f, 0.8f).Ease(3f).Delay(0.08f).Spin(Random.insideUnitSphere * 40f);
+                    Smoke, SmokeEnd, Random.Range(1.5f, 2.3f))?.Move(o * 0.8f + Random.insideUnitSphere * 2f * K, 0.8f).Ease(3f).Delay(0.08f).Spin(Random.insideUnitSphere * 40f);
             }
             for (int i = 0, chunks = crowd ? 1 : 4; i < chunks; i++)
             {
                 float cs = Mathf.Max(r * 0.12f, 2f * FxKit.Px(p));
                 FxPiece.Spawn(FxKit.Ico, FxKit.AlphaFlat, p, Random.rotation, V(cs), V(cs * 0.8f),
-                    new Color(0.22f, 0.21f, 0.21f, 1f), new Color(0.22f, 0.21f, 0.21f, 0f), Random.Range(0.8f, 1.3f))?.Move(Random.onUnitSphere * Random.Range(10f, 22f), 0.5f).Spin(Random.insideUnitSphere * 400f);
+                    new Color(0.22f, 0.21f, 0.21f, 1f), new Color(0.22f, 0.21f, 0.21f, 0f), Random.Range(0.8f, 1.3f))?.Move(Random.onUnitSphere * Random.Range(10f, 22f) * K, 0.5f).Spin(Random.insideUnitSphere * 400f);
             }
-            FxLight.Pulse(p, new Color(1f, 0.62f, 0.28f), 7f * loud, Mathf.Max(18f, r * 8f), 0.35f);
+            Light(p, new Color(1f, 0.62f, 0.28f), 7f * loud, Mathf.Max(18f, r * 8f / Mathf.Max(K, 0.35f)), 0.35f);
             HitFlash.Ping(target, 0.8f);
         }
 
@@ -941,14 +1032,14 @@ namespace ProjectN
         {
             if (muzzle == null) return;
             Vector3 p = muzzle.position, f = muzzle.forward;
-            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p + f * 0.5f, Random.rotation, V(FxKit.S(p, 0.8f + c01 * 3.5f, 4f + c01 * 8f)), V(FxKit.S(p, 0.6f + c01 * 2.5f, 3f)),
+            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p + f * 0.5f, Random.rotation, V(S(p, 0.8f + c01 * 3.5f, 4f + c01 * 8f)), V(S(p, 0.6f + c01 * 2.5f, 3f)),
                 Color.Lerp(col, Color.white, c01 * 0.6f), new Color(col.r, col.g, col.b, 0f), 0.05f)?.Follow(muzzle);
             int n = c01 > 0.6f ? 3 : 2;
             for (int i = 0; i < n; i++)
             {
                 Vector3 s = p + (Random.onUnitSphere * Random.Range(4f, 7f) - f * 2f);
                 Vector3 v = (p - s) / 0.22f;
-                float w = FxKit.S(s, 0.12f, 1.5f), l = FxKit.S(s, 1.4f, 6f);
+                float w = S(s, 0.12f, 1.5f), l = S(s, 1.4f, 6f);
                 FxPiece.Spawn(FxKit.Spike, FxKit.AddFlat, s, Quaternion.LookRotation(v), new Vector3(w, w, l), new Vector3(w, w, l * 0.5f),
                     new Color(col.r, col.g, col.b, 0.3f), Color.white, 0.22f)?.Move(v, 0f).Stretch();
             }
@@ -972,32 +1063,32 @@ namespace ProjectN
             Camera c = FxKit.Cam;
             Vector3 near = c != null ? ClosestOnSeg(c.transform.position, from, to) : from;
             float px = FxKit.Px(near);
-            BeamLine.Play(from, to, Mathf.Max(1.4f * scale, 5f * px), Color.white, new Color(col.r, col.g, col.b, 0f), 0.45f);
-            BeamLine.Play(from, to, Mathf.Max(4.5f * scale, 12f * px), new Color(col.r, col.g, col.b, 0.5f), new Color(col.r * 0.5f, col.g * 0.5f, col.b, 0f), 0.32f);
-            BeamLine.Play(from, to, Mathf.Max(0.3f * scale, 2f * px), new Color(col.r, col.g, col.b, 0.9f), new Color(col.r, col.g, col.b, 0f), 1.3f, 0.9f * scale, Mathf.Clamp(Mathf.RoundToInt(len / 9f), 6, 60));
+            BeamLine.Play(from, to, Mathf.Max(1.4f * scale, 5f * KP * px), Color.white, new Color(col.r, col.g, col.b, 0f), 0.45f);
+            BeamLine.Play(from, to, Mathf.Max(4.5f * scale, 12f * KP * px), new Color(col.r, col.g, col.b, 0.5f), new Color(col.r * 0.5f, col.g * 0.5f, col.b, 0f), 0.32f);
+            BeamLine.Play(from, to, Mathf.Max(0.3f * scale, (K < 1f ? 1.2f : 2f) * px), new Color(col.r, col.g, col.b, 0.9f), new Color(col.r, col.g, col.b, 0f), 1.3f, 0.9f * scale, Mathf.Clamp(Mathf.RoundToInt(len / 9f), 6, 60));
             // 총구
-            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, from + d * 1.5f, Random.rotation, V(FxKit.S(from, 9f * scale, 22f)), V(FxKit.S(from, 4f * scale, 8f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.16f);
-            float pw = FxKit.S(from, 2.5f * scale, 8f), pl = FxKit.S(from, 8f * scale, 24f);
+            FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, from + d * (1.5f * K), Random.rotation, V(RS(from, 9f * scale, 22f)), V(RS(from, 4f * scale, 8f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.16f);
+            float pw = RS(from, 2.5f * scale, 8f), pl = RS(from, 8f * scale, 24f);
             FxPiece.Spawn(FxKit.Petals, FxKit.AddFlat, from, Quaternion.LookRotation(d), new Vector3(pw, pw, pl), new Vector3(pw * 1.4f, pw * 1.4f, pl * 1.5f), Color.white, new Color(col.r, col.g, col.b, 0f), 0.12f);
-            FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, from + d * 2f * scale, Quaternion.LookRotation(d), V(FxKit.S(from, 1.5f * scale, 6f)), V(FxKit.S(from, 15f * scale, 40f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.38f)?.Ease(2.5f);
-            FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, from + d * 5f * scale, Quaternion.LookRotation(d), V(FxKit.S(from, 1f * scale, 4f)), V(FxKit.S(from, 8f * scale, 24f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.3f)?.Ease(2f).Delay(0.05f);
-            for (int i = 0; i < 16; i++)
+            FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, from + d * 2f * scale, Quaternion.LookRotation(d), V(RS(from, 1.5f * scale, 6f)), V(RS(from, 15f * scale, 40f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.38f)?.Ease(2.5f);
+            FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, from + d * 5f * scale, Quaternion.LookRotation(d), V(RS(from, 1f * scale, 4f)), V(RS(from, 8f * scale, 24f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.3f)?.Ease(2f).Delay(0.05f);
+            for (int i = 0, sp = K < 1f ? 7 : 16; i < sp; i++)
             {
                 Vector3 sd = FxKit.Cone(d, 25f);
-                float w = FxKit.S(from, 0.22f * scale, 1.5f), l = FxKit.S(from, 3f * scale, 9f);
+                float w = RS(from, 0.22f * scale, 1.5f), l = RS(from, 3f * scale, 9f);
                 FxPiece.Spawn(FxKit.Spike, FxKit.AddFlat, from, Quaternion.LookRotation(sd), new Vector3(w, w, l), new Vector3(w * 0.6f, w * 0.6f, l * 0.5f),
-                    Color.white, new Color(col.r, col.g, col.b, 0f), Random.Range(0.25f, 0.5f))?.Move(sd * Random.Range(40f, 110f), 3f).Stretch();
+                    Color.white, new Color(col.r, col.g, col.b, 0f), Random.Range(0.25f, 0.5f))?.Move(sd * Random.Range(40f, 110f) * K, 3f).Stretch();
             }
-            FxLight.Pulse(from + d * 3f, Color.Lerp(col, Color.white, 0.4f), 10f * scale, 70f, 0.32f);
+            Light(from + d * (3f * K), Color.Lerp(col, Color.white, 0.4f), K < 1f ? 6f : 10f * scale, 70f, 0.32f);
             // 길 따라 충격파 고리 (앞쪽일수록 조금 늦게 퍼짐)
             // v115 총구 빛덩이 (꽉 찬 채 잠깐) + 빛줄기를 따라 빛 구슬 — 1인칭처럼 빛줄기를 거의 정면으로 보면 선이 점으로 줄어 안 보였음
-            FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, from + d * 1.5f * scale, Random.rotation, V(FxKit.S(from, 3.5f * scale, 14f)), V(FxKit.S(from, 1.5f * scale, 6f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.2f)?.Hold(0.5f);
+            FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, from + d * 1.5f * scale, Random.rotation, V(RS(from, 3.5f * scale, 14f)), V(RS(from, 1.5f * scale, 6f)), Color.white, new Color(col.r, col.g, col.b, 0f), 0.2f)?.Hold(0.5f);
             int beads = Mathf.Clamp(Mathf.FloorToInt(len / 14f), 4, 40);
             for (int i = 0; i < beads; i++)
             {
                 float at = (i + 0.5f) * len / beads;
                 Vector3 bp = from + d * at;
-                float bs = FxKit.S(bp, 1.6f * scale, 6f);
+                float bs = RS(bp, 1.6f * scale, 6f);
                 FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, bp, Random.rotation, V(bs), V(bs * 0.3f), Color.white, new Color(col.r, col.g, col.b, 0f), 0.3f)?.Hold(0.35f).Delay(at / 4000f);
             }
             int rings = Mathf.Clamp(Mathf.FloorToInt(len / 32f), 1, 14);
@@ -1005,7 +1096,7 @@ namespace ProjectN
             {
                 float at = i * len / (rings + 1);
                 Vector3 rp = from + d * at;
-                FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, rp, Quaternion.LookRotation(d), V(FxKit.S(rp, 1.2f * scale, 4f)), V(FxKit.S(rp, 5f * scale, 14f)),
+                FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, rp, Quaternion.LookRotation(d), V(RS(rp, 1.2f * scale, 4f)), V(RS(rp, 5f * scale, 14f)),
                     new Color(col.r, col.g, col.b, 0.9f), new Color(col.r, col.g, col.b, 0f), 0.32f)?.Ease(2f).Delay(at / 3000f);
             }
             if (hits == null) return;
@@ -1017,22 +1108,22 @@ namespace ProjectN
         {
             Vector3 p = h.Pos;
             Transform follow = h.Target != null ? h.Target.transform : null;
-            float s = Mathf.Max(Mathf.Clamp(1.5f + h.Size * 0.35f, 2f, 9f) * scale * 0.5f, 5f * FxKit.Px(p));
+            float s = Mathf.Max(Mathf.Clamp(1.5f + h.Size * 0.35f, 2f, 9f) * scale * (K < 1f ? 1.3f : 0.5f), 5f * KP * FxKit.Px(p));
             FxPiece.Spawn(FxKit.Star, FxKit.AddFlat, p, Random.rotation, V(s * 5f), V(s * 2f), Color.white, new Color(col.r, col.g, col.b, 0f), 0.22f)?.Follow(follow);
             FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p, Random.rotation, V(s * 0.6f), V(s * 2.6f), Color.white, new Color(col.r, col.g, col.b, 0f), 0.3f)?.Ease(3f).Follow(follow);
             FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, p, Quaternion.LookRotation(d), V(s * 0.8f), V(s * 4.5f), Color.white, new Color(col.r, col.g, col.b, 0f), 0.35f)?.Ease(2.5f);
             if (h.Kill) FxPiece.Spawn(FxKit.Ring, FxKit.AddFlat, p, Quaternion.identity, V(s), V(s * 6f), new Color(1f, 0.85f, 0.5f), new Color(1f, 0.4f, 0.1f, 0f), 0.45f)?.Face().Ease(2f);
-            for (int i = 0; i < 12; i++)
+            for (int i = 0, sp = K < 1f ? 6 : 12; i < sp; i++)
             {
-                Vector3 sd = FxKit.Cone(i < 9 ? d : -d, i < 9 ? 35f : 50f);   // 대부분 뚫고 나가는 쪽
+                Vector3 sd = FxKit.Cone(i * 4 < sp * 3 ? d : -d, i * 4 < sp * 3 ? 35f : 50f);   // 대부분 뚫고 나가는 쪽
                 float w = Mathf.Max(s * 0.1f, 1.5f * FxKit.Px(p)), l = s * 1.2f;
                 FxPiece.Spawn(FxKit.Spike, FxKit.AddFlat, p, Quaternion.LookRotation(sd), new Vector3(w, w, l), new Vector3(w * 0.6f, w * 0.6f, l * 0.5f),
                     new Color(0.9f, 1f, 1f), new Color(col.r, col.g, col.b, 0f), Random.Range(0.3f, 0.55f))?.Move(sd * Random.Range(12f, 30f) * s, 3f).Stretch();
             }
             for (int i = 0; i < 3; i++)
                 FxPiece.Spawn(FxKit.Ico, FxKit.AlphaFlat, p, Random.rotation, V(s * 0.25f), V(s * 0.2f), new Color(0.25f, 0.26f, 0.28f, 1f), new Color(0.25f, 0.26f, 0.28f, 0f), Random.Range(0.7f, 1.1f))
-                    ?.Move(FxKit.Cone(d, 40f) * Random.Range(15f, 30f), 0.8f).Spin(Random.insideUnitSphere * 500f);
-            FxLight.Pulse(p, Color.Lerp(col, Color.white, 0.5f), 7f, Mathf.Max(20f, s * 8f), 0.28f);
+                    ?.Move(FxKit.Cone(d, 40f) * Random.Range(15f, 30f) * K, 0.8f).Spin(Random.insideUnitSphere * 500f);
+            Light(p, Color.Lerp(col, Color.white, 0.5f), 7f, Mathf.Max(20f, s * 8f), 0.28f);
             HitFlash.Ping(h.Target, 1f);
         }
 
@@ -1040,8 +1131,8 @@ namespace ProjectN
         public static void Vent(Vector3 p, Vector3 side, Vector3 fwd, float k)
         {
             for (int s = -1; s <= 1; s += 2)
-                FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, p + side * s * 0.8f, Random.rotation, V(FxKit.S(p, 0.5f * k, 3f)), V(FxKit.S(p, 2.2f * k, 7f)),
-                    new Color(0.88f, 0.96f, 1f, 0.7f), new Color(0.8f, 0.9f, 1f, 0f), Random.Range(0.6f, 0.9f))?.Move(side * s * Random.Range(4f, 7f) + fwd * Random.Range(-1f, 1f), 2f).Ease(2.5f);
+                FxPiece.Spawn(FxKit.Ico, FxKit.AlphaSoft, p + side * (s * 0.8f * K), Random.rotation, V(S(p, 0.5f * k, 3f)), V(S(p, 2.2f * k, 7f)),
+                    new Color(0.88f, 0.96f, 1f, 0.7f), new Color(0.8f, 0.9f, 1f, 0f), Random.Range(0.6f, 0.9f))?.Move((side * s * Random.Range(4f, 7f) + fwd * Random.Range(-1f, 1f)) * K, 2f).Ease(2.5f);
         }
 
         private static Vector3 ClosestOnSeg(Vector3 p, Vector3 a, Vector3 b)

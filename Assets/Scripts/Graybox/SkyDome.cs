@@ -348,7 +348,7 @@ namespace ProjectN
         void LateUpdate()
         {
             Camera c = Camera.main;
-            if (c != null) transform.position = c.transform.position;   // 늘 카메라 한가운데 (시차 없음)
+            if (c != null) transform.position = c.transform.position + PixelRender.BackOffset;   // 늘 카메라 한가운데 (시차 없음)
             if (job != null && job.IsCompleted) FinishHaze();
             if (hazeTex != null && hazeFade < 1f) { hazeFade = Mathf.Min(1f, hazeFade + Time.unscaledDeltaTime / 1.5f); ApplyLevel(); }
             if (GB.Pressed(UnityEngine.InputSystem.Key.F7))

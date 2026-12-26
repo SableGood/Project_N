@@ -140,6 +140,8 @@ namespace ProjectN
                 m.SetFloat("_EnvironmentReflections", 1f);
                 Emit(m, new Color(0.1f, 0.065f, 0.015f));
             }
+            else if (kind == "canopy")
+                m = GB.AlphaUnlit(Texture2D.whiteTexture, new Color(0.62f, 0.78f, 0.88f, 0.2f));   // v204 대형 포탑 캐노피: 옅은 푸른 막 (노란 색 없음)
             else if (kind == "glass")
             {
                 m = GB.Lit(c, 0.9f);
@@ -190,7 +192,7 @@ namespace ProjectN
                 m = GB.AlphaUnlit(Texture2D.whiteTexture, new Color(c.r, c.g, c.b, 0.3f));
             }
             else m = GB.Lit(c, 0.2f);
-            if (!NoToon && kind != "visor" && kind != "glass" && kind != "lens") ToonShading.Toonify(m);   // v089 아트 통일: 함선·모함도 정거장과 같은 세 단계 명암 (반사가 주인공인 유리·바이저·렌즈는 Lit 그대로)
+            if (!NoToon && kind != "visor" && kind != "glass" && kind != "lens" && kind != "canopy") ToonShading.Toonify(m);   // v089 아트 통일: 함선·모함도 정거장과 같은 세 단계 명암 (반사가 주인공인 유리·바이저·렌즈는 Lit 그대로)
             m.name = "Art_" + key;
             mats[key] = m;
             tiles[m] = tile;

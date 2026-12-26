@@ -39,6 +39,8 @@ namespace ProjectN
             Run(files, "weapons", Weapons_, done);
             Run(files, "modules", Modules, done);
             Run(files, "tech_tree", Tech, done);
+            Run(files, "suit_parts", Parts, done);
+            SuitParts.Refresh();
             Report = done.Count == 0 ? "Resources/Data에 CSV 없음 (코드 값 그대로)" : $"CSV {done.Count}개 ({string.Join(" · ", done)}) · 값 {applied}개" + (warn.Count > 0 ? $" · 경고 {warn.Count}" : "");
             var sb = new StringBuilder("[밸런스 CSV] " + Report);
             for (int i = 0; i < warn.Count && i < 30; i++) sb.Append("\n  · ").Append(warn[i]);
@@ -47,7 +49,7 @@ namespace ProjectN
         }
 
         // 'csv_fighters' · '… - csv_fighters' → fighters
-        private static readonly string[] Tables = { "craft_guns", "tech_tree", "fighters", "enemies", "weapons", "modules", "tuning" };
+        private static readonly string[] Tables = { "craft_guns", "tech_tree", "fighters", "enemies", "weapons", "modules", "tuning", "suit_parts" };
         private static string TableOf(string name)
         {
             string n = name.ToLowerInvariant();
@@ -114,6 +116,13 @@ namespace ProjectN
             WeaponDef d = System.Array.Find(WeaponDefs.All, w => w.Code == code);
             if (d == null) { warn.Add($"weapons {line}줄: 모르는 Code '{code}'"); return; }
             SetFields(d, row, "weapons", line, "Code");
+        }
+
+        private static void Parts(Dictionary<string, string> row, int line)   // v187
+        {
+            SuitPart p = SuitParts.Of(Get(row, "Code"));
+            if (p == null) { warn.Add($"suit_parts {line}줄: 모르는 Code '{Get(row, "Code")}'"); return; }
+            SetFields(p, row, "suit_parts", line, "Code");
         }
 
         private static void Tech(Dictionary<string, string> row, int line)

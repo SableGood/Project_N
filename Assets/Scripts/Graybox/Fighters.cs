@@ -143,7 +143,7 @@ namespace ProjectN
         {
             get
             {
-                FighterDef f = Of(PlayerPrefs.GetString(SelKey, Hero));
+                FighterDef f = Of(Save.GetString(SelKey, Hero));
                 return f != null && f.Ready ? f : All[0];
             }
         }
@@ -151,17 +151,18 @@ namespace ProjectN
         public static void Select(FighterDef f)
         {
             if (f == null || !f.Ready || f == Selected) return;
-            PlayerPrefs.SetString(SelKey, f.Code);
-            PlayerPrefs.Save();
+            Save.SetString(SelKey, f.Code);
+            Save.Flush();
             Sfx.Play("ui.select");
         }
 
         // 무장 칸: 저장 없으면 기본 무장 · "-" = 떼어 냄
         private static string Key(FighterDef f, int slot) => $"pn.load.{f.Code}.{slot}";
+        public static string SaveKey(FighterDef f, int slot) => Key(f, slot);   // v146 저장소 지우기
         public static CraftWeaponDef Equipped(FighterDef f, int slot)
         {
             if (f == null || slot < 0 || slot >= f.Slots.Length) return null;
-            string c = PlayerPrefs.GetString(Key(f, slot), f.Slots[slot].Default);
+            string c = Save.GetString(Key(f, slot), f.Slots[slot].Default);
             return c == "-" ? null : Weapon(c);
         }
 
@@ -170,24 +171,24 @@ namespace ProjectN
         public static void Equip(FighterDef f, int slot, CraftWeaponDef w)
         {
             if (f == null || slot < 0 || slot >= f.Slots.Length || !Fits(f.Slots[slot], w)) return;
-            PlayerPrefs.SetString(Key(f, slot), w.Code);
-            PlayerPrefs.Save();
+            Save.SetString(Key(f, slot), w.Code);
+            Save.Flush();
             Sfx.Play("st.upgrade");
         }
 
         public static void Unequip(FighterDef f, int slot)
         {
             if (f == null || slot < 0 || slot >= f.Slots.Length || Equipped(f, slot) == null) return;
-            PlayerPrefs.SetString(Key(f, slot), "-");
-            PlayerPrefs.Save();
+            Save.SetString(Key(f, slot), "-");
+            Save.Flush();
             Sfx.Play("ui.click");
         }
 
         public static void ResetLoadout(FighterDef f)
         {
             if (f == null) return;
-            for (int i = 0; i < f.Slots.Length; i++) PlayerPrefs.DeleteKey(Key(f, i));
-            PlayerPrefs.Save();
+            for (int i = 0; i < f.Slots.Length; i++) Save.DeleteKey(Key(f, i));
+            Save.Flush();
             Sfx.Play("ui.select");
         }
 

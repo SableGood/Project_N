@@ -53,6 +53,17 @@ namespace ProjectN
             return f;
         }
 
+        // v218 나중에 붙은 부품도 같이 옅어지게 (찢긴 단면)
+        public void Include(Renderer r)
+        {
+            if (r == null) return;
+            Material[] o = r.sharedMaterials;
+            var fm = new Material[o.Length];
+            for (int i = 0; i < o.Length; i++) fm[i] = FadeCopy(o[i]);
+            items.Add(new Item { r = r, orig = o, fade = fm });
+            if (swapped) r.sharedMaterials = fm;
+        }
+
         private static Material FadeCopy(Material m)
         {
             if (m == null) return null;

@@ -8,13 +8,13 @@ namespace ProjectN
     //  작전을 시작할 때 한 번 (모함 미션 출격 창에서 방식 고름 · PlayerPrefs) · F9 = 다시 보기 (Shift = 다른 방식)
     //  사용자 구상: 평소 닫힌 함수 해치가 출격 때 펼쳐지고 전투기가 캐터펄트를 따라 나감 / 정거장을 사출할지, 정거장은 이미 궤도에 있고 플레이어만 갈지는 미정 → 둘 다
     //  A. 정거장 투하 (Release)
-    //     ① 도착: v087 빈 하늘에 번쩍 → 정거장을 우물에 품은 EXODUS가 초광속으로 튀어 들어와 역분사로 미끄러져 멈춤
-    //     ② 분리: 배 밑에서 올려다봄 · 경고등 · 도킹 클램프가 물러나고 배 밑 분사로 배가 떠올라 정거장이 열린 우물 바닥으로 빠져나옴
-    //     ③ 이탈: v087 정거장 옆에 붙은 카메라 (따라가지 않음) · 머리 위 배가 고궤도로 올라가며 이온 추진기 점화 → 멀어짐 · 채집관(480m) 펼침 (①②에선 접어 둠)
+    //     v136 세 컷 22초 → 두 컷 11초 (사용자: 연출이 애매함) · 도착(초광속) 컷은 뺌, 분리 순간이 중심
+    //     ① 분리: 배 밑 가까이에서 시작해 뒤로 빠지며 올려다봄 · 경고등 → 도킹 클램프가 물러남 → 배가 떠오르며 정거장이 우물 밖으로
+    //     ② 이탈: 정거장 옆에 붙은 카메라 (따라가지 않음) · 머리 위 배가 점화해 고궤도로 멀어짐 · 채집관(480m) 펼침 (①에선 접어 둠)
     //  B. 전투기 출격 (Launch) — 정거장은 이미 궤도에 · v084 모함은 정거장에서 트리톤 쪽 BPark m (해가 앞에서 비춤 · 뒤로 트리톤)
     //     v086 모함을 옆·위로 비켜 세움 → ①에서 해치 너머로 정거장이 안 보임 (트리톤은 모함과 같이 옮겨 ②의 구도 그대로)
     //     ① 격납고: HERO01 뒤 왼쪽 위 · 경고등 · 함수 해치가 열리며 햇빛이 들어옴 · 레일 충전 · HERO01 추진기 점화 (가운데 → 링 좌우)
-    //     ② 사출: 경사로 앞 왼쪽에서 통로 안을 들여다봄 · HERO01이 레일을 따라 (v084 세 배 빠르게, 끝 속도 270m/s) 튀어나와 옆을 스쳐 감 · 뒤로 모함 너머 트리톤
+    //     (② 사출 컷은 v137에 없앰) · v197 소리 = 첫 컷 '우우웅' + 기체가 스쳐 지나가는 소리 둘뿐 · 나머지는 음악(BGM_Launch)이 맡음 → 컷 길이를 바꾸면 음악의 박자와 어긋남
     //     ③ v087 정거장 반대편에서 오는 HERO01을 길 옆에 세운 카메라로 봄 · 다가오기 전에 뒤쪽 모함이 해치를 닫고 번쩍 초광속으로 사라짐
     //        · 기체가 카메라 옆을 스쳐 지나가면 카메라가 따라 돌아 해왕성 쪽 · 정거장이 아직 멀 때 검정
     //     v087 게임 첫머리: 사령부 윗면의 HERO01이 천천히 떠올라 빠르게 떠남
@@ -36,15 +36,11 @@ namespace ProjectN
 
         // ── 길이 (초) ──
         public const float CutIn = 0.5f, CutOut = 0.45f, BackIn = 0.8f;
-        public const float ShotA1 = 7f, ShotA2 = 7.5f, ShotA3 = 8f;
-        public const float ShotB1 = 2.4f, ShotB2 = 2f, LastFade = 1.2f;   // v086 ③④ → ③ 한 컷 (v087 ③ 길이 = BPassAt + BAfter) · v088 ①② 2초씩 (끝 검정 포함)
+        public const float ShotA2 = 5.2f, ShotA3 = 6f;   // v136 분리 · 이탈 (예전 도착 7 · 분리 7.5 · 이탈 8)
+        public const float ShotB1 = 2.4f, LastFade = 1.2f;   // v086 ③④ → ③ 한 컷 (v087 ③ 길이 = BPassAt + BAfter) · v088 ①② 2초씩 (끝 검정 포함)
         public const float B1RailOn0 = 0.12f, B1RailOn1 = 0.75f;           // v088 ① 레일 등이 켜지는 동안 (컷 진행 0~1)
-        public const float B2Pre = 0.1f, B2CutIn = 0.12f;                   // v088 ② 컷이 시작될 때 이미 레일을 달린 시간 (초) · 검정에서 빨리 걷힘 (달리는 첫 순간이 보이게)
-        private static readonly Vector3 B2Aim = new Vector3(0f, -13.5f, 96f);   // v088 ② 고정 카메라가 보는 곳 (통로 안 · 배 기준)
         // ── A: 들어오는 거리(m) · 떠오르는 높이 · 떠날 때 가속(m/s²) · 점화 시각(초) ──
-        public const float AArrive = 700f, ARise = 70f, ALeaveAcc = 26f, AIgnite = 2f;
-        // v087 A①: 빈 하늘 → 이 시각에 초광속으로 튀어 들어옴 (늘어남이 풀리는 길이 · 그 뒤 미끄러져 멈추는 거리 m)
-        public const float AWarpAt = 1.2f, AWarpLen = 0.3f, AGlide = 160f;
+        public const float AArrive = 700f, ARise = 70f, ALeaveAcc = 40f, AIgnite = 1f;
         public const float ACamSide = 22f, ACamUp = 2f, ACamBack = 16f;   // v087 A③ 정거장에 붙은 카메라 (옆 · 위 · 뒤 m)
         // ── B: 모함 대기 자리 (정거장에서 뒤로 · 위로 m) · v086 옆으로 · 더 위로 비킴 (①에서 정거장이 해치 밖 시야에서 빠짐) · 캐터펄트 끝 속도(m/s) · 레일 뒤 가속 ──
         public const float BPark = 1000f, BParkUp = 40f, BParkSide = 420f, BParkLift = 120f, BLaunchSpeed = 270f, BBoost = 45f;
@@ -55,7 +51,7 @@ namespace ProjectN
         public const float BPassAt = 4.2f, BPassSide = 18f, BPassUp = -6f, BAfter = 2.4f;
         //    모함 (기체 처음 자리에서 뒤 · 옆(+ = 화면 왼쪽) · 위 m) · 해치 닫힘 · 도약 시작 · 도약 길이 (초)
         public const float BShipBack = 320f, BShipSide = -170f, BShipUp = 60f;
-        public const float BHatchClose = 1.0f, BJump = 1.8f, BJumpLen = 0.32f;
+        public const float BHatchClose = 1.0f, BJump = 1.94f, BJumpLen = JumpFx.Slide;   // v202 떠나는 순간의 번쩍임(0.07초 뒤)이 음악의 타격(4.41초)에
         // ── 출격 뒤 게임 첫머리: 사령부 윗면에 내려앉아 있던 HERO01이 천천히 떠올랐다가 빠르게 떠남 (게임 시간 · 초 · m · m/s²)
         public const float DepartWait = 1.6f, DepartLift = 3.2f, DepartRise = 6f, DepartBurn = 3.5f, DepartAcc = 70f;
         public static bool Subtitles = false;   // v086 교신 자막 (끔)
@@ -140,7 +136,7 @@ namespace ProjectN
         private IEnumerator Run(Kind kind)
         {
             running = true;
-            Time.timeScale = 0f;
+            GameClock.Set(0f);
             PixelFx.Unscaled = true;   // v088 레일 불꽃 (총구 화염 그림)
             fade = 1f;
             sayLine = null;
@@ -168,7 +164,7 @@ namespace ProjectN
             fade = 1f;
             camOn = false;
             sayLine = null;
-            Time.timeScale = 1f;
+            GameClock.Set(1f);
             PixelFx.Unscaled = false;
             running = false;   // 게임 입력·시간 되돌림 (검정에서 걷히는 동안은 화면만)
             done?.Invoke();
@@ -189,80 +185,40 @@ namespace ProjectN
             ms.SetThrust(0f);
             float nextPuff = 0f;
 
-            // ① v087 도착: 아무것도 없던 하늘 → 번쩍 · 앞뒤로 늘어난 모함이 초광속으로 튀어 들어옴 (정거장도 우물에 실린 채) → 역분사로 미끄러져 멈춤
-            if (!skip)
-            {
-                camOn = true;
-                camFov = 42f;
-                Vector3 cp = o + litH * 280f + Vector3.up * 120f;   // 위에서 내려다봄 (배 뒤로 해왕성)
-                camPos = cp;
-                camRot = Quaternion.LookRotation((o - fwd * AGlide * 0.55f - Vector3.up * 10f - cp).normalized, Vector3.up);
-                Vector3 glide0 = home - fwd * AGlide;
-                bool flash = false;
-                Say("EXODUS 관제", "해왕성 저궤도 진입. 투하 지점까지 상대 속도 맞추는 중.");
-                yield return Shot(ShotA1, (t, clock) =>
-                {
-                    if (clock < AWarpAt)
-                    {
-                        // 아직 안 옴: 배·정거장을 멀리 (화면 밖)
-                        ms.ArriveWarp(glide0, 1f);
-                        if (stT != null) stT.position = o + (ms.transform.position - home);
-                        return;
-                    }
-                    if (!flash)
-                    {
-                        flash = true;
-                        Sfx.Play("en.warpbig", 0.8f, 0.9f);
-                        ShipFlame.Flash(glide0 + fwd * 40f, 280f, new Color(0.6f, 0.85f, 1f), 0.8f);
-                        ShipFlame.Streak(glide0 - fwd * 2600f, fwd, 2700f, 10f, new Color(0.55f, 0.8f, 1f), 1f);
-                    }
-                    float wk = 1f - Mathf.Clamp01((clock - AWarpAt) / AWarpLen);
-                    float g = Mathf.Clamp01((clock - AWarpAt - AWarpLen) / Mathf.Max(0.1f, ShotA1 - AWarpAt - AWarpLen));
-                    Vector3 at = Vector3.Lerp(glide0, home, 1f - Mathf.Pow(1f - g, 3f));   // 미끄러지다 천천히 멈춤
-                    ms.ArriveWarp(at, wk * wk);
-                    if (stT != null) stT.position = o + (ms.transform.position - home);
-                    if (g > 0f && g < 0.8f && clock >= nextPuff)
-                    {
-                        nextPuff = clock + 0.4f;
-                        foreach (Vector3 p in Mothership.RcsBow) ms.Rcs(p, Vector3.forward, 10f);   // 앞으로 뿜어 감속
-                    }
-                });
-            }
             ms.ArriveWarp(home, 0f);
             ms.transform.position = home;
             if (stT != null) stT.position = o;
 
-            // ② 분리 (배 밑에서 올려다봄)
+            // ① 분리 (배 밑 가까이 → 뒤로 빠지며 올려다봄) · v136
             if (!skip)
             {
                 camOn = true;
                 camFov = 52f;
-                Vector3 cp = o + Vector3.down * 48f + litH * 34f - fwd * 30f;
+                Vector3 co = Vector3.down * 48f + litH * 34f - fwd * 30f, cp = o + co * 0.66f;
                 camPos = cp;
                 camRot = Quaternion.LookRotation((o + Vector3.up * 6f - cp).normalized, Vector3.up);
-                bool alarm = false, clampSnd = false, rise = false;
+                bool clampSnd = false, rise = false;
                 nextPuff = 0f;
                 Say("EXODUS 관제", "도킹 클램프 해제. 정거장 분리 — 셋, 둘, 하나.");
                 yield return Shot(ShotA2, (t, clock) =>
                 {
-                    if (!alarm && t > 0.04f) { alarm = true; Sfx.Play("alarm", 0.6f, 0.8f); }
-                    ms.SetClamps(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.15f, 0.4f, t)));
-                    if (!clampSnd && t > 0.15f) { clampSnd = true; Sfx.Play("mt.hatch", 0.9f, 0.7f); }
-                    float r = Mathf.InverseLerp(0.42f, 1f, t);
+                    ms.SetClamps(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.14f, 0.34f, t)));
+                    if (!clampSnd && t > 0.14f) { clampSnd = true; Sfx.Play("ship.clamp"); Sfx.Later("ship.clamp", 0.22f, 0.7f); }
+                    float r = Mathf.InverseLerp(0.36f, 1f, t);
                     ms.transform.position = home + Vector3.up * ARise * r * r;   // 천천히 떠오르기 시작
-                    if (r > 0f && !rise) { rise = true; Sfx.Play("st.dismantle", 0.8f, 0.6f); }
+                    if (r > 0f && !rise) { rise = true; Sfx.Play("ship.rise"); }
                     if (r > 0f && r < 0.4f && clock >= nextPuff)
                     {
                         nextPuff = clock + 0.3f;
                         foreach (Vector3 p in Mothership.RcsBelly) ms.Rcs(p, Vector3.down, 9f);   // 아래로 뿜어 떠오름
                     }
-                    camPos = cp + Vector3.down * 4f * t;   // 아주 조금 물러남
+                    camPos = o + co * Mathf.Lerp(0.66f, 1.25f, Mathf.SmoothStep(0f, 1f, t));   // v136 가까이에서 뒤로 빠짐 (배 크기가 드러남)
                     camRot = Quaternion.LookRotation((o + Vector3.up * 6f - camPos).normalized, Vector3.up);
                 });
             }
             ms.SetClamps(1f);
 
-            // ③ 이탈 (v087 카메라는 정거장 옆에 붙은 채 · 머리 위로 떠오른 모함이 점화해 고궤도로 멀어져 감)
+            // ② 이탈 (v087 카메라는 정거장 옆에 붙은 채 · 머리 위로 떠오른 모함이 점화해 고궤도로 멀어져 감)
             if (!skip)
             {
                 camOn = true;
@@ -281,8 +237,8 @@ namespace ProjectN
                     ms.transform.position = home + Vector3.up * up + fwd * 0.5f * ALeaveAcc * burn * burn;
                     ms.transform.rotation = Quaternion.AngleAxis(-7f * Mathf.SmoothStep(0f, 1f, clock / 3f), right) * rot;   // 함수를 조금 듦
                     ms.SetThrust(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(AIgnite, AIgnite + 1.6f, clock)));
-                    pipe?.Set(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f, 6.5f, clock)));   // 채집관이 해왕성 쪽으로 내려감
-                    if (!ign && clock >= AIgnite) { ign = true; Sfx.Play("en.warpbig", 0.55f, 0.7f); }
+                    pipe?.Set(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.6f, 5f, clock)));   // 채집관이 해왕성 쪽으로 내려감
+                    if (!ign && clock >= AIgnite) { ign = true; Sfx.Play("ship.ion"); }
                     // 정거장에 붙은 카메라: 따라가지 않고 그대로 (아주 조금 고개만 듦)
                     camPos = cp;
                     camRot = Quaternion.AngleAxis(-4f * Mathf.SmoothStep(0f, 1f, t), fixedRot * Vector3.right) * fixedRot;
@@ -322,21 +278,19 @@ namespace ProjectN
                 camOn = true;
                 camFov = 56f;
                 Vector3 lp = new Vector3(-7.5f, -11.5f, 31.2f), la = new Vector3(0.5f, -15.5f, 75f);
-                bool s0 = false, s1 = false, s2 = false;
+                bool s0 = false, s2 = false;
                 yield return Shot(ShotB1, (t, clock) =>
                 {
                     camPos = ms.W(lp + new Vector3(0.3f, 0.2f, 1.5f) * t);   // 기체 뒤에서 아주 조금 다가감
                     camRot = Quaternion.LookRotation(ms.Dir(la - lp).normalized, ms.transform.up);
-                    if (!s0) { s0 = true; ms.Warn(true); Sfx.Play("alarm", 0.5f, 0.9f); Sfx.Play("mt.hatch", 1f, 0.6f); Sfx.Play("st.dismantle", 0.7f, 0.5f); }
+                    if (!s0) { s0 = true; ms.Warn(true); Sfx.Theme(); }   // v197 소리는 '우우웅' 하나 + 거기서 이어지는 음악 (레일 충전 · 예열 · 발진 소리는 뺌)
                     ms.SetHatch(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.02f, 0.85f, t)));
                     float rk = Mathf.InverseLerp(B1RailOn0, B1RailOn1, t);
                     ms.SetRail(rk);
                     rl.Light(rk, clock);
-                    if (!s1 && t > B1RailOn0) { s1 = true; Sfx.Play("mt.charge", 0.9f, 0.8f); }
-                    if (!s2 && t > 0.55f && hero != null)   // 추진기 예열 (②에서 이미 발진 중)
+                    if (!s2 && t > 0.55f && hero != null)   // 추진기 예열
                     {
                         s2 = true;
-                        Sfx.Play("hero.launch", 0.4f, 1.4f);
                         foreach (Vector3 rp in hero.RcsPoints) ShipFlame.Puff(hero.transform.TransformPoint(rp), hero.transform.TransformDirection(new Vector3(Mathf.Sign(rp.x), 0f, 0f)), 1.6f);
                     }
                     float ig = Mathf.InverseLerp(0.5f, 0.95f, t);
@@ -349,49 +303,8 @@ namespace ProjectN
             ms.Warn(false);
             HeroFlames(0.35f);
 
-            // ② 사출 (밖: 경사로 앞 왼쪽에서 통로 안을 들여다봄 · 뒤로 모함 너머 트리톤) · v088 카메라 고정 · 컷이 시작될 때 이미 레일을 달리는 중 · 2초 뒤 검정
-            //    레일 마찰 불꽃 = 총구 화염 도트 그림 (PixelFx · 연출 동안 실제 시간으로 재생)
-            float railLen = Mothership.RampTip.z - seat.z;
-            float acc = BLaunchSpeed * BLaunchSpeed / (2f * railLen), railT = BLaunchSpeed / acc;
-            if (!skip)
-            {
-                camOn = true;
-                camFov = 50f;
-                Vector3 cl = new Vector3(-17f, -12f, 178f);
-                camPos = ms.W(cl);
-                camRot = Quaternion.LookRotation((ms.W(B2Aim) - camPos).normalized, ms.transform.up);
-                bool fired = false, cleared = false;
-                yield return Shot(ShotB2, (t, clock) =>
-                {
-                    float tt = clock + B2Pre;
-                    float z = tt < railT ? 0.5f * acc * tt * tt : railLen + BLaunchSpeed * (tt - railT) + 0.5f * BBoost * (tt - railT) * (tt - railT);
-                    if (hero != null) hero.transform.position = ms.W(seat + Vector3.forward * z);
-                    if (!fired) { fired = true; Sfx.Play("hero.launch", 1f, 1.05f); Say(hero != null ? hero.Title : "HERO01", "발진!"); }
-                    // 레일 위를 미끄러지는 동안 두 레일 접점에서 불꽃 (빠를수록 크게 · 뒤로 뻗음)
-                    if (tt < railT + 0.05f)
-                    {
-                        float sp = acc * Mathf.Min(tt, railT), k01 = sp / BLaunchSpeed;
-                        Vector3 back = -ms.transform.forward;
-                        for (int side = -1; side <= 1; side += 2)
-                        {
-                            Vector3 at = ms.W(new Vector3(side * RailX, RailY, seat.z + z + Random.Range(-5f, 3f)));
-                            Vector3 fan = (back * 0.7f + ms.transform.right * side * 0.9f + ms.transform.up * 0.3f).normalized;   // 레일 바깥 · 뒤로 부채꼴
-                            PixelFx.Play(PixelFx.MuzzleFlash, at, fan, (1.2f + 2.4f * k01) / 22f, null, Random.Range(1f, 1.4f), 1f, Color.Lerp(new Color(1f, 0.62f, 0.25f), new Color(1f, 0.92f, 0.6f), Random.value));
-                            if (Random.value < 0.35f + 0.4f * k01)
-                                PixelFx.Play(PixelFx.Hit, at, fan, (1.2f + 1.6f * k01) / 40f, null, 1f, 1f, new Color(1f, 0.8f, 0.45f), back * sp * 0.08f + ms.transform.up * Random.Range(1f, 4f));
-                        }
-                        rl.Light(1f, clock * 3f);   // 레일 등이 앞으로 빠르게 흐름
-                    }
-                    if (!cleared && tt >= railT)
-                    {
-                        cleared = true;
-                        if (hero != null) hero.Thrust(2f);
-                        Sfx.Play("en.warp", 0.6f, 1.3f);
-                    }
-                    HeroFlames(cleared ? 1f : 0.75f);
-                    ms.SetRail(1f - 0.6f * Mathf.InverseLerp(railT, railT + 1f, tt));
-                }, CutOut, B2CutIn);
-            }
+            // v137 ② 사출 컷 없앰 (사용자: 없는 게 더 낫다) → 바로 ③
+            if (hero != null) hero.transform.rotation = rot;
             if (rl != null) Destroy(rl.gameObject);
 
             // ③ v087 정거장 반대편: 카메라를 기체가 지나갈 길 옆에 세움 → 먼저 뒤쪽 모함이 해치를 닫고 도약해 사라짐
@@ -422,7 +335,10 @@ namespace ProjectN
                 camPos = cp;
                 camRot = Quaternion.LookRotation(((p0 + mpos) * 0.5f - cp).normalized, Vector3.up);
                 Vector3 down = Quaternion.AngleAxis(32f, side) * fly;   // 지나간 뒤 해왕성 쪽 (기체 너머로 내려봄)
-                bool s0 = false, s1 = false, s2 = false, whoosh = false;
+                bool s2 = false, whoosh = false;
+                // v197 화면을 음악에 맞춤: 첫 컷을 일찍 넘겼으면 음악을 타격 앞으로 · 씬을 읽느라 화면이 늦었으면 그만큼 앞에서 시작
+                if (Sfx.ThemeTime >= 0f && Sfx.ThemeTime < Sfx.ThemeHit - 0.1f) Sfx.ThemeSkipTo(Sfx.ThemeHit - 0.02f);
+                float late = Sfx.ThemeTime >= 0f ? Mathf.Clamp(Sfx.ThemeTime - ShotB1, 0f, 0.6f) : 0f;
                 yield return Shot(BPassAt + BAfter, (t, clock) =>
                 {
                     Vector3 hp = pass + fly * BLaunchSpeed * (clock - BPassAt);
@@ -430,24 +346,16 @@ namespace ProjectN
                     hero.transform.rotation = Quaternion.LookRotation(fly, Vector3.up) * Quaternion.Euler(0f, 0f, 6f * Mathf.Sin(clock * 1.1f));
                     HeroFlames(0.9f + 0.1f * Mathf.Sin(clock * 30f));
                     camPos = cp + Vector3.up * 0.3f * Mathf.Sin(clock * 0.8f);
-                    // 모함: 해치 닫힘 → 추진기 충전 → 도약 (늘어나며 번쩍 · 긴 빛줄기)
+                    // 모함: 해치 닫힘 → 추진기 충전 → 도약 (v202 JumpFx: 배가 빛줄기로 풀려 나감)
                     if (ms != null && ms.gameObject.activeSelf)
                     {
-                        if (!s0) { s0 = true; Sfx.Play("mt.hatch", 0.35f, 0.8f); }
                         ms.SetHatch(1f - Mathf.SmoothStep(0f, 1f, clock / BHatchClose));
                         ms.SetRail(Mathf.Lerp(0.4f, 0f, clock / BHatchClose));
                         ms.SetThrust(Mathf.InverseLerp(BHatchClose, BJump, clock));
-                        if (!s1 && clock >= BHatchClose) { s1 = true; Sfx.Play("mt.charge", 0.6f, 0.5f); }
-                        if (clock >= BJump) ms.Warp(Mathf.InverseLerp(BJump, BJump + BJumpLen, clock));
+                        if (clock < BJump) JumpFx.Spool(ms, Mathf.InverseLerp(BHatchClose - 0.05f, BJump, clock));
+                        else { if (!s2) { s2 = true; JumpFx.Depart(ms); } ms.Warp(Mathf.InverseLerp(BJump, BJump + BJumpLen, clock)); }
                     }
-                    if (!s2 && clock >= BJump + BJumpLen * 0.7f)
-                    {
-                        s2 = true;
-                        Sfx.Play("en.warpbig", 0.6f, 1.1f);
-                        ShipFlame.Flash(mpos + wf * 80f, 260f, new Color(0.6f, 0.85f, 1f), 0.9f);
-                        ShipFlame.Streak(mpos - wf * 150f, wf, 3200f, 9f, new Color(0.55f, 0.8f, 1f), 1.2f);
-                    }
-                    if (!whoosh && clock >= BPassAt - 0.35f) { whoosh = true; Sfx.Play("hero.launch", 1f, 1.25f); }
+                    if (!whoosh && clock >= BPassAt - 0.4f) { whoosh = true; Sfx.Play("fly.pass"); }   // v197 이 컷의 소리는 이것 하나
                     // 카메라: 모함이 사라질 때까지는 기체와 모함 사이 → 기체를 따라 (지나갈 땐 뒤늦게 휙 돎) → 지나간 뒤 해왕성 쪽으로 내려봄
                     Vector3 toF = (hp - cp).normalized;
                     float mw = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(BJump + BJumpLen, BJump + 1.4f, clock));
@@ -455,8 +363,9 @@ namespace ProjectN
                     float after = Mathf.InverseLerp(BPassAt + 0.2f, BPassAt + 1.6f, clock);
                     if (after > 0f) dir = Vector3.Slerp(dir, (toF + down).normalized, Mathf.SmoothStep(0f, 1f, after) * 0.6f);
                     camRot = Quaternion.Slerp(camRot, Quaternion.LookRotation(dir, Vector3.up), Damp(clock < BPassAt - 0.5f ? 3f : 4.5f));
-                }, LastFade);
+                }, LastFade, CutIn, late);
             }
+            if (skip) Sfx.ThemeStop();   // v197 건너뛰면 음악도 거둠
             if (ms != null) ms.gameObject.SetActive(false);
         }
 
@@ -499,7 +408,7 @@ namespace ProjectN
                 else
                 {
                     // 점화 → 빠르게 떠남
-                    if (!lit) { lit = true; Sfx.Play("hero.launch", 0.7f, 1.1f); h.Thrust(2f); }
+                    if (!lit) { lit = true; Sfx.Play("craft.ab.ignite", 0.8f); h.Thrust(2f); }
                     float b = t - DepartWait - DepartLift;
                     h.transform.rotation = Quaternion.Slerp(h.transform.rotation, r1, 1f - Mathf.Exp(-dt * 3f));
                     v += h.transform.forward * DepartAcc * dt * Mathf.Clamp01(b * 2f);
@@ -513,7 +422,6 @@ namespace ProjectN
         }
 
         // 캐터펄트 레일 (배 기준 가로 · 윗면 높이)
-        private const float RailX = 3.3f, RailY = -18.6f;
 
         // v084 HERO01 추진기 자리 (기체 기준 · w = 불꽃 반지름): 가운데 · 링 뒤 좌우 / 링 자세 제어 분사구 4
         private readonly List<ShipFlame> heroFlames = new List<ShipFlame>();
@@ -528,11 +436,11 @@ namespace ProjectN
         private static float Damp(float rate) => 1f - Mathf.Exp(-Mathf.Min(Time.unscaledDeltaTime, 0.05f) * rate);
 
         // 한 컷: 검정에서 걷히고, 끝날 때 다시 검정 (건너뛰면 바로 끝) · 클릭 = 다음 컷 · tick(0~1, 컷 안 초)
-        private IEnumerator Shot(float len, System.Action<float, float> tick, float cutOut = CutOut, float cutIn = CutIn)   // v088 cutIn = 처음 검정에서 걷히는 시간
+        private IEnumerator Shot(float len, System.Action<float, float> tick, float cutOut = CutOut, float cutIn = CutIn, float from = 0f)   // v088 cutIn = 처음 검정에서 걷히는 시간 · v197 from = 몇 초부터
         {
-            float t = 0f, outT = -1f;
+            float t = from, outT = -1f;
             nextCut = false;
-            tick(0f, 0f);
+            tick(Mathf.Clamp01(t / len), t);
             while (t < len && !skip)
             {
                 float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
@@ -610,7 +518,7 @@ namespace ProjectN
                 float a = Mathf.Clamp01((Time.unscaledTime - sayAt) / 0.35f) * (1f - fade);
                 sub.fontSize = UIFont.Px(22f * k);
                 sub.normal.textColor = new Color(0.93f, 0.93f, 0.9f, a);
-                string who = "<color=#C6E7A7>" + sayWho + "</color>   ";
+                string who = "<color=#FF9A5C>" + sayWho + "</color>   ";
                 GUI.Label(new Rect(Screen.width * 0.12f, Screen.height - bar, Screen.width * 0.76f, bar * 0.7f), who + sayLine, sub);
             }
         }

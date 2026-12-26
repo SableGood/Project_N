@@ -11,7 +11,7 @@ namespace ProjectN
     //  눈 자리 = 원점, +Z 앞, +Y 위 (단위 m). 카메라 가까운 면 0.05m라 0.3m 앞부터 보임
     // v118 대형 포탑 조종석 개편 (사용자: 캐노피·내부가 어색 · 실제 모델의 콕피트 모양과 안 맞음 → 타이탄폴·메크워리어처럼 '타고 있는' 느낌)
     //  - 포탑 모델의 캐노피 부품을 그대로 안에서 본 껍데기로 (Resources/Turrets/Cockpit_A·B·C.json ← ArtSource/Blend/tools/build_cockpits.py)
-    //    유리 = 옅은 호박색 막 · 틀 = 짙은 금속 · 유리 가장자리/꺾이는 곳마다 창틀 막대 · 눈 = 캐노피 안 (MannedTurret.EyePoint)
+    //    유리 = 안 그림 (v144 · 예전 옅은 호박색 막) · 틀 = 짙은 금속 · 유리 가장자리/꺾이는 곳마다 창틀 막대 · 눈 = 캐노피 안 (MannedTurret.EyePoint)
     //  - 눈부심 가리개 · 조종사를 보는 판(화면 셋 · 버튼 줄) · 조준 유리 · 옆 턱 · 양손 조종간(장갑 · 소매) — 마우스로 돌리면 조종간이 기울고 쏘면 방아쇠를 당김
     //  - 조종석 = 실제 포신 방향(선회+고각)을 따름 · 조준(카메라)보다 최대 8° 늦음 → 무거운 포탑을 끌고 도는 느낌 (OrbitCamera)
     public class Cockpit : MonoBehaviour
@@ -161,7 +161,7 @@ namespace ProjectN
 
         // ── 만들기 ──
         private static readonly Color Frame = new Color(0.15f, 0.16f, 0.18f), Panel = new Color(0.23f, 0.24f, 0.26f), Matte = new Color(0.07f, 0.07f, 0.08f);
-        private static readonly Color Gold = new Color(0.78f, 0.6f, 0.26f), ScreenCol = new Color(0.35f, 1f, 0.75f), Amber = new Color(1f, 0.72f, 0.3f);
+        private static readonly Color ScreenCol = new Color(0.35f, 1f, 0.75f), Amber = new Color(1f, 0.72f, 0.3f);
 
         private static Cockpit Build(Kind k, LayoutJ layout)
         {
@@ -242,9 +242,8 @@ namespace ProjectN
         private void BuildTurret()
         {
             Transform root = transform;
-            Material gold = GB.Lit(Gold, 0.7f), frame = GB.Lit(Frame, 0.35f), panel = GB.Lit(Panel, 0.2f);
-            gold.SetFloat("_Metallic", 0.8f);
-            // 금빛 바이저 테두리: 타원 (가로 0.7 · 세로 0.44) · 마디 18개 · 앞 0.78m
+            Material gold = GB.Lit(Frame, 0.5f), frame = GB.Lit(Frame, 0.35f), panel = GB.Lit(Panel, 0.2f);
+            // v144 바이저 테두리도 짙은 금속 (예전 금빛): 타원 (가로 0.7 · 세로 0.44) · 마디 18개 · 앞 0.78m
             const int seg = 18;
             Vector3 P(int i) { float a = i * Mathf.PI * 2f / seg; return new Vector3(Mathf.Cos(a) * 0.7f, Mathf.Sin(a) * 0.44f - 0.02f, 0.78f - Mathf.Abs(Mathf.Sin(a)) * 0.06f); }
             for (int i = 0; i < seg; i++) Bar(root, P(i), P(i + 1), 0.07f, gold);
@@ -260,7 +259,7 @@ namespace ProjectN
             piv.localPosition = new Vector3(0f, 0f, -0.6f);
             GB.Prim(PrimitiveType.Cube, "Line", piv, new Vector3(0f, 0.22f, 0f), new Vector3(0.025f, 0.44f, 0.5f), Emit(null, new Color(0.6f, 1f, 0.85f), 2f), default, false);
             sweep = piv;
-            Box(root, new Vector3(0f, -0.1f, 0.64f), new Vector3(0.2f, 0.15f, 0.006f), new Vector3(-20f, 0f, 0f), Glass(new Color(1f, 0.7f, 0.35f, 0.09f)));
+            Box(root, new Vector3(0f, -0.1f, 0.64f), new Vector3(0.2f, 0.15f, 0.006f), new Vector3(-20f, 0f, 0f), Glass(new Color(0.4f, 1f, 0.7f, 0.06f)));
             Box(root, new Vector3(0f, -0.18f, 0.64f), new Vector3(0.22f, 0.02f, 0.03f), new Vector3(-20f, 0f, 0f), frame);
             // 양손 손잡이 (아래 양옆, 위 끝 포인트 색)
             for (int s = -1; s <= 1; s += 2)
@@ -293,7 +292,8 @@ namespace ProjectN
             var shell = new GameObject("Shell", typeof(MeshFilter), typeof(MeshRenderer));
             shell.transform.SetParent(root, false);
             shell.GetComponent<MeshFilter>().sharedMesh = ShellMesh(j.shell);
-            shell.GetComponent<MeshRenderer>().sharedMaterials = new[] { shellMat, Glass(new Color(1f, 0.62f, 0.3f, 0.035f)) };
+            // v144 유리는 그리지 않음 (사용자: 노란색이 안 보이면 좋겠음) — 호박색 막이 창 전체에 더해져 우주·적까지 누렇게 떠 보였음 · 유리 자리는 창틀로만 느껴짐
+            shell.GetComponent<MeshRenderer>().sharedMaterials = new[] { shellMat };
             // 창틀 막대
             if (j.struts != null)
                 foreach (StrutJ s in j.struts)
@@ -380,9 +380,8 @@ namespace ProjectN
             var mesh = new Mesh { name = "CockpitShell" };
             mesh.SetVertices(verts);
             mesh.SetNormals(norms);
-            mesh.subMeshCount = 2;
+            mesh.subMeshCount = 1;   // v144 틀만 (유리 삼각형은 안 씀)
             mesh.SetTriangles(subs[0], 0);
-            mesh.SetTriangles(subs[1], 1);
             mesh.RecalculateBounds();
             return mesh;
         }

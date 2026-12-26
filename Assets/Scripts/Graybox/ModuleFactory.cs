@@ -95,8 +95,10 @@ namespace ProjectN
                     nozzle.SetTexture("_EmissionMap", Hull.Tex(Hull.Skin.NozzleGlowBlue));   // v030 하늘색 고정
                     nozzle.SetColor("_EmissionColor", Color.white * 2f);
                     ThrusterBody(t, slot, nozzle);   // v018: 받침·연소실·연료 탱크·배관·짐벌·노즐 벨·방열판
-                    Transform flame = FlameQuad(t, slot.Center + Vector3.down * (slot.Shape.Length * 0.5f + 0.05f), out MeshRenderer flameR);
-                    go.AddComponent<ThrusterModule>().Init(sec, nozzle, flame, flameR);
+                    var flame = new GameObject("Flame").transform;   // v157 3D 불꽃 (ThrusterModule이 만듦)
+                    flame.SetParent(t, false);
+                    flame.localPosition = slot.Center + Vector3.down * (slot.Shape.Length * 0.5f + 0.05f);
+                    go.AddComponent<ThrusterModule>().Init(sec, nozzle, flame);
                     break;
                 }
 
@@ -625,32 +627,6 @@ namespace ProjectN
             for (int k = 0; k < 8; k++) m[k] = Hull.Mat(Hull.Skin.ReactorSide);
             m[8] = m[9] = Hull.Mat(Hull.Skin.ReactorCap);
             return m;
-        }
-
-        // 노즐 아래 화염: 32×32 4칸 애니메이션 스프라이트를 붙인 판 하나 (위 끝 = 노즐, 아래로 뻗음)
-        //  판은 추진 축을 중심으로 카메라 쪽으로 돌림, 색·크기·칸은 ThrusterModule이 레벨에 맞춰 정함
-        private static Mesh flameMesh;
-
-        private static Transform FlameQuad(Transform parent, Vector3 localPos, out MeshRenderer mr)
-        {
-            if (flameMesh == null)
-            {
-                flameMesh = new Mesh { name = "FlameQuad" };
-                flameMesh.vertices = new[] { new Vector3(-0.5f, 0f, 0f), new Vector3(0.5f, 0f, 0f), new Vector3(0.5f, -1f, 0f), new Vector3(-0.5f, -1f, 0f) };
-                flameMesh.uv = new[] { new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f), new Vector2(0f, 0f) };
-                flameMesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-                flameMesh.RecalculateNormals();
-                flameMesh.RecalculateBounds();
-            }
-            var go = new GameObject("Flame");
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localPos;
-            go.AddComponent<MeshFilter>().sharedMesh = flameMesh;
-            mr = go.AddComponent<MeshRenderer>();
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            go.AddComponent<NoTint>();
-            return go.transform;
         }
 
         // 테더 흡입 모듈: hazard·bolted 번갈아, 코어 쪽 radial · 아래(채집관 쪽) cargo

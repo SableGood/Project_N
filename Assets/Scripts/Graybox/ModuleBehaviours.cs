@@ -15,9 +15,9 @@ namespace ProjectN
         private Vector3 mount, mountUp, restFwd;
         private Transform device, pivot, elev, muzzle, spinner;
         private Color tracer, fieldCol;
-        private float tracerWidth;
         private readonly Debris[] targets = new Debris[2];
-        private float nextFire, nextScan, nextPulse;
+        private float nextFire, nextScan, nextPulse, nextFx, nextHum;
+        private int shotFx;
         private static readonly List<Debris> tmp = new List<Debris>();
 
         public void Init(StationSection s, Vector3 mountPos, Vector3 up, Vector3 rest)
@@ -79,7 +79,6 @@ namespace ProjectN
                 GB.Prim(PrimitiveType.Cube, "Cells", elev, new Vector3(0f, 0.15f, 0.71f), new Vector3(0.9f, 0.5f, 0.04f), Hull.Mat(Hull.Skin.PanelJunction), default, false);
                 muzzle = ModuleFactory.Point(elev, "Muzzle", new Vector3(0f, 0.15f, 0.8f));
                 tracer = new Color(1f, 0.6f, 0.25f);
-                tracerWidth = 0.08f;
             }
             else if (variant == 1)
             {
@@ -87,14 +86,12 @@ namespace ProjectN
                 GB.Prim(PrimitiveType.Cube, "Lens", elev, new Vector3(0f, 0f, 1.45f), new Vector3(0.36f, 0.36f, 0.12f), GB.Unlit(new Color(0.55f, 0.92f, 1f)), default, false);
                 muzzle = ModuleFactory.Point(elev, "Muzzle", new Vector3(0f, 0f, 1.55f));
                 tracer = new Color(0.5f, 0.92f, 1f);
-                tracerWidth = 0.07f;
             }
             else
             {
                 GB.Prim(PrimitiveType.Cube, "Gatling", elev, new Vector3(0f, 0f, 0.9f), new Vector3(0.4f, 0.4f, 1.3f), Hull.Mat(Hull.Skin.ExtTruss), default, false);
                 muzzle = ModuleFactory.Point(elev, "Muzzle", new Vector3(0f, 0f, 1.6f));
                 tracer = new Color(1f, 1f, 0.85f);
-                tracerWidth = 0.06f;
             }
         }
 
@@ -173,13 +170,20 @@ namespace ProjectN
             switch (n.Gimmick)
             {
                 case Gimmick.Missile:
-                    Missile.Launch(from, d, n.Damage, n.V1, n.V2, st);
+                {
+                    // v157 요격 유도탄과 같은 몸통·불꽃·연기·폭발 (예전 = 네모 하나 + 회색 조각)
+                    Vector3 md = (elev.forward + Random.insideUnitSphere * 0.25f).normalized;
+                    Missile ms = Missile.Launch(from, d, n.Damage, n.V1, n.V2, st, InterceptorFx.Body, InterceptorFx.BodyMats, 1f, md);
+                    ms.Small = 0.4f;
+                    InterceptorFx.ShellFire(FireStyle.Mortar, muzzle, elev.forward, false);
                     return;
+                }
                 case Gimmick.Pierce:
                 {
                     // 레일건: 사거리 끝까지 일직선 위 데브리를 모두 관통
                     Vector3 dir = (to - from).normalized;
-                    GrayboxFx.Line(from, from + dir * n.Range, tracer, tracerWidth * 1.5f, 0.12f);
+                    DotFx.Beam(from, from + dir * n.Range, 0.3f, tracer, 0.2f);
+                    DotFx.Muzzle(from, dir, 1.4f, tracer, muzzle);
                     tmp.Clear();
                     tmp.AddRange(Debris.All);
                     foreach (Debris o in tmp)
@@ -194,9 +198,21 @@ namespace ProjectN
                     return;
                 }
             }
-            bool execute = n.Gimmick == Gimmick.Execute && d.Hp01 <= n.V1;
-            GrayboxFx.Line(from, to, execute ? new Color(1f, 0.3f, 0.25f) : tracer, tracerWidth, n.Gimmick == Gimmick.Laser ? 0.08f : 0.05f);
-            if (d.Hit(execute ? 1e6f : n.Damage)) { st.AddModuleKill(); Forget(d); }
+            Vector3 aim = (to - from).normalized, skin = InterceptorFx.Skin(d, aim);
+            if (n.Gimmick == Gimmick.Laser)
+            {
+                // v157 광선 = 바깥 빛 + 흰 심 · 렌즈 섬광 · 지지는 자리 불티
+                DotFx.Beam(from, skin, 0.13f, tracer, 0.09f);
+                if (Time.time >= nextFx) { nextFx = Time.time + 0.09f; DotFx.Pop(from, 0.35f, tracer); DotFx.Spark(skin, -aim, 1.1f, tracer, 3, d.transform); }
+                if (Time.time >= nextHum) { nextHum = Time.time + 0.32f; Sfx.At("in.beam", from, 0.35f, 1.6f); }   // 초당 20발이라 소리는 띄엄띄엄
+            }
+            else
+            {
+                // v157 근접 방어 기관포 = 요격 속사포와 같은 총구 화염 · 예광탄 · 착탄 (예전 = 가는 선 하나 · 소리 없음)
+                InterceptorFx.Muzzle(FireStyle.Smg, muzzle, aim);
+                InterceptorFx.Tracer(FireStyle.Smg, from, skin, d, (shotFx++ & 1) == 0);
+            }
+            if (d.Hit(n.Damage)) { st.AddModuleKill(); Forget(d); }
             if (n.Gimmick == Gimmick.Splash) Blast(to, n.V1, n.Damage * n.V2, d, st);
         }
 
@@ -204,14 +220,14 @@ namespace ProjectN
         //  v106 hitEnemies = 적 함선도 맞음 (함재기 무장 · 크루즈 미사일). 정거장 포탑 폭발은 예전처럼 데브리·적 탄만
         public static void Blast(Vector3 at, float radius, float dmg, Debris skip, Station st, bool hitEnemies = false, bool cubes = true)
         {
-            if (cubes) GrayboxFx.Burst(at, radius * 0.4f, new Color(1f, 0.6f, 0.2f));   // v110 유인 포탑 폭발은 3D 폭발이 대신 (cubes = false)
+            if (cubes) DotFx.Boom(at, radius * 0.8f);   // v110 부르는 쪽이 폭발을 그리면 cubes = false
             tmp.Clear();
             tmp.AddRange(Debris.All);
             foreach (Debris o in tmp)
             {
                 if (o == null || o == skip || !o.Alive || (o.Kind == TargetKind.Enemy && !hitEnemies)) continue;
                 float rr = radius + (o.Kind == TargetKind.Enemy ? o.Size * 0.5f : 0f);   // 큰 적 = 몸 가장자리까지
-                if ((o.transform.position - at).sqrMagnitude > rr * rr) continue;
+                if (o.Hollow ? o.Gap(at) > radius : (o.transform.position - at).sqrMagnitude > rr * rr) continue;   // v217
                 if (o.Kind == TargetKind.Enemy ? o.HitFrom(dmg, at, null) : o.Hit(dmg)) st.AddModuleKill();
             }
         }
@@ -242,6 +258,7 @@ namespace ProjectN
                         {
                             if (d == null || d.Kind == TargetKind.Enemy || (d.transform.position - c).sqrMagnitude > r2) continue;
                             GrayboxFx.Zap(c, d.transform.position, fieldCol, 0.1f, 0.15f);
+                            DotFx.Spark(InterceptorFx.Skin(d, (d.transform.position - c).normalized), c - d.transform.position, 1.3f, fieldCol, 3);
                             if (d.Hit(d.Kind == TargetKind.Projectile ? 1e6f : n.V2)) st.AddModuleKill();   // 적 투사체는 터뜨림
                         }
                     }
@@ -261,7 +278,9 @@ namespace ProjectN
                         if (best != null)
                         {
                             nextFire = Time.time + n.V2;
-                            GrayboxFx.Line(c, best.transform.position, fieldCol, 0.1f, 0.1f);
+                            DotFx.Beam(c, best.transform.position, 0.16f, fieldCol, 0.14f);
+                            DotFx.Boom(best.transform.position, 1.2f, fieldCol);
+                            Sfx.At("hit.weak", best.transform.position, 0.5f, 1.8f);
                             if (best.Hit(1e6f)) st.AddModuleKill();
                         }
                     }
@@ -315,6 +334,7 @@ namespace ProjectN
         private Station st;
         public System.Action<Debris, bool> OnHit;
         public bool HitEnemies;   // v106 함재기 미사일·어뢰: 폭발이 적 함선도 맞힘
+        public float Small = 0.45f;   // v157 Heavy가 아닌 미사일의 이펙트 크기 배율 (방어 모듈 · 자동 함재기)
         public bool Heavy;        // v110 유인 포탑 미사일·로켓: 분사 불꽃 + 굵은 연기 꼬리 + 3D 폭발 (TurretFx)
         public float Speed = 70f, Agility = 160f;   // v120 유도 미사일 최고 속도 · 꺾는 가속 (ForwardSwept 요격 미사일 = 230 · 736)
         public float SmokeGap = 4f;                  // v120 Heavy 연기 뭉치 간격 (m) — 빠른 미사일은 넓게 (조각 한도)
@@ -324,7 +344,7 @@ namespace ProjectN
 
         private static GameObject Body(Vector3 from, Mesh mesh, Material[] mats, float scale)
         {
-            if (mesh == null) return GB.Prim(PrimitiveType.Cube, "Missile", null, from, new Vector3(0.25f, 0.25f, 0.8f), GB.Unlit(new Color(1f, 0.85f, 0.6f)), default, false);
+            if (mesh == null) { mesh = InterceptorFx.Body; mats = InterceptorFx.BodyMats; scale = 1f; }   // v157 예전 = 네모
             var go = new GameObject("Missile");
             go.transform.position = from;
             go.transform.localScale = Vector3.one * scale;
@@ -338,7 +358,7 @@ namespace ProjectN
         {
             GameObject go = Body(from, mesh, mats, scale);
             var m = go.AddComponent<Missile>();
-            m.target = d; m.lastPos = d.transform.position; m.dmg = damage; m.radius = blastRadius; m.splash = splashMul; m.st = station;
+            m.target = d; m.lastPos = d.AimFrom(from); m.dmg = damage; m.radius = blastRadius; m.splash = splashMul; m.st = station;
             if (life > 0f) m.life = life;   // v058 먼 표적 (유인 포탑 미사일: 거리 / 60 + 2초)
             m.vel = (dir.sqrMagnitude > 0.01f ? dir.normalized : (m.lastPos - from).normalized) * 25f;
             if (m.vel.sqrMagnitude > 0.01f) go.transform.rotation = Quaternion.LookRotation(m.vel);
@@ -358,20 +378,26 @@ namespace ProjectN
             return m;
         }
 
-        void Update()
+        // v184 쏜 사람을 기억 (나중에 터질 때 누구 피해인지)
+        private bool byMe, muted;
+        void Awake() { byMe = NetWorld.Mine; muted = NetWorld.Muted; }
+        void Update() { using (NetWorld.Me(byMe)) using (NetWorld.Mute(muted)) Step(); }
+        private void Step()
         {
             float dt = Time.deltaTime;
             life -= dt;
             age += dt;
             if (rocket) { RocketStep(dt); return; }
-            if (target != null) lastPos = target.transform.position;
+            if (target != null) lastPos = target.AimFrom(transform.position);   // v217 큰 배는 가운데 빈 곳이 아니라 남아 있는 선체로
             Vector3 to = lastPos - transform.position;
+            // v217 빙빙 돌지 않게: 1초가 지나도 표적이 옆·뒤에 있으면 점점 세게 꺾음
+            if (age > 1f && Vector3.Angle(vel, to) > 60f) Agility += Agility * 1.6f * dt;
             // v110 유인 포탑 미사일: 처음 0.25초는 튀어나간 방향으로 점화하며 가속 (떼 지어 퍼짐) → 그 뒤 표적으로 꺾음
             if (Heavy && age < 0.25f) vel = Vector3.MoveTowards(vel, vel.normalized * Speed, Agility * 1.375f * dt);
             else vel = Vector3.MoveTowards(vel, to.normalized * Speed, Agility * dt);
             Vector3 step = vel * dt;
             // v112 유인 포탑 미사일: 표적 선체 표면에 닿으면 그 자리에서 터짐 (예전엔 표적 중심까지 파고들어 큰 적은 선체 속에서 터져 안 보였음)
-            if (Heavy && target != null && step.sqrMagnitude > 1e-6f
+            if ((Heavy || target != null && target.Hollow) && target != null && step.sqrMagnitude > 1e-6f
                 && Physics.Raycast(transform.position, step.normalized, out RaycastHit sh, step.magnitude + 0.6f, GB.ShootMask, QueryTriggerInteraction.Ignore)
                 && sh.collider.GetComponentInParent<Debris>() == target)
             {
@@ -388,7 +414,7 @@ namespace ProjectN
             transform.position += step;
             if (vel.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(vel);
             if (Heavy) HeavyTrail(step.magnitude);
-            else if (Random.value < 0.5f) GrayboxFx.Puff(transform.position, -vel * 0.05f, 0.35f, new Color(0.7f, 0.7f, 0.72f), 0.4f);
+            else SmallTrail(step.magnitude);
         }
 
         private void RocketStep(float dt)
@@ -398,13 +424,10 @@ namespace ProjectN
             foreach (Debris o in Debris.All)
             {
                 if (o == null || !o.Threat) continue;
-                float rr = 3f + o.Size * 0.5f;
-                Vector3 q = o.transform.position;
-                Vector3 ab = step;
-                float tt = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(q - p0, ab) / ab.sqrMagnitude) : 0f;
-                if ((p0 + ab * tt - q).sqrMagnitude > rr * rr) continue;
+                float sl = step.magnitude;
+                if (!o.Brush(p0, sl > 1e-4f ? step / sl : transform.forward, sl, 3f, out Vector3 near, out float al)) continue;   // v217 큰 배 = 남아 있는 선체 곁
                 target = o;
-                lastPos = Heavy ? Surface(o, p0, p0 + ab * tt) : q;   // v112 표면에서 (예전 = 표적 중심)
+                lastPos = o.Hollow ? near : Heavy ? Surface(o, p0, p0 + step.normalized * al) : o.transform.position;   // v112 표면에서 (예전 = 표적 중심)
                 Detonate();
                 return;
             }
@@ -417,7 +440,18 @@ namespace ProjectN
             transform.position = p0 + step;
             transform.rotation = Quaternion.LookRotation(vel);
             if (Heavy) HeavyTrail(step.magnitude);
-            else if (Random.value < 0.7f) GrayboxFx.Puff(transform.position, -vel * 0.04f, 0.3f, new Color(0.75f, 0.72f, 0.7f), 0.35f);
+            else SmallTrail(step.magnitude);
+        }
+
+        // v157 작은 미사일: 같은 분사 불꽃·연기를 줄여서
+        private void SmallTrail(float moved)
+        {
+            Vector3 back = vel.sqrMagnitude > 1e-4f ? -vel.normalized : -transform.forward;
+            TurretFx.Begin(Small, 0.55f);
+            TurretFx.MissileFlame(transform.position + back * 0.55f, 1f);
+            smokeAt += moved;
+            if (smokeAt >= (FxPiece.Crowded ? 7f : 2.6f)) { smokeAt = 0f; TurretFx.MissileSmoke(transform.position, back, 1f); }
+            TurretFx.End();
         }
 
         // v110 분사 불꽃은 매 프레임 · 연기는 2.5m마다 한 뭉치 → v115 4m (붐비면 9m)
@@ -436,7 +470,7 @@ namespace ProjectN
         private static Vector3 Surface(Debris d, Vector3 from, Vector3 fallback)
         {
             if (d == null) return fallback;
-            Vector3 v = d.transform.position - from;
+            Vector3 v = d.AimFrom(from) - from;
             float m = v.magnitude;
             if (m < 0.05f) return fallback;
             v /= m;
@@ -450,16 +484,16 @@ namespace ProjectN
 
         private void Detonate()
         {
-            bool kill = target != null && target.Hit(dmg);
+            bool kill = target != null && target.HitAt(dmg, lastPos);   // v217 큰 배는 맞은 자리의 부위도 깎임
             if (kill && st != null) st.AddModuleKill();
-            if (st != null) TurretModule.Blast(lastPos, radius, dmg * splash, target, st, HitEnemies, !Heavy);
+            if (st != null) TurretModule.Blast(lastPos, radius, dmg * splash, target, st, HitEnemies, false);
             if (Heavy)
             {
                 // v110 3D 폭발 (불덩이 · 충격파 · 불티 · 연기 · 빛) + 큰 폭발음 (예전 2D 도트 폭발 그림 대신)
                 TurretFx.Explosion(lastPos, radius * 1.35f, rocket ? 1.2f : 1f, target);   // v112 맞은 적 번쩍
                 Sfx.At("mt.exp", lastPos, rocket ? 1f : 0.8f, Random.Range(0.9f, 1.1f));
             }
-            else if (rocket) { GrayboxFx.Burst(lastPos, 1.4f, new Color(1f, 0.6f, 0.3f)); PixelFx.Play(PixelFx.Explosion, lastPos, Vector3.zero, 0.035f * WeaponFx.Scale, null, 1f, 1f, Color.white); }
+            else InterceptorFx.Blast(lastPos, Mathf.Max(2.5f, radius), 0.8f);
             if (target != null) OnHit?.Invoke(target, kill);
             Destroy(gameObject);
         }
@@ -668,41 +702,37 @@ namespace ProjectN
         }
     }
 
-    // 궤도 추진기: 작동 중이면 노즐이 빛나고(깜빡임) 아래로 화염 스프라이트(4칸 애니메이션)를 뿜음 (궤도 유지 계산은 Station)
-    //  - 온도 3단계: Lv1~2 주황 · Lv3~4 노랑 · Lv5 하늘색 (노즐 발광도 같은 색). v016부터 레벨 5단계
-    //  - 레벨이 오를수록 화염이 굵고 길어짐. 판은 추진 축(아래)을 중심으로 카메라 쪽으로 돎
-    //  - v047 화염은 불투명(반투명 80% → 알파 잘라내기) + 노즐 아래 하늘색 점광원 (켜지면 주변 선체·모듈을 비춤, 화염과 같이 깜빡임)
+    // 궤도 추진기: 작동 중이면 노즐이 빛나고(깜빡임) 아래로 화염을 뿜음 (궤도 유지 계산은 Station)
+    //  - v157 화염 = 함재기 부스트와 같은 3D 점 디더 원뿔 (바깥 민트 · 안쪽 흰 심 · 충격파 별 셋 · 분사구 고리 + 흩어지는 빛 조각)
+    //    예전 = 카메라를 보는 2D 도트 그림 판 (위아래에서 보면 얇은 판이 드러났음). 색(민트·하늘색)과 크기·레벨마다 커지는 폭은 그대로
+    //  - 레벨이 오를수록 화염이 굵고 길어짐 · 노즐 아래 하늘색 점광원 (주변 선체·모듈을 비춤, 화염과 같이 깜빡임)
     public class ThrusterModule : MonoBehaviour
     {
-        // v030 화염 = 민트·하늘색 6칸(64×64) 고정, 노즐 발광도 하늘색 고정. 레벨은 크기만 (예전 증가폭의 1.5배)
-        private const float PixelSize = 0.08f;                       // 화염 1픽셀 = 8cm (칸 64px = 예전 32px 칸과 같은 5.12m, 화염 폭 32px ≈ 2.5m)
-        private const int Frames = 6, FramePx = 64;
+        private const float Radius = 0.95f, Length = 4.2f, Fps = 14f;
         private static readonly float[] WidthMul = { 1f, 1.105f, 1.21f, 1.315f, 1.42f };
         private static readonly float[] LengthMul = { 1f, 1.27f, 1.54f, 1.81f, 2.08f };
-        private const float Fps = 12f;
+        private static readonly Color Mint = new Color(0.36f, 0.95f, 0.92f, 0.95f), Core = new Color(0.9f, 1f, 1f), GlowCol = new Color(0.55f, 0.95f, 1f);
 
         private StationSection sec;
         private Material nozzle;          // 이 추진기 전용 노즐 재질 (발광 맵 바꾸기·깜빡임)
-        private Transform flame;
-        private MeshRenderer flameR;
-        private Material flameMat;        // 이 추진기 전용 화염 재질 (애니메이션 칸)
-        private int shownLevel = -1, frame = -1;
-        private float phase, flickW = 1f, flickL = 1f;
+        private Transform flame, outer, core, ring;
+        private readonly Transform[] dia = new Transform[3];
+        private Renderer[] rs;
+        private int shownLevel = -1;
+        private float nextStep, nextBit;
         private Light glow;
-        private static readonly Color GlowCol = new Color(0.55f, 0.95f, 1f);
 
-        public void Init(StationSection s, Material nozzleMat, Transform flameT, MeshRenderer flameRenderer)
+        public void Init(StationSection s, Material nozzleMat, Transform flameT)
         {
             sec = s;
             nozzle = nozzleMat;
             flame = flameT;
-            flameR = flameRenderer;
-            // v059 가장자리(짙은 청록 두 겹)만 반투명한 화염 (thruster_flame_mint_soft) — 잘라내기 불투명이라 바깥 짙은 띠가 검은 테두리처럼 보이던 것. 가운데 밝은 곳은 그대로 불투명
-            Texture2D soft = Resources.Load<Texture2D>("Hull/thruster_flame_mint_soft");
-            flameMat = soft != null ? GB.AlphaUnlit(soft, Color.white) : GB.CutoutUnlit(Hull.Tex(Hull.Skin.FlameMint), Color.white);
-            flameMat.SetTextureScale("_BaseMap", new Vector2(1f / Frames, 1f));
-            flameR.sharedMaterial = flameMat;
-            phase = Random.value * Frames / Fps;   // 추진기마다 칸이 엇갈리게
+            var list = new List<Renderer>();
+            outer = Part("FlameOuter", Afterburner.Cone, Mint, list);
+            core = Part("FlameCore", Afterburner.Cone, Core, list);
+            ring = Part("FlameRing", FxKit.Ring, Core, list);
+            for (int i = 0; i < 3; i++) dia[i] = Part("FlameDiamond", FxKit.Star, Color.white, list);
+            rs = list.ToArray();
             glow = new GameObject("FlameLight").AddComponent<Light>();
             glow.transform.SetParent(transform, false);
             glow.transform.position = flame.position + Vector3.down * 1.2f;
@@ -713,11 +743,22 @@ namespace ProjectN
             glow.shadows = LightShadows.None;
         }
 
-        void OnDestroy()
+        private Transform Part(string n, Mesh m, Color c, List<Renderer> list)
         {
-            if (nozzle != null) Destroy(nozzle);
-            if (flameMat != null) Destroy(flameMat);
+            var go = new GameObject(n);
+            go.transform.SetParent(flame, false);
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            go.AddComponent<NoTint>();
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = DotFx.Glow(c);
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.enabled = false;
+            list.Add(mr);
+            return go.transform;
         }
+
+        void OnDestroy() { if (nozzle != null) Destroy(nozzle); }
 
         void Update()
         {
@@ -728,39 +769,34 @@ namespace ProjectN
                 shownLevel = sec.Level;
                 nozzle.SetTexture("_EmissionMap", Hull.Tex(Hull.Skin.NozzleGlowBlue));
                 nozzle.SetTexture("_BaseMap", Hull.Tex(Hull.Skin.HexNozzle, 3));   // v030 분사구는 하늘색 단계 텍스처로 고정
-                frame = -1;
             }
             nozzle.SetColor("_EmissionColor", Color.white * (on ? Random.Range(1.5f, 2.2f) : 0f));
-            flameR.enabled = on;
+            foreach (Renderer r in rs) if (r != null) r.enabled = on;
             if (glow != null) glow.enabled = on;
-            if (!on) return;
+            if (!on || Time.time < nextStep) return;
+            nextStep = Time.time + 1f / Fps;   // 초당 14칸으로 뚝뚝 떨림 (예전 그림 애니메이션과 비슷한 박자)
 
-            int f = Mathf.FloorToInt((Time.time + phase) * Fps) % Frames;
-            if (f != frame)
-            {
-                frame = f;
-                flameMat.SetTextureOffset("_BaseMap", new Vector2(f / (float)Frames, 0f));
-                flickW = Random.Range(0.96f, 1.04f);
-                flickL = Random.Range(0.93f, 1.07f);
-            }
             int i = Mathf.Clamp(shownLevel, 1, WidthMul.Length) - 1;
-            float size = FramePx * PixelSize;
-            flame.localScale = new Vector3(size * WidthMul[i] * flickW, size * LengthMul[i] * flickL, 1f);
+            flame.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+            float w = Radius * WidthMul[i] * Random.Range(0.95f, 1.05f), len = Length * LengthMul[i] * Random.Range(0.9f, 1.1f), cl = len * 0.5f * Random.Range(0.92f, 1.08f);
+            outer.localScale = new Vector3(w, w, len);
+            core.localScale = new Vector3(w * 0.55f, w * 0.55f, cl);
+            ring.localScale = Vector3.one * w * 1.12f;
+            for (int k = 0; k < 3; k++)
+            {
+                dia[k].localPosition = new Vector3(0f, 0f, cl * (0.3f + 0.28f * k));
+                dia[k].localScale = Vector3.one * (w * (1.35f - 0.3f * k) * Random.Range(0.85f, 1.1f));
+                dia[k].localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 90f));
+            }
             if (glow != null)
             {
-                glow.intensity = 4f * WidthMul[i] * flickL;
+                glow.intensity = 4f * WidthMul[i] * Random.Range(0.93f, 1.07f);
                 glow.range = 10f + 3f * LengthMul[i];
             }
-        }
-
-        // 화염 판을 추진 축(세상 위아래) 둘레로 돌려 카메라를 보게
-        void LateUpdate()
-        {
-            if (flame == null || !flameR.enabled) return;
-            Camera c = Camera.main;
-            if (c == null) return;
-            Vector3 flat = Vector3.ProjectOnPlane(c.transform.position - flame.position, Vector3.up);
-            if (flat.sqrMagnitude > 1e-4f) flame.rotation = Quaternion.LookRotation(flat, Vector3.up);
+            if (Time.time < nextBit || FxPiece.Crowded) return;
+            nextBit = Time.time + 0.14f;
+            Vector3 p = flame.position + Vector3.down * len * Random.Range(0.3f, 0.7f) + (Vector3)(Random.insideUnitCircle * w * 0.4f);
+            FxPiece.Spawn(FxKit.Ico, FxKit.AddSoft, p, Random.rotation, Vector3.one * FxKit.S(p, 0.3f, 2f), Vector3.one * FxKit.S(p, 0.08f, 1f), Core, new Color(Mint.r * 0.4f, Mint.g * 0.6f, Mint.b * 0.7f, 0f), 0.4f)?.Move(Vector3.down * 7f + Random.insideUnitSphere * 0.8f);
         }
     }
 }

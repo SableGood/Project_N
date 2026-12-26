@@ -43,7 +43,12 @@ namespace ProjectN
         private static bool ps1Tried;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { ps1Mat = ps1Ui = null; ps1Tried = false; }
+        private static void ResetStatics() { ps1Mat = ps1Ui = null; ps1Tried = false; BackOffset = Vector3.zero; BackFar = 0f; }
+
+        // v138 배경 카메라만 옮기는 양 (메인 메뉴: 정거장 화면은 그대로 두고 해왕성을 멀리서 본 둥근 모습으로) · 하늘·별은 같이 따라감
+        public static Vector3 BackOffset;
+        public static float BackFar;   // v209 배경 카메라의 먼 끝 (0 = 기본) · 게임 모드 선택 화면은 해왕성을 아주 멀리 둠
+        private const float BackFar0 = 26000f;   // v086 해왕성 2배 · 고리(반지름 ~10.6km)까지
         private Color space;
         private readonly System.Collections.Generic.Dictionary<int, RenderTexture> pool = new System.Collections.Generic.Dictionary<int, RenderTexture>();
         private int poolW, poolH, poolMsaa, lastW, lastH;
@@ -74,7 +79,7 @@ namespace ProjectN
             bdCam.allowHDR = false;
             bdCam.allowMSAA = false;
             bdCam.nearClipPlane = 1f;
-            bdCam.farClipPlane = 26000f;   // v086 해왕성 2배 · 고리(반지름 ~10.6km)까지
+            bdCam.farClipPlane = BackFar0;
             bdCam.enabled = false;
             lastW = Screen.width;
             lastH = Screen.height;
@@ -115,8 +120,10 @@ namespace ProjectN
         void LateUpdate()
         {
             if (!bdCam.enabled) return;
-            bdCam.transform.SetPositionAndRotation(transform.position, transform.rotation);
+            bdCam.transform.SetPositionAndRotation(transform.position + BackOffset, transform.rotation);
             bdCam.fieldOfView = cam.fieldOfView;
+            float far = BackFar > 0f ? BackFar : BackFar0;
+            if (bdCam.farClipPlane != far) { bdCam.farClipPlane = far; bdCam.nearClipPlane = BackFar > 0f ? 100f : 1f; }   // 멀리 볼 땐 가까운 끝도 밀어 깊이가 겹치지 않게 (구름층 14m)
         }
 
         // 정거장 RT 묶음: 화면비 · MSAA가 같으면 그대로

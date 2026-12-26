@@ -13,6 +13,7 @@ namespace ProjectN
         private readonly Dictionary<int, Transform> slotMuzzle = new Dictionary<int, Transform>();   // v101 무장 칸 → 총구
         private readonly List<Light> lights = new List<Light>();
         private Vector3 eyeLocal = new Vector3(0f, 1f, 3f);
+        private bool hasGlass;
         private Vector3 size = Vector3.one * 10f;
         private float thrust = -1f, turYaw, turEl, bay = -1f;
         private readonly List<Vector4> nozzles = new List<Vector4>();
@@ -24,6 +25,7 @@ namespace ProjectN
         // v103 고유 스킬용
         private readonly Dictionary<string, GameObject> parts = new Dictionary<string, GameObject>();
         private readonly List<Transform> nacelles = new List<Transform>();   // Drift 가변 추진기 (앵커 = 아래로 90°)
+        private Material shieldMat;
         private Transform shield;                                            // Drift 앵커 정면 방어막
         private float nacelleT = -1f;
         public GameObject Part(string name) => parts.TryGetValue(name, out GameObject g) ? g : null;
@@ -32,6 +34,7 @@ namespace ProjectN
 
         public override float Radius => Mathf.Clamp(Mathf.Max(size.x, size.z) * 0.32f, 3.5f, 6f);
         public override Vector3 Eye => transform.TransformPoint(eyeLocal);
+        public override bool PilotVisible => hasGlass;
         public Vector3 Size => size;
         // v121 정거장 충돌 상자 = 모델 크기 (모델은 가운데 정렬) × 조금 안으로
         protected override void EnsureHull()
@@ -63,6 +66,7 @@ namespace ProjectN
             foreach (GameObject p in ps) parts[p.name] = p;
             // 조종석: 캐노피 유리 가운데에서 0.25m 아래
             GameObject glass = ps.Find(p => p.name.Contains("CanopyGlass"));
+            hasGlass = glass != null;
             if (glass != null) eyeLocal = LocalBounds(glass).center - Vector3.up * 0.25f;
             // 무장 칸 부품 → 총구 (앞끝 가운데)
             for (int si = 0; si < Def.Slots.Length; si++)
@@ -221,12 +225,23 @@ namespace ProjectN
             if (shield == null)
             {
                 if (a <= 0.01f) return;
-                GameObject q = GB.Prim(PrimitiveType.Quad, "AnchorShield", transform, new Vector3(0f, 0f, size.z * 0.62f), Vector3.one * (size.x * 0.95f), GB.Additive(Texture2D.whiteTexture, new Color(0.25f, 0.8f, 1f, 1f)), default, false);
-                shield = q.transform;
+                // v157 가운데 성기고 테두리가 밝은 각진 방패 (예전 = 단색 네모 판)
+                shield = new GameObject("AnchorShield").transform;
+                shield.SetParent(transform, false);
+                shield.localPosition = new Vector3(0f, 0f, size.z * 0.62f);
+                shield.gameObject.AddComponent<MeshFilter>().sharedMesh = DotFx.Cap;
+                shield.gameObject.AddComponent<NoTint>();
+                var sr = shield.gameObject.AddComponent<MeshRenderer>();
+                shieldMat = DotFx.Film(null, true);
+                sr.sharedMaterial = shieldMat;
+                sr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                sr.receiveShadows = false;
             }
-            shield.gameObject.SetActive(a > 0.01f);
-            Renderer r = shield.GetComponent<Renderer>();
-            if (r != null) r.material.SetColor("_BaseColor", new Color(0.25f, 0.8f, 1f) * (0.25f * a * (0.85f + 0.15f * Mathf.Sin(Time.time * 6f))));
+            bool on = a > 0.01f;
+            shield.gameObject.SetActive(on);
+            if (!on) return;
+            shield.localScale = Vector3.one * (size.x * 0.55f * Mathf.Lerp(0.6f, 1f, a));   // 펼쳐지며 커짐
+            shieldMat.SetColor("_Color", new Color(0.3f, 0.85f, 1f, a * (0.62f + 0.1f * Mathf.Sin(Time.time * 6f))));
         }
 
         public override void StowTurret(float dt) { if (TurretYaw != null) AimTurret(TurretYaw.position + transform.forward * 100f, dt); }

@@ -12,7 +12,7 @@ namespace ProjectN
     public class ArmoryModule : MonoBehaviour
     {
         public static ArmoryModule Open { get; private set; }
-        public static int Tab;   // 0 장비 · 1 강화
+        public static int Tab;   // v142 0 무기 · 1 소모품 · 2 강화
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Open = null; Tab = 0; }
@@ -64,21 +64,14 @@ namespace ProjectN
         public static List<Entry> Entries(Station st)
         {
             var list = new List<Entry>();
-            if (Tab == 0)
+            if (Tab == 0) return list;   // v142 무기 = 그림 칸 (GrayboxHUD.Field · PutWeapon)
+            if (Tab == 1)
             {
-                for (int i = 0; i < WeaponDefs.All.Length && i < Upgrades.WeaponCost.Length; i++)
-                {
-                    if (Upgrades.WeaponCost[i] <= 0) continue;
-                    int wi = i;
-                    WeaponDef w = WeaponDefs.All[i];
-                    string why = Upgrades.WeaponBlock(st, i);
-                    list.Add(new Entry { Name = $"{w.Name} ({w.Role})", Info = $"숫자 {i + 1}로 꺼냄 · 피해 {w.Damage:0}{(w.Pellets > 1 ? $"×{w.Pellets}" : "")} · 사거리 {w.Range:0}m", Price = $"He-3 {Upgrades.ShopPrice(Upgrades.WeaponCost[i])}", Why = why, Can = why == null, Buy = () => Upgrades.BuyWeapon(st, wi), Model = w.Code });
-                }
                 for (int i = 0; i < Upgrades.ConsName.Length; i++)
                 {
                     int ci = i;
                     string why = Upgrades.ConsBlock(st, i);
-                    list.Add(new Entry { Name = $"{Upgrades.ConsName[i]}  {Upgrades.ConsCount(i)}/{Upgrades.ConsMax[i]}", Info = $"{7 + i}로 씀 · {Upgrades.ConsDesc[i]}", Price = $"He-3 {Upgrades.ShopPrice(Upgrades.ConsCost[i])}", Why = why, Can = why == null, Buy = () => Upgrades.BuyCons(st, ci) });
+                    list.Add(new Entry { Name = $"{Upgrades.ConsName[i]}  {Upgrades.ConsCount(i)}/{Upgrades.ConsMax[i]}", Info = $"[{3 + i}] {Upgrades.ConsDesc[i]}", Price = $"He-3 {Upgrades.ShopPrice(Upgrades.ConsCost[i])}", Why = why, Can = why == null, Buy = () => Upgrades.BuyCons(st, ci) });
                 }
             }
             else
@@ -89,7 +82,7 @@ namespace ProjectN
                     int lv = Upgrades.Lv(u.Code);
                     bool max = lv >= u.Max;
                     bool can = Upgrades.CanBuy(st, u, out string why);
-                    list.Add(new Entry { Name = $"{u.Name}  {lv}/{u.Max}", Info = max ? u.Effect[u.Max - 1] : $"다음: {u.Effect[lv]} · {u.Desc}", Price = max ? "최고" : $"He-3 {Upgrades.CostOf(u, lv)}", Why = max ? "최고" : why, Can = can, Buy = () => Upgrades.Buy(st, u2) });
+                    list.Add(new Entry { Name = $"{u.Name}  {lv}/{u.Max}", Info = max ? u.Effect[u.Max - 1] : "다음  " + u.Effect[lv] + (u.Effect[lv].Contains(u.Desc.Split(' ')[0]) ? "" : " · " + u.Desc), Price = max ? "최고" : $"He-3 {Upgrades.CostOf(u, lv)}", Why = max ? "최고" : why, Can = can, Buy = () => Upgrades.Buy(st, u2) });
                 }
             }
             return list;
@@ -121,10 +114,34 @@ namespace ProjectN
             if (Open != this) return;
             if (p == null || !p.Eva || p.Reeling || !Usable || (p.transform.position - sec.Center).sqrMagnitude > CloseRange * CloseRange) { Close(); return; }
             if (GrayboxHUD.Paused) return;
-            if (GB.Pressed(Key.Tab)) { Tab = 1 - Tab; Focus = -1; Sfx.Play("ui.click"); }
+            if (GB.Pressed(Key.Tab)) { Tab = (Tab + 1) % 3; Focus = -1; Sfx.Play("ui.click"); }
+            if (Tab == 0)   // v142 1·2 = 고른 무기를 그 칸에
+            {
+                for (int i = 0; i < Loadout.Slots; i++)
+                    if (Focus >= 0 && GB.Pressed((Key)((int)Key.Digit1 + i))) PutWeapon(i, Focus);
+                return;
+            }
             List<Entry> items = Entries(sec.Station);
             for (int i = 0; i < items.Count && i < 9; i++)
                 if (GB.Pressed((Key)((int)Key.Digit1 + i))) { Focus = i; TryBuy(items[i]); }
+        }
+
+        // v142 무기 weapon을 slot 칸에 (안 가졌으면 사서) · 가진 것끼리는 공짜로 바꿈
+        public static bool PutWeapon(int slot, int weapon)
+        {
+            ArmoryModule am = Open;
+            if (am == null || Loadout.Now(slot) == weapon) return false;
+            Station st = am.sec.Station;
+            if (!Upgrades.Owns(weapon))
+            {
+                string why = Upgrades.WeaponBlock(st, weapon);
+                if (why != null || !Upgrades.BuyWeapon(st, weapon)) { Alerts.Push($"{WeaponDefs.All[weapon].Name}: {why}", new Color(1f, 0.6f, 0.4f), 1.8f); Sfx.Play("ui.deny"); return false; }
+                am.pulse = 1f;
+                if (am.rig.kiosk != null) GrayboxFx.Burst(am.rig.kiosk.position, 1f, ModuleFactory.ArmoryCol);
+            }
+            Loadout.SetNow(slot, weapon);
+            Sfx.Play("fp.draw");
+            return true;
         }
 
         // v069 상점 창 버튼·숫자 키 공통
@@ -162,7 +179,7 @@ namespace ProjectN
         public static DomeShieldModule Up { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { Up = null; domeMesh = null; domeTex = null; bandMesh = null; bandTex = null; }
+        private static void ResetStatics() { Up = null; domeMesh = null; bandMesh = null; }
 
         public const float Drop = 5.5f, MinR = 42f, RegenDelay = 3f, RaiseTime = 1.4f, Restart = 0.3f;   // v066 반지름 42m 고정 · 붕괴 뒤 재전개 = Def.Range (18/15/12초)
         public const float OverCd = 45f, OverTime = 5f, OverPower = 60f, OverAbsorb = 0.95f;   // v066 능동 과충전
@@ -175,7 +192,6 @@ namespace ProjectN
         private LineRenderer rim, beam;
         private MaterialPropertyBlock mpb;
         private static Mesh domeMesh, bandMesh;
-        private static Texture2D domeTex, bandTex;
         private Material bandMat;   // v069 가장자리 띠: 적도(반경 테두리)에서 진하고 꼭대기로 갈수록 옅게
 
         public float Shield01 => cap > 0f ? Mathf.Clamp01(hp / cap) : 0f;
@@ -194,6 +210,7 @@ namespace ProjectN
         public bool Overcharge()
         {
             if (OverBlock != null) return false;
+            if (Net.Ask(NetCmd.Over, sec.Slot)) return true;   // v184
             overUntil = Time.time + OverTime;
             overReadyAt = Time.time + OverCd;
             flash = 1f;
@@ -208,6 +225,20 @@ namespace ProjectN
             rig = r;
             cap = hp = s.Def.Stat[0];
             mpb = new MaterialPropertyBlock();
+        }
+
+        // v183 방벽 세기 · 과충전 · 붕괴는 방장 것
+        public void NetWrite(System.IO.BinaryWriter w) { w.Write((byte)Mathf.CeilToInt(Shield01 * 255f)); w.Write((byte)Mathf.CeilToInt(Mathf.Min(25f, OverLeft) * 10f)); w.Write((byte)Mathf.CeilToInt(Mathf.Min(250f, OverReadyIn))); w.Write((byte)Mathf.CeilToInt(Mathf.Min(25f, BrokenLeft) * 10f)); }
+        public static Vector4 NetRead(System.IO.BinaryReader r) => new Vector4(r.ReadByte() / 255f, r.ReadByte() * 0.1f, r.ReadByte(), r.ReadByte() * 0.1f);
+        public void NetApply(Vector4 v)
+        {
+            float now = Time.time;
+            if (v.w > 0.3f && BrokenLeft <= 0f && Up == this) { Break(); }
+            hp = cap * v.x;
+            brokenUntil = v.w > 0f ? now + v.w : -99f;
+            if (v.y > 0f && !Overcharged) { flash = 1f; if (rig.emitter != null) Sfx.At("mt.charge", rig.emitter.position, 1f, 1.2f); }
+            overUntil = v.y > 0f ? now + v.y : -99f;
+            overReadyAt = now + v.z;
         }
 
         void Update()
@@ -283,7 +314,7 @@ namespace ProjectN
         {
             if (Up != this) return;
             if (Overcharged) dmg *= 1f - OverAbsorb;   // v066
-            hp -= dmg;
+            if (!NetWorld.Guest) hp -= dmg;
             lastHit = Time.time;
             flash = Mathf.Min(1f, flash + 0.35f + dmg * 0.004f);
             Color col = Color.Lerp(Weak, ModuleFactory.DomeCol, Shield01);
@@ -291,9 +322,9 @@ namespace ProjectN
             {
                 nextFx = Time.time + 0.05f;
                 GrayboxFx.Ring(p, (p - Center).normalized, Mathf.Clamp(2f + dmg * 0.04f, 2f, 7f), col, 0.25f, 0.4f);
-                GrayboxFx.Burst(p, 0.6f, col);
+                DotFx.Flash(p, Mathf.Clamp(1.2f + dmg * 0.02f, 1.2f, 4f), col);
             }
-            if (Time.time >= nextSfx) { nextSfx = Time.time + 0.08f; Sfx.At("st.hit", p, 0.6f, 1.6f); }
+            if (Time.time >= nextSfx) { nextSfx = Time.time + 0.08f; Sfx.At("st.hit", p, 0.6f, 1.4f); }
             if (hp <= 0f) Break();
         }
 
@@ -308,13 +339,22 @@ namespace ProjectN
             {
                 Vector3 n = Random.onUnitSphere;
                 n.y = Mathf.Abs(n.y);
-                GrayboxFx.Burst(c + n * R, 2.5f, ModuleFactory.DomeCol);
+                DotFx.Boom(c + n * R, 4f, ModuleFactory.DomeCol);
             }
             Sfx.At("exp.mid", rig.emitter != null ? rig.emitter.position : c, 1f, 0.7f);
             Alerts.Push($"위상 방벽 붕괴 · {bt:0}초 뒤 재전개", new Color(1f, 0.45f, 0.35f), 2.5f);
         }
 
         private static float Smooth(float x) => x * x * (3f - 2f * x);
+        private static float rr0(Vector3 c, Camera cm) => Vector3.Distance(cm.transform.position, c);
+
+        // v211 점 디더 없는 아주 옅은 더하기 막 (FxGlow _Raw)
+        private static Material Thin()
+        {
+            Material m = DotFx.Film(null);
+            m.SetFloat("_Raw", 1f);
+            return m;
+        }
 
         private void Visual(float now)
         {
@@ -338,10 +378,12 @@ namespace ProjectN
             dome.SetActive(true);
             dome.transform.position = c;
             dome.transform.localScale = Vector3.one * R * e;
-            float a = (0.12f + 0.03f * Mathf.Sin(now * 2.2f) + flash * 0.5f) * e;   // v069 가운데(꼭대기)는 조금 더 옅게
-            domeMat.SetColor("_BaseColor", new Color(col.r * a, col.g * a, col.b * a, 1f));
-            float ba = (0.85f + 0.15f * Mathf.Sin(now * 2.2f) + flash) * e;
-            bandMat.SetColor("_BaseColor", new Color(col.r * ba, col.g * ba, col.b * ba, 1f));
+            // v211 눈이 아프다는 의견 (사용자 12-26): 점 띠 → 가는 선 · 평소엔 겨우 보일 만큼 · 맞을 때만 잠깐 또렷하게 · 돔 안에서 볼 땐 더 옅게
+            Camera cm = Camera.main;
+            float inside = cm != null ? Mathf.Clamp01((rr0(c, cm) - R * 0.8f) / (R * 0.4f)) : 1f;   // 0 = 안 · 1 = 밖
+            float a = (Mathf.Lerp(0.03f, 0.08f, inside) + flash * 0.22f) * e;
+            domeMat.SetColor("_Color", new Color(col.r, col.g, col.b, a));
+            bandMat.SetColor("_Color", new Color(col.r, col.g, col.b, (Mathf.Lerp(0.04f, 0.08f, inside) + flash * 0.12f) * e));
             rim.enabled = beam.enabled = true;
             const int N = 72;
             float rr = R * e;
@@ -350,7 +392,7 @@ namespace ProjectN
                 float ang = i * Mathf.PI * 2f / N;
                 rim.SetPosition(i, c + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * rr);
             }
-            Color rc = col * (0.7f + flash);
+            Color rc = col * (Mathf.Lerp(0.16f, 0.28f, inside) + flash * 0.5f);
             rc.a = e;
             rim.startColor = rim.endColor = rc;
             if (rig.emitter != null)
@@ -365,24 +407,20 @@ namespace ProjectN
 
         private void Build()
         {
-            if (domeMesh == null) domeMesh = GeoDome(3);
-            if (domeTex == null) domeTex = TriTex();
+            if (domeMesh == null) domeMesh = GeoDome(2);
             dome = new GameObject("PhaseDome");
             dome.AddComponent<MeshFilter>().sharedMesh = domeMesh;
-            domeMat = GB.Additive(domeTex, ModuleFactory.DomeCol);
-            domeMat.SetFloat("_Cull", 0f);
+            domeMat = Thin();
             var mr = dome.AddComponent<MeshRenderer>();
             mr.sharedMaterial = domeMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            // v069 가장자리 띠 (돔 자식: 같이 커짐)
+            // v069 가장자리 (돔 자식: 같이 커짐)
             if (bandMesh == null) bandMesh = BandMesh();
-            if (bandTex == null) bandTex = BandTex();
             var band = new GameObject("PhaseDomeEdge");
             band.transform.SetParent(dome.transform, false);
             band.AddComponent<MeshFilter>().sharedMesh = bandMesh;
-            bandMat = GB.Additive(bandTex, ModuleFactory.DomeCol);
-            bandMat.SetFloat("_Cull", 0f);
+            bandMat = Thin();
             var br = band.AddComponent<MeshRenderer>();
             br.sharedMaterial = bandMat;
             br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -391,13 +429,13 @@ namespace ProjectN
             rim.useWorldSpace = true;
             rim.loop = true;
             rim.positionCount = 72;
-            rim.startWidth = rim.endWidth = 1.1f;   // v069 0.6 → 1.1 (반경이 잘 보이게)
+            rim.startWidth = rim.endWidth = 0.35f;   // v211 1.1 → 0.35
             BeamTex.Apply(rim, BeamTex.Style.Soft, ModuleFactory.DomeCol);
             beam = new GameObject("PhaseDomeBeam").AddComponent<LineRenderer>();
             beam.useWorldSpace = true;
             beam.positionCount = 2;
-            beam.startWidth = 0.5f;
-            beam.endWidth = 0.9f;
+            beam.startWidth = 0.22f;
+            beam.endWidth = 0.12f;
             BeamTex.Apply(beam, BeamTex.Style.Beam, ModuleFactory.DomeCol, 2f, 3f);
             foreach (LineRenderer lr in new[] { rim, beam })
             {
@@ -406,22 +444,22 @@ namespace ProjectN
             }
         }
 
-        // v069 가장자리 띠: 반구 아래쪽 (위도 0~55°), v = 위도 비율
+        // v211 가장자리 막: 적도에서 위로 7°까지만 옅게 (예전 = 55°까지 점이 깔림)
         private static Mesh BandMesh()
         {
-            const int Seg = 96, Rows = 12;
-            const float MaxLat = 55f;
+            const int Seg = 72, Rows = 4;
+            const float MaxLat = 7f;
             var v = new List<Vector3>();
-            var uv = new List<Vector2>();
+            var c = new List<Color>();
             var idx = new List<int>();
             for (int r = 0; r <= Rows; r++)
             {
-                float lat = MaxLat * r / Rows * Mathf.Deg2Rad, y = Mathf.Sin(lat), cr = Mathf.Cos(lat);
+                float t = r / (float)Rows, lat = MaxLat * t * Mathf.Deg2Rad, y = Mathf.Sin(lat), cr = Mathf.Cos(lat);
                 for (int s = 0; s <= Seg; s++)
                 {
                     float ang = s * Mathf.PI * 2f / Seg;
-                    v.Add(new Vector3(Mathf.Cos(ang) * cr, y, Mathf.Sin(ang) * cr) * 1.004f);
-                    uv.Add(new Vector2(s / (float)Seg, r / (float)Rows));
+                    v.Add(new Vector3(Mathf.Cos(ang) * cr, y, Mathf.Sin(ang) * cr));
+                    c.Add(new Color(1f, 1f, 1f, (1f - t) * (1f - t)));
                 }
             }
             for (int r = 0; r < Rows; r++)
@@ -432,30 +470,13 @@ namespace ProjectN
                 }
             var m = new Mesh { name = "PhaseDomeEdge" };
             m.SetVertices(v);
-            m.SetUVs(0, uv);
+            m.SetColors(c);
             m.SetTriangles(idx, 0);
-            m.RecalculateNormals();
+            m.RecalculateBounds();
             return m;
         }
 
-        // 아래(적도)가 밝고 위로 갈수록 사라지는 띠 (더하기 섞기: 밝기 = 색)
-        private static Texture2D BandTex()
-        {
-            const int H = 64;
-            var tex = new Texture2D(2, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PhaseDomeEdge" };
-            var px = new Color32[2 * H];
-            for (int y = 0; y < H; y++)
-            {
-                float t = y / (H - 1f), k = Mathf.Pow(1f - t, 2.2f) * 0.55f + (t < 0.04f ? 0.4f : 0f);
-                byte b = (byte)Mathf.RoundToInt(Mathf.Clamp01(k) * 255f);
-                px[y * 2] = px[y * 2 + 1] = new Color32(b, b, b, b);
-            }
-            tex.SetPixels32(px);
-            tex.Apply();
-            return tex;
-        }
-
-        // 측지 돔 (정이십면체를 n번 쪼갠 위 반구, 반지름 1): 삼각형마다 따로 꼭짓점 · UV = 삼각형 테두리 그림. 적도 아래로 걸친 꼭짓점은 적도로 올림
+        // 측지 돔 (정이십면체를 n번 쪼갠 위 반구, 반지름 1) · v211 면이 아니라 모서리만 한 점 굵기 선으로 (예전 = 모서리마다 굵은 점 띠). 적도 아래로 걸친 꼭짓점은 적도로 올림
         private static Mesh GeoDome(int n)
         {
             float t = (1f + Mathf.Sqrt(5f)) * 0.5f;
@@ -480,49 +501,27 @@ namespace ProjectN
                 tris = next;
             }
             var v = new List<Vector3>();
-            var uv = new List<Vector2>();
             var idx = new List<int>();
-            Vector2[] tuv = { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0.866f) };
+            var done = new HashSet<Vector3>();   // 이웃한 두 삼각형이 같은 모서리를 두 번 그리지 않게 (가운데 자리로 구별)
             for (int i = 0; i < tris.Count; i += 3)
             {
                 if (Mathf.Max(tris[i].y, Mathf.Max(tris[i + 1].y, tris[i + 2].y)) <= 0.001f) continue;
                 for (int q = 0; q < 3; q++)
                 {
-                    Vector3 w = tris[i + q];
-                    if (w.y < 0f) w = new Vector3(w.x, 0f, w.z).normalized;
-                    idx.Add(v.Count);
-                    v.Add(w);
-                    uv.Add(tuv[q]);
+                    Vector3 a = Up0(tris[i + q]), b = Up0(tris[i + (q + 1) % 3]), mid = (a + b) * 0.5f;
+                    if (a.y + b.y < 0.002f) continue;   // 적도 = 테두리 선이 따로 있음
+                    if (!done.Add(new Vector3(Mathf.Round(mid.x * 1000f), Mathf.Round(mid.y * 1000f), Mathf.Round(mid.z * 1000f)))) continue;
+                    idx.Add(v.Count); v.Add(a);
+                    idx.Add(v.Count); v.Add(b);
                 }
             }
             var m = new Mesh { name = "PhaseDome" };
             m.SetVertices(v);
-            m.SetUVs(0, uv);
-            m.SetTriangles(idx, 0);
-            m.RecalculateNormals();
+            m.SetIndices(idx, MeshTopology.Lines, 0);
             m.bounds = new Bounds(Vector3.up * 0.5f, new Vector3(2f, 1f, 2f));
             return m;
         }
-
-        // 삼각형 테두리 (더하기 섞기라 밝기 = 색): 테두리 밝게 · 안쪽 옅게
-        private static Texture2D TriTex()
-        {
-            const int N = 64;
-            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PhaseDomeTri" };
-            var px = new Color32[N * N];
-            for (int y = 0; y < N; y++)
-                for (int x = 0; x < N; x++)
-                {
-                    float u = (x + 0.5f) / N, w = (y + 0.5f) / N;
-                    float d = Mathf.Min(w, Mathf.Min(0.866f * u - 0.5f * w, 0.866f * (1f - u) - 0.5f * w));
-                    float a = d < 0f ? 0f : d < 0.03f ? 1f : d < 0.07f ? 0.35f : 0.07f;
-                    byte b = (byte)(a * 255f);
-                    px[y * N + x] = new Color32(b, b, b, 255);
-                }
-            tex.SetPixels32(px);
-            tex.Apply(true, true);
-            return tex;
-        }
+        private static Vector3 Up0(Vector3 w) => w.y < 0f ? new Vector3(w.x, 0f, w.z).normalized : w;
 
         void OnDestroy()
         {
@@ -647,7 +646,7 @@ namespace ProjectN
                         d.st = DS.Launch;
                         d.timer = 0f;
                         d.idle = 0f;
-                        Sfx.At("hero.launch", rack, 0.35f, 1.8f);
+                        Sfx.At("fly.rcs", rack, 1.3f, 0.7f);
                     }
                     return;
                 case DS.Launch:
@@ -697,7 +696,7 @@ namespace ProjectN
                 if (d.target != null)
                 {
                     d.idle = 0f;
-                    Vector3 tp = d.target.transform.position, away = pos - tp;
+                    Vector3 tp = d.target.AimFrom(pos), away = pos - tp;
                     float stand = Mathf.Clamp(GunRange * 0.55f, 8f, 22f);
                     Vector3 orbit = Quaternion.AngleAxis(now * 40f + d.phase, Vector3.up) * Vector3.forward * 4f;
                     Steer(d, tp + (away.sqrMagnitude > 0.01f ? away.normalized : Vector3.up) * stand + orbit, dt, Speed);
@@ -753,9 +752,10 @@ namespace ProjectN
         private void Shoot(Drone d, Station st, int lv, float now)
         {
             d.nextShot = now + ShotGap;
-            Vector3 from = d.t.TransformPoint(new Vector3(0f, 0f, 1.1f)), aim = d.target.transform.position + Random.insideUnitSphere * 0.3f;
-            GrayboxFx.Line(from, aim, ModuleFactory.DroneCol, 0.09f, 0.07f);
-            WeaponFx.HitSpark(aim, aim - from, 0.5f);
+            Vector3 from = d.t.TransformPoint(new Vector3(0f, 0f, 1.1f)), aim = d.target.AimFrom(d.t.position) + Random.insideUnitSphere * 0.3f;
+            DotFx.Muzzle(from, aim - from, 0.6f, ModuleFactory.DroneCol);
+            WeaponFx.Bullet(FireStyle.Smg, from, aim);   // v157 날아가는 탄 (예전 = 선 하나)
+            WeaponFx.HitSpark(aim, aim - from, 0.6f, ModuleFactory.DroneCol);
             Sfx.At("tur.light", from, 0.35f, 1.5f);
             if (d.target.HitFrom(sec.Def.Stat[lv] * ShotGap, from, null)) { st.AddModuleKill(); d.target = null; }
         }
@@ -806,8 +806,7 @@ namespace ProjectN
         private void Kill(Drone d, bool refill)
         {
             Vector3 p = d.t.position;
-            GrayboxFx.Burst(p, 1.4f, new Color(1f, 0.75f, 0.4f));
-            PixelFx.Play(PixelFx.Explosion, p, Vector3.zero, 0.05f, null, 1f, 1f, Color.white);
+            DotFx.Kill(p, 1.8f);
             Sfx.At("exp.small", p);
             d.st = DS.Lost;
             d.target = null;

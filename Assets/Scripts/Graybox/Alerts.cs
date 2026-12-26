@@ -19,6 +19,7 @@ namespace ProjectN
         public static void Push(string text, Color c, float dur = 2.5f)
         {
             if (string.IsNullOrEmpty(text)) return;
+            if (NetWorld.Telling) NetWorld.SendPush(text, c, dur);   // v182
             float now = UnityEngine.Time.time;
             for (int i = 0; i < Items.Count; i++)
             {

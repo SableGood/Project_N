@@ -9,7 +9,7 @@ namespace ProjectN
     //  - 대사: 사건마다 건조한 한 줄 (v057 화면 왼쪽 교신 창에서 초상화와 함께 말함 · Comms 대기열)
     public class Companion : MonoBehaviour
     {
-        public const string DisplayName = "OR-15N";   // v065 OR-10N → OR-15N (갈래 3가지)
+        public const string DisplayName = "OR-10N";   // v065 (v065~v131엔 이름을 잘못 적었음 · v132 고침)
         public static int KitVersion { get; private set; }   // v065 갈래 부품을 바꿀 때마다 +1 (교신 초상화가 다시 모음)
         public static Companion Main { get; private set; }   // v052 경고·추천 (침투병 등이 부름)
 
@@ -51,7 +51,7 @@ namespace ProjectN
         private readonly System.Collections.Generic.HashSet<Debris> announced = new System.Collections.Generic.HashSet<Debris>();   // v057 보스·정예 출현 알림
         private float nextEliteScan;
 
-        // v065 OR-15N 갈래 부품 (머리에 붙임) · 자율 방어 사격
+        // v065 OR-10N 갈래 부품 (머리에 붙임) · 자율 방어 사격
         private Transform kit;
         private Debris guardTarget;
         private float nextGuardShot;
@@ -125,9 +125,9 @@ namespace ProjectN
         private void OnSectionChanged(StationSection s)
         {
             if (s.IsCore) return;
-            if (s.State == SectionState.Wrecked) Say($"{s.DisplayName} 파괴. 기능 정지, 잔해 상태로 유지 중. 수리를 권장합니다.");
-            else if (s.State == SectionState.Lost) Say($"{s.DisplayName} 분리. 회수 불가. 빈 자리에 다시 지을 수 있습니다.");
-            else Say($"{s.DisplayName} 복구 완료. 본 유닛의 용접 품질은 규격 이내입니다.");
+            if (s.State == SectionState.Wrecked) Say($"{s.DisplayName} 파괴. 수리하십시오.");
+            else if (s.State == SectionState.Lost) Say($"{s.DisplayName} 분리. 다시 지어야 합니다.");
+            else Say($"{s.DisplayName} 복구 완료.", 2.5f);
         }
 
         public void Say(string text, float duration = 4.5f) => Say(text, duration, KindOf(text));
@@ -178,7 +178,7 @@ namespace ProjectN
             foreach (MeshRenderer r in arm.GetComponentsInChildren<MeshRenderer>(true))
             {
                 MeshFilter f = r.GetComponent<MeshFilter>();
-                if (f == null || f.sharedMesh == null) continue;
+                if (f == null || f.sharedMesh == null || r.GetComponent<NoTint>() != null) continue;   // v167 훑는 빛은 빼고
                 Matrix4x4 rel = arm.worldToLocalMatrix * r.localToWorldMatrix;
                 Vector3 c = rel.MultiplyPoint3x4(f.sharedMesh.bounds.center), e = rel.MultiplyVector(f.sharedMesh.bounds.extents);
                 var lb = new Bounds(c, new Vector3(Mathf.Abs(e.x), Mathf.Abs(e.y), Mathf.Abs(e.z)) * 2f);
@@ -234,7 +234,7 @@ namespace ProjectN
         // ── v065 자율 방어 보조: 선외 활동 중 사용자 주변 적 탄(먼저)·적을 머리 기관포로 쏨 (데브리는 안 쏨) ──
         private void Guard(float now)
         {
-            if (Upgrades.Orion != OrionKind.Guard || !player.Eva || player.Reeling || GrayboxHUD.Paused || station.Dead) { guardTarget = null; return; }
+            if (Upgrades.Orion != OrionKind.Guard || !player.Eva || player.Reeling || GrayboxHUD.Frozen || station.Dead) { guardTarget = null; return; }
             if (guardTarget != null && (!guardTarget.Alive || (guardTarget.transform.position - player.transform.position).sqrMagnitude > Upgrades.GuardRange * Upgrades.GuardRange)) guardTarget = null;
             if (now < nextGuardShot) return;
             float range = Upgrades.GuardRange;
@@ -253,34 +253,26 @@ namespace ProjectN
             if (best == null) return;
             nextGuardShot = now + Upgrades.GuardGap;
             Vector3 from = lens != null ? lens.transform.position : pp + Vector3.up, to = best.transform.position;
-            GrayboxFx.Line(from, to, GuardCol, 0.05f, 0.05f);
-            WeaponFx.HitSpark(to, to - from, 0.4f);
+            DotFx.Muzzle(from, to - from, 0.35f, GuardCol);
+            WeaponFx.Bullet(FireStyle.Smg, from, to);   // v157 날아가는 탄
+            WeaponFx.HitSpark(to, to - from, 0.5f, GuardCol);
             Sfx.At("tur.light", from, 0.3f, 1.8f);
+            if (player.Anim != null) player.Anim.Orion?.Kick(0.8f);
             float dmg = Upgrades.GuardDamage * (best.Kind == TargetKind.Projectile ? 2f : 1f);
-            if (best.HitFrom(dmg, from, null)) { station.AddModuleKill(); guardTarget = null; }
+            using (NetWorld.Me()) if (best.HitFrom(dmg, from, null)) { station.AddModuleKill(); guardTarget = null; }
         }
+
+        // v167 보는 쪽·정도 (OrionAnim이 팔·머리를 움직임)
+        public Vector3 WatchDir => guardTarget != null && arm != null ? guardTarget.transform.position - arm.position : threatDir;
+        public int WatchLevel => guardTarget != null ? 2 : threatLevel;
 
         void LateUpdate()
         {
-            if (player == null || cam == null) return;
+            if (player == null || cam == null || orion != null) return;   // v167 모델이 있으면 OrionAnim
             float k = 1f - Mathf.Exp(-18f * Time.deltaTime);   // 빠르게 꺾임
             Vector3 aimDir = guardTarget != null && arm != null ? guardTarget.transform.position - arm.position : threatDir;   // v065 방어 사격 중엔 그 표적
             int lvl = guardTarget != null ? 2 : threatLevel;
             Quaternion threatRot = Look(aimDir);
-            if (orion != null)
-            {
-                // 오리온: 평소엔 앞을 천천히 둘러보고(좌우 ±30°, 위아래 살짝), 위협이 있으면 카메라 머리가 그쪽으로 꺾임 · 팔 마디도 조금 따라 기움
-                float tt = Time.time;
-                Quaternion idle = player.transform.rotation * Quaternion.Euler(8f + Mathf.Sin(tt * 0.37f) * 6f, Mathf.Sin(tt * 0.23f) * 30f, 0f);
-                arm.rotation = Quaternion.Slerp(arm.rotation, lvl > 0 ? threatRot : idle, lvl > 0 ? k : k * 0.25f);
-                if (orion.Arm2 != null)
-                {
-                    Vector3 local = player.transform.InverseTransformDirection(lvl > 0 ? aimDir : player.transform.forward);
-                    Quaternion lean = Quaternion.Euler(Mathf.Clamp(-local.y, -0.4f, 0.4f) * 20f, 0f, Mathf.Clamp(-local.x, -0.6f, 0.6f) * 15f);
-                    orion.Arm2.localRotation = Quaternion.Slerp(orion.Arm2.localRotation, lean, k * 0.5f);
-                }
-                return;
-            }
             Quaternion rest = player.transform.rotation * Quaternion.Euler(-25f, 25f, 0f);
             arm.rotation = Quaternion.Slerp(arm.rotation, lvl > 0 ? threatRot : rest, k);
         }
@@ -318,58 +310,31 @@ namespace ProjectN
             if (cam != null && cam.Eva) sawFp = true;
             // 보스 30초 전 (보스마다 한 번) — v055 사령부 Lv4 위협 예측이면 60초 전
             float warnAt = Upgrades.Forecast ? 60f : 30f;   // v057 OR-10N 위협 예측
-            if (spawner != null && spawner.BossIn > 0f && spawner.BossIn < warnAt && (bossWarnedAt < 0f || now - bossWarnedAt > 90f))
+            if (spawner != null && spawner.Infinite && spawner.BossIn > 0f && spawner.BossIn < warnAt && (bossWarnedAt < 0f || now - bossWarnedAt > 90f))
             {
                 bossWarnedAt = now;
-                Warn($"대형 함선 도약 신호 감지. {Mathf.CeilToInt(spawner.BossIn)}초 뒤 도착합니다. 정거장을 정비하십시오.");
+                Warn($"배틀크루저가 {Mathf.CeilToInt(spawner.BossIn)}초 뒤 도착합니다.");
                 return;
             }
             if (now - LineTime < 8f) return;
             float t = now - startTime;
-            if (now >= nextThrusterHint)
-                foreach (StationSection m in station.Sections)
-                {
-                    if (m == null || m.Type != ModuleType.Thruster || m.State == SectionState.Lost || m.Hp01 > 0.6f) continue;
-                    nextThrusterHint = now + 40f;
-                    Say("추진기 손상. 탑승 중 좌클릭을 누르고 있으면 원격 수리합니다. 궤도 유지가 우선입니다.");
-                    return;
-                }
-            if (!hintUpgrade && t > 45f && CanAffordUpgrade())
-            {
-                hintUpgrade = true;
-                Say("추천: 모듈 업그레이드. 요격 모듈을 누르고 아래 명령판에서 갈래를 고르십시오.", 6f);
-                return;
-            }
-            if (!hintBuild && t > 90f && station.He3 >= 150f)
-                foreach (ModuleSlot s in station.Slots)
-                {
-                    if (s == null || s.Fixed || s.Module != null || !s.Attached) continue;
-                    hintBuild = true;
-                    Say("추천: 빈 자리에 모듈 건설. 반투명 틀을 누르면 지을 수 있습니다.", 6f);
-                    return;
-                }
             if (!hintFp && !sawFp && t > 120f)
             {
                 hintFp = true;
-                Say("F: 선외 활동. 약점과 함선 부위는 직접 쏴야 부서집니다. 표적은 제가 잠가 드리죠.", 6f);
+                Say("F로 나가 직접 쏘면 약점과 함선 부위를 부술 수 있습니다.", 6f);
                 return;
             }
             if (!hintTp && sawFp && cam != null && cam.Eva && t > 60f)
             {
                 hintTp = true;
-                Say("V: 1인칭과 3인칭 전환. 사령부를 겨누고 F면 탑승, B면 생명선을 감아 에어록으로 돌아갑니다.", 6f);
+                Say("B를 누르면 에어록으로 돌아갑니다. V는 1·3인칭 전환입니다.", 6f);
                 return;
             }
             if (!hintGun && MannedTurret.Active != null && cam != null && cam.Boarded)
             {
                 hintGun = true;
-                Say("대형 포탑 설치 완료. 포탑을 고르고 W, 또는 선외 활동 중 포탑을 겨누고 F를 누르면 탑승해 전개합니다.", 6f);
+                Say("대형 포탑 완성. 포탑을 고르고 W를 누르면 직접 쏠 수 있습니다.", 6f);
                 return;
-            }
-            if (station.He3 >= 300f && now >= nextHe3Hint && t > 60f)
-            {
-                nextHe3Hint = now + 75f;
-                Say($"He-3 {station.He3:0} 비축. 쌓아 두기보다 업그레이드를 권장합니다.");
             }
         }
 
@@ -384,45 +349,31 @@ namespace ProjectN
                 if (!boss && !d.Elite) continue;
                 announced.Add(d);
                 string nm = d is Enemy e ? e.Def.Name : d.Label;
-                if (boss) Say($"경고: {nm} 전투 구역 진입. 함선 부위부터 노리십시오.", 6f, CommsKind.Alert);
-                else Say($"정예 개체 {nm} 확인. 일반 개체보다 단단합니다.", 5f, CommsKind.Warn);
+                if (boss) Say($"{nm} 진입. 함선 부위부터 노리십시오.", 5f, CommsKind.Alert);
+                else Say($"정예 {nm} 확인.", 3.5f, CommsKind.Warn);
             }
-        }
-
-        private bool CanAffordUpgrade()
-        {
-            foreach (StationSection m in station.Sections)
-            {
-                if (m == null || m.State != SectionState.Intact) continue;
-                if (m.Node != null) { foreach (TechNode n in TechTree.Children(m.Node)) if (station.CanUpgradeTo(m, n)) return true; }
-                else if (station.CanUpgrade(m)) return true;
-            }
-            return false;
         }
 
         private void Events()
         {
             float now = Time.time;
-            if (!saidStart && now - startTime > 1.2f) { saidStart = true; Say("시스템 기동. 소유주 생체 신호 정상. 생명선 연결 확인."); }
+            if (!saidStart && now - startTime > 1.2f) { saidStart = true; Say("OR-10N 기동. 할 일은 제가 짚어 드리겠습니다."); }
             if (spawner != null && spawner.StormWarning && !Mathf.Approximately(lastStormAt, spawner.StormAt))
             {
                 lastStormAt = spawner.StormAt;
-                Say(spawner.NextEvent == DebrisSpawner.Ev.Move ? "경고: 적 모함이 궤도를 옮길 준비를 합니다. 전선이 바뀝니다."   // v125
-                    : spawner.EventIsEnemy ? $"경고: {spawner.EventLabel} 접근. 센서 암이 방향을 가리킵니다." : "경고: 데브리 밀집 접근. 센서 암이 방향을 가리킵니다.");
+                Sfx.Play("alarm");   // v133 글은 위 가운데 습격 카드가 맡음
             }
             if (now >= nextEliteScan) { nextEliteScan = now + 0.5f; AnnounceElites(); }
             if (!saidHalf && station.Core.Hp < station.Core.MaxHp * 0.5f) { saidHalf = true; Say("사령부 내구도 50% 미만. 소유주 생존 확률 계산은 생략합니다."); }
             if (player.Kills >= (killStep + 1) * 15) { killStep++; Say("적대 개체 소멸. 보건 매뉴얼 4조에 따라 규정 칭찬을 출력합니다. ...수고하셨습니다. [출력 종료]", 6f); }
-            if (!station.Dead && station.Overloaded && now - lastOverloadLine > 25f)
+            if (!station.Dead && station.Overloaded && now - lastOverloadLine > 25f)   // v134 글은 위기 띠가 맡음
             {
                 lastOverloadLine = now;
-                Say("동력 부족. 우선순위가 낮은 모듈부터 차단합니다.");
+                Sfx.Play("alarm", 0.6f, 1.3f);
             }
             if (!station.Dead && station.OrbitRate < 0f && !saidOrbit)
             {
                 saidOrbit = true;
-                float eta = station.CrashEta;   // v126 언제 떨어지는지 · 경보음 (사용자: 추력 부족을 늦게 알아챔)
-                Say(eta >= 0f ? $"추력 부족. 궤도 고도 하강 중 — 이대로면 {Mathf.FloorToInt(eta / 60f)}분 {Mathf.FloorToInt(eta % 60f)}초 뒤 추락합니다. 추진기를 강화하거나 늘리십시오." : "궤도 고도 하강 중. 추진기 상태를 확인하십시오.");
                 Sfx.Play("alarm", 0.8f, 1.15f);
             }
             if (saidOrbit && station.OrbitRate >= 0f && station.Orbit >= 99.9f) saidOrbit = false;
@@ -433,11 +384,6 @@ namespace ProjectN
                 else Say("융합로 정지. 소유주 생체 신호 정상. ...보고 종료.", 8f);
             }
             Hints(now);
-            if (now >= nextIdle && now - LineTime > 8f)
-            {
-                nextIdle = now + Random.Range(40f, 70f);
-                Say(IdleLines[idleIndex++ % IdleLines.Length]);
-            }
         }
     }
 }

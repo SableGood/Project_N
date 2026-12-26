@@ -364,7 +364,7 @@ namespace ProjectN
                 if (!InCone(d, eye, f, cosHalf)) continue;
                 if (Type == AuxType.Vls)
                 {
-                    float sc = Vector3.Angle(f, d.transform.position - eye) - Mathf.Min(10f, d.Size * 0.6f) - (d.Elite ? 4f : 0f);
+                    float sc = d.AngleFrom(eye, f, out _) - Mathf.Min(10f, d.Size * 0.6f) - (d.Elite ? 4f : 0f);
                     if (sc < bestS) { bestS = sc; best = d; }
                     continue;
                 }
@@ -389,15 +389,14 @@ namespace ProjectN
 
         private static bool InCone(Debris d, Vector3 eye, Vector3 f, float cosHalf)
         {
-            Vector3 to = d.transform.position - eye;
-            float m = to.magnitude;
-            return m > 2f && m <= MannedTurret.FarRange && Vector3.Dot(to / m, f) >= cosHalf;
+            float a = d.AngleFrom(eye, f, out Vector3 to), m = to.magnitude;   // v217
+            return m > 2f && m <= MannedTurret.FarRange && a <= Mathf.Acos(Mathf.Clamp(cosHalf, -1f, 1f)) * Mathf.Rad2Deg;
         }
 
         private void Launch(Transform mz, Debris d, float dmg, float radius, float splash, float scale)
         {
             Vector3 dir = mz.forward;   // v060 앞으로 쏨 (VLS도 앞 덮개를 열고 정면 발사)
-            float dist = Vector3.Distance(mz.position, d.transform.position);
+            float dist = Vector3.Distance(mz.position, d.AimFrom(mz.position));
             Missile m = Missile.Launch(mz.position, d, dmg * owner.RangeMul(dist), radius, splash, owner.Station, mMesh, mMats, scale, dir, dist / 55f + 2.5f);
             if (m != null) m.OnHit = owner.MissileHit;
             bool vls = Type == AuxType.Vls;
@@ -426,9 +425,8 @@ namespace ProjectN
                 Debris d = h.collider.GetComponentInParent<Debris>();
                 if (d != null)
                 {
-                    float k = h.distance <= CannonRange ? 1f : Mathf.Lerp(1f, 0.4f, Mathf.InverseLerp(CannonRange, CannonRange * 3f, h.distance));
+                    float k = owner.Manned || h.distance <= CannonRange ? 1f : Mathf.Lerp(1f, 0.4f, Mathf.InverseLerp(CannonRange, CannonRange * 3f, h.distance));
                     bool kill = d.HitFrom(CannonDmg * k, from, null);
-                    if (!kill) d.Knock(dir * 0.5f);
                     owner.ReportHit(d, kill, h, dir);
                 }
             }
@@ -592,7 +590,7 @@ namespace ProjectN
             absorbFlash = 1f;
             if (Time.time < nextAbsorbFx) return;
             nextAbsorbFx = Time.time + 0.06f;
-            PixelFx.Play(PixelFx.Hit, p, owner.AimDir, 0.12f, null, 1f, 1f, Blue);
+            DotFx.Flash(p, Mathf.Clamp(0.8f + dmg * 0.01f, 0.8f, 2.5f), Blue);
             GrayboxFx.Ring(p, owner.AimDir, Mathf.Clamp(dmg * 0.02f, 0.8f, 3.5f), Blue, 0.12f, 0.2f);
             Sfx.At("hit.weak", p, 0.7f, 1.6f);
         }
@@ -612,7 +610,7 @@ namespace ProjectN
                 if (barrierTex == null) barrierTex = GridTex();
                 barrier = new GameObject("PhaseBarrier");
                 barrier.AddComponent<MeshFilter>().sharedMesh = QuadMesh();
-                barrierMat = GB.AlphaUnlit(barrierTex, new Color(Blue.r, Blue.g, Blue.b, 0.6f));
+                barrierMat = DotFx.Film(barrierTex);   // v157 점무늬 막
                 var mr = barrier.AddComponent<MeshRenderer>();
                 mr.sharedMaterial = barrierMat;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -647,8 +645,8 @@ namespace ProjectN
             LineRenderer edge = barrierLines[4];
             for (int i = 0; i < 5; i++) edge.SetPosition(i, k[i % 4]);
             absorbFlash = Mathf.MoveTowards(absorbFlash, 0f, Time.deltaTime * 4f);
-            float a = 0.42f + 0.08f * Mathf.Sin(Time.time * 9f) + 0.35f * absorbFlash;
-            barrierMat.SetColor("_BaseColor", new Color(Blue.r + absorbFlash * 0.4f, Blue.g + absorbFlash * 0.2f, 1f, a * (energy < 0.25f ? 0.6f : 1f)));
+            float a = 0.62f + 0.08f * Mathf.Sin(Time.time * 9f) + 0.35f * absorbFlash;
+            barrierMat.SetColor("_Color", new Color(Blue.r + absorbFlash * 0.4f, Blue.g + absorbFlash * 0.2f, 1f, a * (energy < 0.25f ? 0.6f : 1f)));
         }
 
         private static Mesh QuadMesh()

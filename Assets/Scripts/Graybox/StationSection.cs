@@ -46,6 +46,37 @@ namespace ProjectN
         public float PowerExtra { get; set; }   // v066 위상 방벽 과충전 +60 (사령부·보조 발전은 공급만이라 0)
 
         public bool Powered { get; set; }      // Station이 매 프레임 정함
+        private float fedUntil = -1f;          // v143 E-5 비상 급전: 이때까지 정거장 동력이 모자라도 돌아감
+        public bool Fed => Time.time < fedUntil;
+        public void Feed(float sec)
+        {
+            if (NetWorld.Guest && NetWorld.Mine && Time.time + sec - fedUntil > 0.25f) Net.Ask(NetCmd.Feed, Slot, NetWorld.Num(sec));   // v183
+            fedUntil = Time.time + sec;
+        }
+        // v183 손님: 방장이 보낸 상태 그대로
+        public void NetApply(SectionState s, float hp01, bool building, bool upgrading, bool off, bool powered)
+        {
+            if (State == SectionState.Lost) return;
+            Upgrading = upgrading; ManualOff = off; Powered = powered;
+            if (Building != building) { Building = building; tintDirty = true; }
+            float h = MaxHp * hp01;
+            if (h < Hp - 0.5f) LastHitTime = Time.time;
+            if (Mathf.Abs(h - Hp) > 0.01f) { Hp = h; tintDirty = true; }
+            if (IsCore && Hp <= 0f) { DotFx.Boom(Center, 9f, new Color(0.4f, 0.95f, 1f)); Station.Notify(this); return; }
+            if (s == State) return;
+            if (s == SectionState.Wrecked) { State = s; Sfx.At("st.wreck", Center); Wreck(); }
+            else { State = s; Restore(); }
+            Station.Notify(this);
+        }
+        public void NetLost()
+        {
+            if (State == SectionState.Lost) return;
+            State = SectionState.Lost;
+            NodeStars.ModuleLost();
+            Hp = 0f;
+            Detach();
+            Station.Notify(this);
+        }
         public bool ManualOff { get; set; }    // 플레이어가 꺼 둠
         public int Invested { get; set; }      // 쓴 He-3 (해체 환급 계산)
         public bool Operational => State == SectionState.Intact && !Building && (IsCore || Type == ModuleType.AuxPower || Powered);
@@ -137,6 +168,7 @@ namespace ProjectN
         // v027 맞은 자리에 Project_D 피격 도트 이펙트 (Fx_player_hit, 붉은 파편). 모듈마다 0.12초에 한 번만 (지속 피해가 줄줄이 안 덮게)
         //  dir = 날아든 방향 (zero면 모듈 중심 → 맞은 자리)
         private float lastHitFx = -9f;
+        private static readonly Color HurtCol = new Color(1f, 0.5f, 0.28f);
         public void Damage(float d, Vector3 at, Vector3 dir = default, float fxScale = 1f)
         {
             // v059 위상 방벽: 2m 넘게 떨어진 곳에서 날아든 피해(레일·빔·냉각 광선·드론 절단)가 방벽 원판을 앞에서 지나면 막음
@@ -144,8 +176,7 @@ namespace ProjectN
             if (State != SectionState.Lost && !Station.Dead && Time.time - lastHitFx >= 0.12f)
             {
                 lastHitFx = Time.time;
-                if (dir.sqrMagnitude < 1e-6f) dir = at - Center;
-                PixelFx.Play(PixelFx.PlayerHit, at, dir, fxScale / 48f);
+                DotFx.Spark(at, dir.sqrMagnitude < 1e-6f ? at - Center : Vector3.Lerp(-dir.normalized, (at - Center).normalized, 0.5f), fxScale * 1.1f, HurtCol, 5);   // v156 불티는 겉면 바깥으로 튐
                 Sfx.At("st.hit", at, Mathf.Clamp(fxScale, 0.6f, 1.4f));   // v052
             }
             Damage(d);
@@ -153,7 +184,7 @@ namespace ProjectN
 
         public void Damage(float d)
         {
-            if (State == SectionState.Lost || Station.Dead) return;
+            if (State == SectionState.Lost || Station.Dead || NetWorld.Guest) return;   // v183 정거장 피해는 방장이 셈함
             Hp -= d * Station.DamageTakenMul(this);   // 방어막 안이면 덜 깎임
             LastHitTime = Time.time;
             tintDirty = true;
@@ -162,7 +193,7 @@ namespace ProjectN
             if (IsCore)
             {
                 Hp = 0f;
-                GrayboxFx.Burst(Center, 6f, new Color(0.4f, 0.95f, 1f));
+                DotFx.Boom(Center, 9f, new Color(0.4f, 0.95f, 1f));   // v157 코어 붕괴 = 청록 빛 폭발
                 Station.Notify(this);
                 return;
             }
@@ -178,6 +209,7 @@ namespace ProjectN
             else
             {
                 State = SectionState.Lost;
+                NodeStars.ModuleLost();   // v181
                 Hp = 0f;
                 Detach();
             }
@@ -198,7 +230,8 @@ namespace ProjectN
         {
             if (State == SectionState.Lost || Station.Dead || Building) return false;   // v066 공사 중엔 수리 대신 공사 가속 (Construction.Boost)
             if (State == SectionState.Intact && Hp >= MaxHp) return false;
-            Hp = Mathf.Min(MaxHp, Hp + amount);
+            if (NetWorld.Guest) { if (NetWorld.Mine) NetWorld.Mend(this, amount); return true; }   // v183 모아서 방장에게
+            Hp = Mathf.Min(MaxHp, Hp + amount * Stages.Now.RepairMul);   // v178 반파 초소 = 2배
             tintDirty = true;
             if (State == SectionState.Wrecked && Hp >= MaxHp)
             {
@@ -264,9 +297,19 @@ namespace ProjectN
             Destroy(gameObject);
         }
 
-        private void Wreck()
+        // v178 처음부터 다친 채 (반파형 정거장 · 폭발 없이)
+        public void StartHurt(float hp01, bool wreck)
         {
-            GrayboxFx.Burst(Center, 4f, new Color(1f, 0.55f, 0.2f));
+            Hp = MaxHp * Mathf.Clamp01(hp01) * (wreck ? 0.5f : 1f);
+            tintDirty = true;
+            if (!wreck) return;
+            State = SectionState.Wrecked;
+            Wreck(false);
+        }
+
+        private void Wreck(bool fx = true)
+        {
+            if (fx) DotFx.Kill(Center, 3.4f);   // v157 모듈이 잔해가 되는 폭발 (예전 = 네모 조각만)
             tintDirty = true;   // 그을린 색
             for (int i = 0; i < parts.Length; i++)
             {
@@ -296,7 +339,8 @@ namespace ProjectN
         {
             Vector3 c = Center;
             ModuleSlot slot = Slot;
-            GrayboxFx.Burst(c, 6f, new Color(1f, 0.45f, 0.15f));
+            NetWorld.SectionLost(slot);   // v183
+            DotFx.Kill(c, 6.5f);
             Station.Unregister(this);
             foreach (Collider col in colliders) if (col != null) col.enabled = false;
             if (Type == ModuleType.Tether) ShatterPipe();
@@ -315,6 +359,7 @@ namespace ProjectN
         {
             if (State == SectionState.Lost) return;
             State = SectionState.Lost;
+            NodeStars.ModuleLost();
             Hp = 0f;
             Detach();
             Station.Notify(this);
@@ -437,7 +482,7 @@ namespace ProjectN
             {
                 nextSpark = now + Random.Range(0.15f, 0.45f);
                 if (SurfacePoint(out Vector3 p, out Vector3 n))
-                    GrayboxFx.Line(p, p + (n + Random.insideUnitSphere * 0.8f) * 0.9f, new Color(1f, 0.75f, 0.3f), 0.06f, 0.08f);
+                    DotFx.Spark(p, n, 0.9f, new Color(1f, 0.75f, 0.3f), 2);
             }
             if (stage >= 4 && now >= nextFire)
             {
@@ -447,7 +492,7 @@ namespace ProjectN
                 {
                     float sz = Random.Range(0.5f, 0.95f) * (State == SectionState.Wrecked ? 1.3f : 1f);
                     PixelFx.Play(PixelFx.Flame, p + n * 0.05f, n, sz / 26f, null, Random.Range(0.85f, 1.25f), 1f,
-                                 Random.value < 0.5f ? Color.white : new Color(1f, 0.85f, 0.7f), n * Random.Range(0.2f, 0.6f), 0f, 90f);
+                                 Random.value < 0.5f ? Color.white : new Color(1f, 0.85f, 0.7f), n * Random.Range(0.2f, 0.6f));
                     if (Random.value < 0.15f)
                         PixelFx.Play(PixelFx.Hit, p + n * 0.3f, n + Random.insideUnitSphere * 0.6f, 0.012f * Random.Range(0.8f, 1.3f), null, 1.3f, 1f, FireB);
                 }
@@ -593,8 +638,7 @@ namespace ProjectN
             Vector3 c = rb != null ? rb.worldCenterOfMass : transform.position;
             if (r != null && mf != null && mf.sharedMesh != null)
                 ShardFx.Chips(r.sharedMaterial, c, Vector3.Scale(mf.sharedMesh.bounds.size, transform.lossyScale), v, (c - at).sqrMagnitude > 1e-4f ? (c - at).normalized : Random.onUnitSphere, 6);
-            GrayboxFx.Burst(at, 1.2f, new Color(1f, 0.7f, 0.45f));
-            PixelFx.Play(PixelFx.Explosion, at, Vector3.zero, 0.03f * WeaponFx.Scale, null, 1.2f, 1f, Color.white);
+            DotFx.Boom(at, 1.7f);
             Destroy(gameObject);
         }
 
@@ -740,7 +784,7 @@ namespace ProjectN
                 go.transform.SetParent(transform, false);
                 go.transform.localPosition = box != null ? box.center : Vector3.zero;
                 trail = go.AddComponent<TrailRenderer>();
-                trail.sharedMaterial = PixelFx.SpriteMat();
+                trail.sharedMaterial = FxKit.AddLine;   // v157 점 디더 꼬리 (예전 = 매끈한 띠)
                 trail.time = 0.9f;
                 trail.minVertexDistance = Mathf.Max(0.2f, size * 0.15f);
                 trail.numCapVertices = 2;

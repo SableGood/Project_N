@@ -14,7 +14,7 @@ namespace ProjectN
     //  - 끌면 돌아감(Rotate), 누르면 그 모듈·빈 자리(Pick)
     public class StationWire : MonoBehaviour
     {
-        public const int Res = 150;   // 도트 느낌: 화면에는 2배로 늘려 그림 (점 필터)
+        public static int Res = 140;   // v138 화면 글과 같은 도트 격자 (GrayboxHUD.WireU · v141 화면 크기에 따라)
 
         public RenderTexture Texture => rt;
         public ModuleSlot Highlight { get; set; }
@@ -126,11 +126,18 @@ namespace ProjectN
             return "";
         }
 
+        private void MakeRt()
+        {
+            if (rt != null) { if (cam != null) cam.targetTexture = null; rt.Release(); Destroy(rt); }
+            rt = new RenderTexture(Res, Res, 16, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Point, name = "StationWireRT" };
+            rt.Create();
+            if (cam != null) cam.targetTexture = rt;
+        }
+
         public void Init(Station st)
         {
             station = st;
-            rt = new RenderTexture(Res, Res, 16, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Point, name = "StationWireRT" };
-            rt.Create();
+            MakeRt();
             root = new GameObject("StationWireProxies").transform;
             cam = new GameObject("StationWireCam").AddComponent<Camera>();
             cam.targetTexture = rt;
@@ -188,11 +195,11 @@ namespace ProjectN
 
         // v069 상태창 내구도 색
         // v070 채도를 낮춤 (눈이 덜 피곤하게)
-        public static readonly Color HpGreen = new Color(0.47f, 0.78f, 0.52f), HpYellow = new Color(0.86f, 0.78f, 0.45f), HpRed = new Color(0.86f, 0.45f, 0.4f), Gray = new Color(0.46f, 0.48f, 0.51f);
+        public static readonly Color HpGreen = new Color(0.9f, 0.89f, 0.84f), HpYellow = new Color(1f, 0.78f, 0.42f), HpRed = new Color(1f, 0.4f, 0.34f), Gray = new Color(0.46f, 0.48f, 0.51f);
         public static Color HpColor(StationSection m)
         {
             if (m == null || m.State != SectionState.Intact) return Gray;
-            if (m.Building) return new Color(0.5f, 0.78f, 0.86f);
+            if (m.Building) return new Color(1f, 0.62f, 0.36f);
             float h = m.Hp01;
             return h > 0.66f ? HpGreen : h > 0.33f ? HpYellow : HpRed;
         }
@@ -202,6 +209,7 @@ namespace ProjectN
         void LateUpdate()
         {
             if (station == null || !shown) return;
+            if (rt == null || rt.width != Res) MakeRt();   // v141 창 크기·글씨 크기를 바꾸면
             if (Time.unscaledTime >= nextScan) { nextScan = Time.unscaledTime + 0.4f; Scan(); }
             root.SetPositionAndRotation(station.transform.position, station.transform.rotation);   // 정거장 기준 자리로 만들었으니 루트만 따라감
             bool blink = Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.35f;
@@ -215,15 +223,15 @@ namespace ProjectN
                     StationSection m = p.sec;
                     Color c = HpColor(m);
                     line = c * 0.9f;   // v070 덜 진하게
-                    fill = c * 0.2f;
+                    fill = new Color(0.07f, 0.09f, 0.16f) + c * 0.05f;   // v138 짙은 남색 면 + 상아 선
                     if (m.State == SectionState.Wrecked) { line = blink ? Color.Lerp(Gray, Wreck, 0.5f) : Gray; fill = Gray * 0.12f; }
                     else if (!m.Building && !m.Operational) { line = c * 0.45f; fill = c * 0.1f; }
-                    if (sel) { line = Color.white; fill = c * 0.45f; }
+                    if (sel) { line = new Color(1f, 0.48f, 0.18f); fill = new Color(0.36f, 0.17f, 0.08f); }
                     else if (hov) { line = Color.Lerp(line, Color.white, 0.5f); fill = c * 0.32f; }
                 }
                 else
                 {
-                    line = sel || hov ? Color.white : Empty * 0.6f;
+                    line = sel ? new Color(1f, 0.48f, 0.18f) : hov ? Color.white : Empty * 0.5f;
                     fill = Color.black;
                 }
                 line.a = fill.a = 1f;

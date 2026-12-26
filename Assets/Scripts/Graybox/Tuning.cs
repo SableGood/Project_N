@@ -7,7 +7,8 @@ namespace ProjectN
     public static class Tuning
     {
         // ── 적 시간 배율 (T분, 1분까지는 1배): 체력 1 + HpPerMin × (T-1) · 피해 1 + DmgPerMin × (T-1)
-        public static float EnemyHpPerMin = 0.10f, EnemyDmgPerMin = 0.06f;
+        //  v132 체력은 표준 스테이지(7분까지) 분당 25% (예전 10% · 벌어들인 화력이 필요한 화력의 3배쯤이라 너무 쉬웠음) · 그 뒤 무한 모드는 분당 LatePerMin
+        public static float EnemyHpPerMin = 0.12f, EnemyHpLatePerMin = 0.08f, EnemyDmgPerMin = 0.06f;
 
         // ── 경제
         public static float StartHe3 = 180f;                        // 판 시작 He-3
@@ -41,9 +42,26 @@ namespace ProjectN
         public static float AnchorTurnMul = 2f, AnchorShieldMul = 0.4f, AnchorRateMul = 1.5f, AnchorHeatMul = 0.6f;                 // Drift 앵커 모드
         public static float BreachTime = 5f, BreachCooldown = 12f, BreachAccelMul = 1.2f, BreachSpeedMul = 1.15f, BreachTurnMul = 0.5f, BreachBigDamage = 300f;   // Lancer 돌파
 
+        // ── 자원 한도 (v132)
+        public static float ResourceCap = 1f;      // 1 = 동력·궤도 하중이 넘치는 건설·강화를 막음 · 0 = 예전처럼 넘겨 지을 수 있음
+
         // ── 싱글 보완 (v109)
-        public static float TacticalSlow = 0.5f;   // 전술 뷰(탑승 콘솔 · 지휘 링크) 동안 시간 배율 — 싱글만 · 1 = 끔
+        public static float TacticalSlow = 0.75f;   // 전술 뷰(탑승 콘솔 · 지휘 링크) 동안 시간 배율 — 싱글만 · 1 = 끔
+        public static float OrionRepair = 22f, OrionFireMul = 1.2f, OrionTurretAi = 0.8f;   // v163 OR-10N 맡기기: 자동 수리 초당 · 요격 연사 배율 · 대형 포탑 AI 화력
         public static float TurretAiMul = 0.5f;    // 유인 포탑 AI 사수 피해 배율 (사람이 안 탔을 때)
+
+        // ── 모함 지원 (v147): 처음 부를 수 있는 초 · 포격 한 발 피해 · 반경 · 재사용 · 보급 He-3 · 수리 비율
+        public static float SupFirst = 40f, SupStrikeDamage = 260f, SupStrikeRadius = 22f, SupStrikeCool = 120f, SupDropCool = 150f, SupDropHe3 = 120f, SupDropRepair = 0.25f;
+
+        // ── 난파선 인양 (v189): 곁에 머무는 초 · 화물 하나 떼는 초 · He-3 통 하나 · 수리 자재가 고치는 비율
+        public static float WreckStay = 75f, WreckCut = 2.8f, WreckHe3 = 60f, WreckRepair = 0.2f;
+
+        // ── 모함을 지키는 작전 (v148): 모함 선체 · 도약 준비에 걸리는 초
+        public static float EscortHp = 4200f, EscortJumpTime = 330f;
+
+        // ── 멀티 인원에 맞춘 적의 양 (v198): 1명 = 1 · 보스 체력은 늘어난 양의 CrewBoss 만큼만
+        public static float Crew2 = 1.5f, Crew3 = 2f, Crew4 = 2.4f, Crew5 = 2.7f, Crew6 = 3f, Crew7 = 3.2f, Crew8 = 3.4f, CrewBoss = 0.7f;
+        public static float CrewPower = 0.15f, CrewThrust = 0.12f;   // v206 한 사람마다 사령부 동력 · 추진기 추력 (정거장이 넓어지는 만큼)
 
         // ── 함재기 출격 시간 (v113)
         public static float CraftSortieTime = 0f;  // 탄 채 출격 유지 초 (0 = 제한 없음 · 예전 90) — 자동 호위는 이것의 2/3

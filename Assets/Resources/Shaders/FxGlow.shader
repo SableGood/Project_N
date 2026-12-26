@@ -75,9 +75,12 @@ Shader "ProjectN/FxGlow"
                 uint2 px = (uint2)i.positionCS.xy & 3u;
                 float th = (Bayer[px.y * 4u + px.x] + 0.5) / 16.0;
                 clip(c.a - th);
-                // 색 단계
+                // 색 단계: 밝기만 끊고 색조는 그대로 (v172 — 예전엔 R·G·B를 따로 반올림해 회색 연기가 식는 동안 검붉은색·보라색 판으로 보였음)
                 half lv = max((half)2.0, _Levels);
-                c.rgb = floor(saturate(c.rgb) * lv + 0.5h) / lv;
+                c.rgb = saturate(c.rgb);
+                half m = max(c.r, max(c.g, c.b));
+                half q = floor(sqrt(m) * lv + 0.5h) / lv;
+                c.rgb *= q * q / max(m, (half)1e-3);
                 return half4(c.rgb, (half)1.0 - saturate(_Additive));
             }
             ENDHLSL

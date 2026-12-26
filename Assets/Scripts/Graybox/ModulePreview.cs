@@ -12,7 +12,7 @@ namespace ProjectN
     //  - v057 적·데브리도 (전술 뷰에서 눌러 고름): ShowObject — 반투명·발광 효과(경고선·부채꼴 등)는 뺌
     public class ModulePreview : MonoBehaviour
     {
-        public const int Res = 160;
+        private static int Res => GameFlow.InMenu ? 160 : 58;   // v138 판 중엔 게임 화면과 같은 도트 격자 (1080p에서 3배) · 메뉴 도감은 크게
         private static readonly Vector3 Stage = new Vector3(-4000f, -3000f, -4000f);
 
         private struct Part { public Mesh mesh; public Matrix4x4 rel; public Material[] mats; }

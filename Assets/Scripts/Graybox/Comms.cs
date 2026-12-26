@@ -37,6 +37,7 @@ namespace ProjectN
         public static void Say(string text, CommsKind kind = CommsKind.Info, float dur = 4.5f)
         {
             if (string.IsNullOrEmpty(text)) return;
+            if (NetWorld.Telling) { NetWorld.SendSay(text, (byte)kind, dur); using (NetWorld.Hush()) Say(text, kind, dur); return; }   // v182
             if (Current != null && Current.Text == text) { Current.Dur = Mathf.Max(Current.Dur, Time.time - Current.Start + 1.5f); return; }
             foreach (Msg q in queue) if (q.Text == text) return;
             var m = new Msg { Text = text, Kind = kind, Dur = dur };
@@ -63,7 +64,7 @@ namespace ProjectN
         {
             m.Start = Time.time;
             Current = m;
-            if (m.Kind == CommsKind.Alert && Time.time - lastAlarm > 4f) { lastAlarm = Time.time; Sfx.Play("alarm"); }
+            if (m.Kind == CommsKind.Alert && !Sfx.NoAlarm && Time.time - lastAlarm > 4f) { lastAlarm = Time.time; Sfx.Play("alarm"); }
             else Sfx.Play("ui.open");
         }
 

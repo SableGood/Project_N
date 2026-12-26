@@ -8,6 +8,7 @@ namespace ProjectN
     //  - Beam: Soft + 길이 방향 마디(밝은 마디 · 조금 어두운 마디)가 앞으로 흐름 (레일건·수리 빔·냉각 빔·스윕 빔·로봇팔, Tile)
     //  - Rope: 꼬인 케이블 빗금 + 어두운 가장자리 (플레이어 생명줄, Tile, 흐르지 않음)
     //  - Dash: 점선이 앞으로 흐름 (조준·예고선, Tile)
+    //  v156 투명한 정도 = 켜지는 점 수 (4×4 점 디더 · 대형 포탑 이펙트와 같은 격자) · 색 단계
     //  재질은 모양 · 길이(m) · 흐름 속도마다 하나 (Resources/Shaders/LineTex.shader: 꼭짓점 색 × 텍스처, 반투명, 흐름은 셰이더가 _Time으로)
     public static class BeamTex
     {
@@ -31,7 +32,7 @@ namespace ProjectN
             t = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = "BeamTex_" + s };
             t.wrapModeU = s == Style.Soft ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             t.wrapModeV = TextureWrapMode.Clamp;
-            t.filterMode = s == Style.Rope || s == Style.Dash ? FilterMode.Point : FilterMode.Bilinear;
+            t.filterMode = FilterMode.Point;   // v156 흐린 가장자리는 셰이더가 점으로 (예전 = 번짐)
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
@@ -72,6 +73,7 @@ namespace ProjectN
             m.mainTexture = Tex(s);
             if (s != Style.Soft) m.mainTextureScale = new Vector2(1f / Mathf.Max(0.01f, period), 1f);
             if (m.HasProperty("_Scroll")) m.SetFloat("_Scroll", speed);
+            if (m.HasProperty("_Additive")) m.SetFloat("_Additive", s == Style.Beam ? 1f : 0f);   // v156 빔 = 빛 (대형 포탑 빛줄기와 같게) · 조준선·생명줄은 그대로 덮음
             mats[key] = m;
             return m;
         }
@@ -83,13 +85,6 @@ namespace ProjectN
             lr.sharedMaterial = Mat(s, period, speed);
             lr.textureMode = s == Style.Soft ? LineTextureMode.Stretch : LineTextureMode.Tile;
             lr.startColor = lr.endColor = c;
-        }
-
-        // 굵기로 고름: 굵은 선(빔) = Beam, 가는 선(꼬리·불티) = Soft
-        public static void Auto(LineRenderer lr, Color c, float width)
-        {
-            if (width >= 0.1f) Apply(lr, Style.Beam, c, Mathf.Clamp(width * 8f, 0.6f, 6f), 2.5f);
-            else Apply(lr, Style.Soft, c);
         }
     }
 }

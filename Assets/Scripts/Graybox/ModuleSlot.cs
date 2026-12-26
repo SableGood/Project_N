@@ -35,12 +35,29 @@ namespace ProjectN
         public static float TetherY => CoreY - (Hull.ModuleLength + Hull.JointSize);                     // -17.6
 
         public bool Top { get; set; }   // v054 사령부 윗면 (유인 포탑)
+        // v182 멀티에서 자리를 가리키는 열쇠: 이름('East>F>L')에서 뽑음 → 자리가 늘어난 순서가 PC마다 달라도 같은 값
+        private short key;
+        public short Key
+        {
+            get
+            {
+                if (key != 0) return key;
+                uint h = 2166136261;
+                foreach (char c in name) h = (h ^ c) * 16777619;
+                key = (short)(h ^ h >> 16);
+                if (key == 0) key = 1;
+                return key;
+            }
+        }
+        public bool Arm => Top && Geom.HasJoint;   // v178 사령부 윗면이 아니라 버팀대 끝에 선 대형 포탑
         public bool Special => Geom.Special;   // v059 사령부 대각(남서·북동) 특수 모듈 자리 — 격납고는 여기에만
         public bool HubSide => Parent == null && !Fixed && !Top && !Special && !Vertical && Depth == 1 && !Pod;
         private static readonly ModuleType[] HubOptions = { ModuleType.Interceptor, ModuleType.Defense, ModuleType.RobotArm, ModuleType.AuxPower, ModuleType.Armory };   // v130 무기고   // v066 보조 발전   // v059 격납고는 특수 자리로 옮김
         private static readonly ModuleType[] SpecialOptions = ModuleDefs.Large;   // v064 격납고 · 무기고 · 위상 방벽 · 드론 베이 (두 자리에 넷 중 둘) · v130 무기고는 일반으로 (셋 중 둘)
         // 이 자리에 지을 수 있는 종류 (선택 창 버튼)
-        public ModuleType[] BuildOptions => Fixed ? new[] { FixedType } : Top ? ModuleDefs.Manned : Special ? SpecialOptions : HubSide ? HubOptions : ModuleDefs.Buildable;
+        public ModuleType[] BuildOptions => Fixed ? new[] { FixedType } : Top ? ModuleDefs.Manned : Special ? SpecialOptions : Free(HubSide ? HubOptions : ModuleDefs.Buildable);
+        // v178 요격 모듈을 못 짓는 작전
+        private static ModuleType[] Free(ModuleType[] all) => Stages.Now.No(Ban.Intercept) ? System.Array.FindAll(all, t => t != ModuleType.Interceptor) : all;
         public Station Station { get; private set; }
         public SlotGeom Geom { get; private set; }
         public Vector3 Dir => Geom.Dir;
@@ -103,6 +120,18 @@ namespace ProjectN
             Dir = Vector3.up, Rot = Quaternion.identity, Shape = TopShape,
             Center = Vector3.up * (CmdLength * 0.5f + TopShape.Length * 0.5f),
         };
+
+        // v178 포대형: 사령부 대각으로 뻗은 버팀대 끝의 대형 포탑 자리 (사령부 위쪽 높이)
+        public static SlotGeom GunGeom(Vector3 diag)
+        {
+            const float len = 9f, y = 3.4f;
+            return new SlotGeom
+            {
+                Dir = diag, Rot = Quaternion.identity, Shape = TopShape,
+                Center = diag * (CmdApothem + len + TopShape.Apothem * 0.6f) + Vector3.up * y,
+                HasJoint = true, JointCenter = diag * (CmdApothem + len * 0.5f) + Vector3.up * y, JointRot = Hull.AxisRot(diag), JointLen = len,
+            };
+        }
 
         // 아래로 이어지는 큰 팔각 (v054 사령부 아래 코어 · 코어 아래 테더). top = 위 모듈 아래 끝 y
         public static SlotGeom BelowGeom(float top)
@@ -220,6 +249,9 @@ namespace ProjectN
             d.spin = Random.insideUnitSphere * Random.Range(15f, 40f);
             GrayboxFx.Burst(c, 0.8f, new Color(0.75f, 0.75f, 0.8f));
         }
+
+        public void HideFrame() { if (ghost != null) ghost.SetActive(false); }   // v164 회수 연출: 빈 자리 틀을 접음
+        public void HideJoint() { if (joint != null) joint.SetActive(false); }
 
         public bool CanBuild(ModuleType t) => Module == null && Attached && System.Array.IndexOf(BuildOptions, t) >= 0 && (!ModuleDefs.IsLarge(t) || !Station.Has(t));   // v064 대형 모듈은 종류마다 1기
         public bool HasBuiltChildren { get { foreach (ModuleSlot c in Children) if (c != null && c.Module != null) return true; return false; } }

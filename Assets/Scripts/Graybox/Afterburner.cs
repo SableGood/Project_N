@@ -53,7 +53,7 @@ namespace ProjectN
         }
 
         // 원뿔: 밑동(z 0, 반지름 1, 알파 1) → 가운데(z 0.45, 반지름 0.72, 알파 0.85) → 끝(z 1, 알파 0) · 점 디더라 끝으로 갈수록 점점이
-        private static Mesh Cone
+        public static Mesh Cone   // v157 함선·배낭 분사 불꽃도 같은 원뿔
         {
             get
             {
@@ -241,7 +241,7 @@ namespace ProjectN
             if (k > 0.01f && loop == null && !loopTried)
             {
                 loopTried = true;
-                AudioClip c = Resources.Load<AudioClip>("Sound/Craft/ab_loop");
+                AudioClip c = Resources.Load<AudioClip>("Sound/Fly/burner");
                 if (c != null)
                 {
                     loop = gameObject.AddComponent<AudioSource>();
@@ -257,8 +257,8 @@ namespace ProjectN
             }
             if (loop == null) return;
             loop.spatialBlend = piloted ? 0f : 1f;
-            loop.volume = (piloted ? 0.55f : 0.35f) * GameSettings.SfxVol * k;
-            loop.pitch = 0.88f + 0.18f * k;
+            loop.volume = (piloted ? 0.6f : 0.4f) * GameSettings.SfxVol * k;
+            loop.pitch = 0.8f + 0.22f * k;
             if (k > 0.01f && !loop.isPlaying) loop.Play();
             else if (k <= 0.01f && loop.isPlaying) loop.Stop();
         }

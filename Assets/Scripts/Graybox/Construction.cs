@@ -24,6 +24,7 @@ namespace ProjectN
             public string Label;
             public float Need, Done;
             public int Cost;
+            public float PowerAdd, DragAdd;   // v132 끝나면 늘어날 동력 · 궤도 하중 (미리 잡아 둠)
             public System.Action OnDone;
             public float BoostUntil;
             public bool Dead;
@@ -39,8 +40,8 @@ namespace ProjectN
 
         public StationSection Builder => st != null ? st.Builder : null;
         public int Level => Builder != null ? Builder.Level : 1;
-        public int SlotsMax => Builder != null ? Mathf.Max(1, Mathf.RoundToInt(Builder.Def.Stat[Level - 1])) : 1;
-        public float Speed => Builder == null ? 0f : Builder.Def.Rate[Level - 1] * (Builder.Hp01 < 0.5f ? 0.7f : 1f);
+        public int SlotsMax => Builder != null ? Mathf.Max(1, Mathf.RoundToInt(Builder.Def.Stat[Level - 1])) + (st != null ? Crew.Jobs(st.Size) : 0) : 1;   // v206 인원만큼 더
+        public float Speed => Builder == null ? 0f : Builder.Def.Rate[Level - 1] * (Builder.Hp01 < 0.5f ? 0.7f : 1f) * (1f + ShipUps.Val("ENGINEER")) * Stages.Now.BuildSpeed;   // v146 모함 강화
         public float RefundRate => Level >= 5 ? 0.7f : 0.5f;
         public bool Halted => Builder == null || !Builder.Operational;
         public int Active => Jobs.Count;
@@ -89,6 +90,7 @@ namespace ProjectN
         {
             int i = Jobs.IndexOf(j);
             if (i < 0 || j.Dead) return false;
+            if (NetWorld.Guest) { if (j.Target != null) Net.Ask(NetCmd.Cancel, j.Target.Slot); Sfx.Play("ui.click"); return true; }   // v183
             st.AddHe3(j.Cost);
             if (j.Kind == Kind.Build && j.Target != null)
             {
@@ -97,7 +99,7 @@ namespace ProjectN
             }
             Drop(i);
             Sfx.Play("ui.click");
-            Alerts.Push($"공사 취소: {j.Label} · He-3 {j.Cost} 돌려받음", new Color(1f, 0.8f, 0.45f), 2.5f);
+            Alerts.Push($"건설 취소: {j.Label} · He-3 {j.Cost} 돌려받음", new Color(1f, 0.8f, 0.45f), 2.5f);
             return true;
         }
 
@@ -106,8 +108,49 @@ namespace ProjectN
         {
             Job j = JobOf(m);
             if (j == null) return false;
+            if (NetWorld.Guest && NetWorld.Mine && Time.time >= nextBoost) { nextBoost = Time.time + 0.18f; Net.Ask(NetCmd.Boost, m.Slot); }   // v183
             j.BoostUntil = Time.time + 0.25f;
             return true;
+        }
+
+        private float nextBoost;
+
+        // ── v183 손님: 방장의 공사 목록 → 뼈대 · 기계팔 · 진행 막대만 같이 ──
+        public class NetJob { public Kind Kind; public StationSection Target; public string Label; public float Need, Done; public int Cost; }
+        public void NetSync(List<NetJob> list)
+        {
+            for (int i = Jobs.Count - 1; i >= 0; i--)
+            {
+                Job j = Jobs[i];
+                if (list.Exists(n => n.Target == j.Target && n.Kind == j.Kind)) continue;
+                bool done = j.Kind != Kind.Build && j.Target != null && j.Target.State == SectionState.Intact && j.Frac > 0.93f;
+                StationSection m = j.Target;
+                string label = j.Label;
+                Kind k = j.Kind;
+                Drop(i);
+                if (!done) continue;
+                GrayboxFx.Burst(m.Center, 2f, new Color(1f, 0.62f, 0.2f));
+                Sfx.At("st.upgrade", m.Center);
+                Alerts.Push($"{(k == Kind.Aux ? "장착" : "강화")} 완료: {label}", new Color(1f, 0.8f, 0.45f), 2.5f);
+            }
+            foreach (NetJob n in list)
+            {
+                Job j = Jobs.Find(q => q.Target == n.Target && q.Kind == n.Kind) ?? Add(n.Kind, n.Target, n.Need, n.Cost, n.Label);
+                j.Need = n.Need;
+                j.Done = n.Done;
+            }
+        }
+        private void NetFrame(float dt, float now)
+        {
+            for (int i = Jobs.Count - 1; i >= 0; i--)
+            {
+                Job j = Jobs[i];
+                if (j.Target == null || j.Target.State == SectionState.Lost || st.Dead) { Drop(i); continue; }
+                bool paused = Halted || (j.Kind != Kind.Build && j.Target.State == SectionState.Wrecked);
+                if (!paused) j.Done = Mathf.Min(j.Need, j.Done + dt * Speed * (now < j.BoostUntil ? 2f : 1f));
+                if (j.Rig != null) j.Rig.Tick(j.Frac, paused);
+            }
+            UpdateArms(dt, now);
         }
 
         // 짓던 모듈이 부서짐 (StationSection.Damage 안에서 부르므로 지우는 건 다음 Update)
@@ -121,6 +164,7 @@ namespace ProjectN
         {
             if (st == null) return;
             float dt = Time.deltaTime, now = Time.time;
+            if (NetWorld.Guest) { NetFrame(dt, now); return; }   // v183
             for (int i = Jobs.Count - 1; i >= 0; i--)
             {
                 Job j = Jobs[i];
@@ -134,7 +178,7 @@ namespace ProjectN
                         st.Unregister(j.Target);
                         j.Target.Remove();
                     }
-                    Alerts.Push($"공사 중이던 {j.Label} 파괴 · He-3 {back} 환급", new Color(1f, 0.5f, 0.35f), 3f);
+                    Alerts.Push($"건설 중이던 {j.Label} 파괴 · He-3 {back} 환급", new Color(1f, 0.5f, 0.35f), 3f);
                     Drop(i);
                     continue;
                 }
@@ -461,10 +505,11 @@ namespace ProjectN
 
         public class Option { public string Label, Sub; public bool Can; public System.Func<bool> Act; }
 
+        public static bool Allowed => Upgrades.Suit == SuitKind.Engineer || Stages.Now.No(Ban.Console);   // v178 '바깥 공사'에서는 모든 슈트
         public static void Toggle(ModuleSlot s)
         {
             if (Open != null) { Close(); return; }
-            if (Upgrades.Suit != SuitKind.Engineer) { Alerts.Push("원격 건설: 정비형 슈트 전용", new Color(1f, 0.6f, 0.4f), 1.8f); Sfx.Play("ui.deny"); return; }
+            if (!Allowed) { Alerts.Push("원격 건설: 정비형 슈트 전용", new Color(1f, 0.6f, 0.4f), 1.8f); Sfx.Play("ui.deny"); return; }
             if (s == null) { Alerts.Push("원격 건설: 빈 자리나 모듈을 겨누세요", new Color(1f, 0.6f, 0.4f), 1.6f); Sfx.Play("ui.deny"); return; }
             Open = s;
             Sfx.Play("ui.open");
@@ -492,13 +537,13 @@ namespace ProjectN
                 foreach (TechNode n in TechTree.Children(m.Node))
                 {
                     TechNode n2 = n;
-                    string why = st.UpgradeBlock(m, Upgrades.Price(n.Cost));
-                    list.Add(new Option { Label = "→ " + n.Name, Sub = why ?? $"He-3 {Upgrades.Price(n.Cost)}", Can = why == null, Act = () => st.UpgradeTo(m, n2) });
+                    string why = st.NodeBlock(m, n);
+                    list.Add(new Option { Label = "→ " + n.Name, Sub = why ?? $"He-3 {Station.NodeCost(n)}", Can = why == null, Act = () => st.UpgradeTo(m, n2) });
                 }
             }
             else if (m.Level < m.MaxLevel)
             {
-                string why = st.UpgradeBlock(m, st.UpgradeCost(m));
+                string why = st.LevelBlock(m);
                 list.Add(new Option { Label = $"{m.Def.Name} Lv{m.Level + 1}", Sub = why ?? $"He-3 {st.UpgradeCost(m)}", Can = why == null, Act = () => st.Upgrade(m) });
             }
             return list;

@@ -19,6 +19,7 @@ namespace ProjectN
         public virtual bool HasTurret => TurretYaw != null;   // 터렛 = 조준점으로 돌며 쏨 · 아니면 기수 고정 무장
         public virtual string Title => Def != null ? Def.Name : "HERO01";
 
+        public virtual bool PilotVisible => false;      // v167 유리 캐노피가 있어 밖에서 조종사가 보임
         public abstract Vector3 Eye { get; }             // 1인칭 조종석 (세상 좌표)
 
         // v121 정거장 충돌 = 기체 모양에 맞춘 상자 (기체 기준 가운데 · 반 크기) — 사용자: 크기에 비해 충돌이 크고 정거장에 내려앉거나 다가가기 어려움

@@ -9,7 +9,8 @@ namespace ProjectN
     {
         void Awake()
         {
-            Upgrades.ResetAll();   // v057 OR-15N·무기고 강화는 한 판 동안만 (v088 슈트는 모함에서 고른 그대로)
+            OrionDuty.Reset();   // v163
+            Upgrades.ResetAll();   // v057 OR-10N·무기고 강화는 한 판 동안만 (v088 슈트는 모함에서 고른 그대로)
             Physics.gravity = Vector3.zero;
 
             RenderSettings.skybox = null;
@@ -17,7 +18,7 @@ namespace ProjectN
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.08f, 0.10f, 0.18f);
             RenderSettings.ambientEquatorColor = new Color(0.10f, 0.13f, 0.22f);
-            RenderSettings.ambientGroundColor = new Color(0.13f, 0.22f, 0.40f);
+            RenderSettings.ambientGroundColor = Stages.Now.Look.Ground;   // v139 행성마다
             RenderSettings.fog = false;
 
             var sun = new GameObject("Sun").AddComponent<Light>();
@@ -32,7 +33,7 @@ namespace ProjectN
             var shine = new GameObject("Planetshine").AddComponent<Light>();
             shine.type = LightType.Directional;
             shine.intensity = 0.35f;
-            shine.color = new Color(0.45f, 0.62f, 1f);
+            shine.color = Stages.Now.Look.Shine;
             shine.shadows = LightShadows.None;
             Vector3 sunFwd = sun.transform.forward;
             Vector3 away = new Vector3(-sunFwd.x, 0f, -sunFwd.z).normalized;
@@ -62,9 +63,11 @@ namespace ProjectN
 
             var spawner = new GameObject("DebrisSpawner").AddComponent<DebrisSpawner>();
             spawner.station = station;
+            Support.Create(station, spawner);   // v147 모함 지원 (H)
 
             var companion = player.GetComponent<Companion>();
             companion.Init(tp, orbit, station, spawner);
+            AvatarSeats.St = station;   // v168
             Sfx.Create(orbit, tp, station, spawner);   // v052 소리·음악
 
             gameObject.AddComponent<GrayboxHUD>().Init(cam, pixel, orbit, tp, station, spawner, companion);
@@ -89,6 +92,8 @@ namespace ProjectN
             {
                 SuitDef sd = Upgrades.CurrentSuit;   // v088 모함 우주복 관리에서 고른 슈트
                 if (sd != null) PlayerModel.ApplySuit(sd.Model);
+                PlayerModel.ApplyGear(PlayerModel.Last, SuitParts.Gear);   // v188 부품
+                PlayerModel.ApplyPaint(PlayerModel.Last, Paints.Worn);     // v195 도장
             }
             else
             {
@@ -105,6 +110,19 @@ namespace ProjectN
 
         // 배경 (Backdrop 레이어: 배경 카메라가 정거장보다 고운 해상도로 따로 그림, PixelRender 참고)
         //  - 해왕성: 정거장 바로 아래 (저궤도) · v086 2배 크기 · 표면 잔무늬 · 구름 · 대기 띠 · 고리 (NeptuneBody, Neptune.cs)
+        // v139 위성: 트리톤 재질을 베껴 그림만 바꿈 (이오 · 엔셀라두스 · 미란다)
+        private static Material MoonMat(PlanetLook look)
+        {
+            Material m = DebrisArt.Triton();
+            Texture2D t = look.Moon != null ? Resources.Load<Texture2D>(look.Moon) : null;
+            if (t == null) return m;
+            m = new Material(m) { name = "Moon" };
+            m.SetTexture("_BaseMap", t);
+            m.SetColor("_BaseColor", new Color(0.62f, 0.62f, 0.62f));
+            if (m.HasProperty("_BumpMap")) { m.SetTexture("_BumpMap", null); m.DisableKeyword("_NORMALMAP"); }
+            return m;
+        }
+
         private static StarField BuildBackdrop(Vector3 sunFwd)
         {
             Transform root = new GameObject("Backdrop").transform;
@@ -113,7 +131,8 @@ namespace ProjectN
             // 트리톤: 햇빛이 가는 쪽 하늘(지평선 위)에 둬서 밝은 면이 보이게. 실제보다 크게 (게임에서 알아보게)
             Vector3 td = new Vector3(sunFwd.x, 0.3f, sunFwd.z).normalized;
             // 표면은 데브리 텍스처 (반구에 한 장). 구의 +z(첫 장 가운데)가 정거장 쪽을 보게 → 이음매(±x)는 보이는 면 가장자리
-            GameObject triton = GB.SphereHi("Triton", root, td * 3500f, 220f, DebrisArt.Triton(), Quaternion.LookRotation(-td, Vector3.up).eulerAngles, 64);
+            PlanetLook look = Stages.Now.Look;
+            GameObject triton = GB.SphereHi("Triton", root, td * 3500f, 220f * look.MoonSize, MoonMat(look), Quaternion.LookRotation(-td, Vector3.up).eulerAngles, 64);
             SpaceLight.Apply(triton.GetComponent<MeshRenderer>());   // v076 밤 쪽은 어둡게 (정거장용 주변광 안 씀)
             triton.AddComponent<TritonApproach>().Init(td);   // v027 시간이 갈수록 정거장 위로 다가옴 (20분에 코앞)
 

@@ -6,11 +6,11 @@ namespace ProjectN
     // v057 OR-10N 교신 초상화: 플레이어 배낭의 OR-10N 스캐너 팔(팔 마디 + 머리 + 렌즈)을 멀리 떨어진 무대에 그려 작은 RenderTexture로 (ModulePreview와 같은 방식)
     //  - 렌즈가 카메라를 보게 돌려 세움 (3/4 각도) · 천천히 둘러보고, 말할 땐 끄덕이며 렌즈가 깜빡임 · 경고(Alert)면 빨강으로 떨림
     //  - 렌즈 색 = 교신 종류 (알림 초록 · 주의 노랑 · 경고 빨강)
-    //  - 픽셀 해상도 Res(72) → 화면엔 2배쯤 (게임 화면 도트와 비슷한 굵기)
+    //  - 픽셀 해상도 Res(36) → 화면엔 3배 (v138 게임 화면과 같은 도트 격자)
     //  - 모델이 없으면 Ready = false (HUD가 도트 눈 그림으로 대신 그림)
     public class CommsPortrait : MonoBehaviour
     {
-        public const int Res = 72;
+        public const int Res = 36;
         private static readonly Vector3 Stage = new Vector3(4000f, -3000f, 4000f);
 
         private struct Part { public Mesh mesh; public Matrix4x4 rel; public Material[] mats; public bool lens; }
@@ -18,7 +18,7 @@ namespace ProjectN
         private Camera cam;
         private RenderTexture rt;
         private bool collected;
-        private int kitVer = -1;   // v065 OR-15N 갈래 부품이 바뀌면 다시 모음
+        private int kitVer = -1;   // v065 OR-10N 갈래 부품이 바뀌면 다시 모음
         private Vector3 headCenter, facing = Vector3.forward;
         private float radius = 0.3f;
         private Material[] lensMats;
@@ -67,6 +67,8 @@ namespace ProjectN
             PlayerModel.Rig rig = PlayerModel.Last;
             if (rig == null || rig.Head == null) return;
             Transform root = rig.Arm2 != null ? rig.Arm2 : rig.Head;
+            Quaternion keep = rig.Head.localRotation;   // v167 움직이는 중이어도 초상화는 늘 같은 모양
+            rig.Head.localRotation = Quaternion.identity;
             Matrix4x4 inv = rig.Head.worldToLocalMatrix;
             Bounds hb = default;
             bool any = false;
@@ -75,7 +77,7 @@ namespace ProjectN
             foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>(true))
             {
                 MeshFilter f = r.GetComponent<MeshFilter>();
-                if (f == null || f.sharedMesh == null) continue;
+                if (f == null || f.sharedMesh == null || r.GetComponent<NoTint>() != null) continue;
                 Matrix4x4 rel = inv * r.localToWorldMatrix;
                 bool lens = r == rig.LensRenderer || (rig.Lens != null && r.transform.IsChildOf(rig.Lens));
                 parts.Add(new Part { mesh = f.sharedMesh, rel = rel, mats = r.sharedMaterials, lens = lens });
@@ -86,6 +88,7 @@ namespace ProjectN
                 lb.extents = new Vector3(Mathf.Abs(lb.extents.x), Mathf.Abs(lb.extents.y), Mathf.Abs(lb.extents.z));
                 if (!any) { hb = lb; any = true; } else hb.Encapsulate(lb);
             }
+            rig.Head.localRotation = keep;
             if (!any) { parts.Clear(); return; }
             headCenter = hb.center;
             radius = Mathf.Max(0.08f, hb.extents.magnitude);

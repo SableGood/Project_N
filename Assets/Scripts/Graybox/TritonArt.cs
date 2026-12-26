@@ -18,11 +18,11 @@ namespace ProjectN
         public static readonly Vector2 CrustTile = new Vector2(4f, 2f);   // 지름 440m 구에서 한 장 ≈ 345m
         //  v077 너무 밝았음 → 겉면 반사율을 낮춤 · 속(얼음 맨틀)은 겉면보다 어둡게 (갈라진 속이 어두워야 직관적)
         public const float Albedo = 0.36f, MantleAlbedo = 0.25f;   // v087 너무 밝았음 (0.64 · 0.4 → 0.5 · 0.34) · v091 조금 더 어둡게 (사용자: 어두운 편이 나음)
-        private static Material surface, cracking, shattering, debris, mantleLit, mantle, cryo, rock, wound, crackGlow;
+        private static Material blend, surface, cracking, shattering, debris, mantleLit, mantle, cryo, rock, wound, crackGlow;
         private static Shader litSh, unlitSh;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { surface = cracking = shattering = debris = mantleLit = mantle = cryo = rock = wound = crackGlow = null; }
+        private static void ResetStatics() { blend = surface = cracking = shattering = debris = mantleLit = mantle = cryo = rock = wound = crackGlow = null; }
 
         private static Texture2D Tex(string n) => Resources.Load<Texture2D>("Triton/triton_" + n);
 
@@ -72,6 +72,36 @@ namespace ProjectN
             m.SetColor("_BaseColor", new Color(bright, bright, bright, 1f));
             m.SetTextureScale("_BaseMap", tile);
             return m;
+        }
+
+        // v221 무너지는 트리톤 겉면: 지각·갈라진 지각·얼음 맨틀을 화면 점마다 섞는 재질 (셰이더나 텍스처가 없으면 null → 예전처럼 삼각형마다 한 재질)
+        public const float MantleDepth = 0.07f;   // 이만큼 깎인 곳부터 얼음 (반지름 비율 · 지름 440m에서 ≈ 15m) — 막 갈라지기 시작한 컷 A에서는 틈으로만 조금 보임
+        public static Material Blend()
+        {
+            if (blend != null) return blend;
+            Shader sh = Shader.Find("ProjectN/TritonCrust");
+            Texture2D a = Tex("surface_seamless"), b = Tex("cracking_seamless"), c = Tex("ice_mantle_seamless");
+            if (sh == null || !sh.isSupported || a == null || b == null || c == null) return null;
+            var m = new Material(sh) { name = "Triton_blend" };
+            m.SetTexture("_BaseMap", a);
+            m.SetTexture("_CrackMap", b);
+            m.SetTexture("_MantleMap", c);
+            void Put(string prop, string file) { Texture2D t = Tex(file); if (t != null) m.SetTexture(prop, t); }
+            Put("_BumpMap", "surface_normal");
+            Put("_CrackBump", "cracking_normal");
+            Put("_BaseHeight", "surface_height");
+            Put("_CrackHeight", "cracking_height");
+            m.SetVector("_Tile", new Vector4(CrustTile.x, CrustTile.y, CrustTile.x * 1.25f, CrustTile.y * 1.25f));
+            m.SetVector("_Albedo", new Vector4(Albedo, MantleAlbedo, 0f, 0f));
+            m.SetVector("_Deep", new Vector4(MantleDepth, 0.01f, 0.05f, 0.6f));
+            return blend = m;
+        }
+        // 틈 바닥의 빛: 무너질수록 밝게 (0~1)
+        public static void SetGlow(float amount)
+        {
+            if (blend == null) return;
+            Color k = RocheCinematic.CrackColor;
+            blend.SetColor("_Glow", new Color(k.r, k.g, k.b, Mathf.Lerp(0.2f, 0.6f, Mathf.Clamp01(amount * 1.4f))));
         }
 
         public static Material Surface() => surface != null ? surface : surface = Crust("surface", CrustTile, 0.12f, 0.55f);

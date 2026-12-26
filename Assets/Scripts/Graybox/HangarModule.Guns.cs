@@ -78,9 +78,8 @@ namespace ProjectN
             foreach (Debris o in Debris.All)
             {
                 if (o == null || !o.Alive || o.Kind != TargetKind.Enemy) continue;
-                Vector3 to = o.transform.position - p;
+                float a = o.AngleFrom(p, look, out Vector3 to);   // v217 큰 배는 보고 있는 선체로
                 if (to.sqrMagnitude > 900f * 900f) continue;
-                float a = Vector3.Angle(look, to);
                 if (a < bestA) { bestA = a; best = o; }
             }
             LockTarget = best;
@@ -166,11 +165,7 @@ namespace ProjectN
                 foreach (Debris o in Debris.All)
                 {
                     if (o == null || !o.Alive || (o.Kind == TargetKind.Projectile && !(o is EnemyShot es && es.Rocket))) continue;
-                    Vector3 q = o.transform.position;
-                    float t = Vector3.Dot(q - eye, d);
-                    if (t <= near || t >= dist) continue;
-                    float rr = 3f + o.Size * 0.5f;
-                    if ((eye + d * t - q).sqrMagnitude <= rr * rr) dist = t;
+                    if (o.Brush(eye, d, dist, 3f, out _, out float t) && t > near && t < dist) dist = t;   // v217
                 }
                 return gunPt = eye + d * dist;
             }
@@ -205,7 +200,7 @@ namespace ProjectN
         {
             lp = Vector3.zero;
             if (t == null || !t.Alive) return false;
-            Vector3 tp = t.transform.position, tv = t.Velocity;
+            Vector3 tp = t.AimFrom(from), tv = t.Velocity;   // v217
             if (float.IsInfinity(speed)) { lp = tp; return true; }
             Vector3 fwd = ship != null ? ship.transform.forward : Vector3.forward;
             float s = speed + Mathf.Max(0f, Vector3.Dot(vel, fwd));
@@ -291,7 +286,7 @@ namespace ProjectN
                     }
                     if (sp.Kind == GunKind.Sniper) TurretFx.RailShot(from, to, 0.35f, sp.Col, null);   // v122 코일 저격 = 대형 포탑 레일건과 같은 3D 빛줄기 (작게)
                     else WeaponFx.Beam(from, to, sp.Width * Tuning.CraftShotWidthMul, sp.Col, 0.06f);   // v120 굵게
-                    if (sp.Kind == GunKind.Arc) WeaponFx.HitSpark(to, -dir, 0.6f);
+                    if (sp.Kind == GunKind.Arc) WeaponFx.HitSpark(to, dir, 0.9f, sp.Col);
                     Sfx.At(sp.Kind == GunKind.Sniper ? "fp.WP03" : "hero.fire", from, 0.9f, sp.Kind == GunKind.Sniper ? 1.1f : 1.6f);
                     shake = Mathf.Max(shake, sp.Kind == GunKind.Sniper ? 0.25f : 0.04f);
                     break;
@@ -342,7 +337,7 @@ namespace ProjectN
                         TurretModel.Missile("MT_A", out Mesh mm, out Material[] mmat);
                         float mspd = torp ? 130f : 180f;
                         Missile ms = LockTarget != null && LockTarget.Alive
-                            ? Missile.Launch(mp, LockTarget, each, sp.Blast, 0.6f, st, mm, mmat, torp ? 1f : 0.55f, dir + side.normalized * 0.3f, Vector3.Distance(mp, LockTarget.transform.position) / mspd * 1.6f + 2f)
+                            ? Missile.Launch(mp, LockTarget, each, sp.Blast, 0.6f, st, mm, mmat, torp ? 1f : 0.55f, dir + side.normalized * 0.3f, Vector3.Distance(mp, LockTarget.AimFrom(mp)) / mspd * 1.6f + 2f)
                             : Missile.Rocket(mp, dir, each, sp.Blast, 0.6f, st, mm, mmat, torp ? 1f : 0.55f, sp.Range / 100f);
                         if (ms != null)
                         {
@@ -407,11 +402,8 @@ namespace ProjectN
             {
                 if (o == null || !o.Alive || (skip != null && skip.Contains(o))) continue;
                 if (o.Kind == TargetKind.Projectile && !(o is EnemyShot es && es.Rocket)) continue;
-                Vector3 q = o.transform.position;
-                float t = Vector3.Dot(q - from, dir);
-                if (t < 0f || t > len) continue;
-                float rr = pad + o.Size * 0.5f;
-                if ((from + dir * t - q).sqrMagnitude > rr * rr) continue;
+                if (!o.Brush(from, dir, len, pad, out _, out float t)) continue;   // v217 큰 배 = 남아 있는 선체 곁
+                if (!o.Hollow && (t <= 0f || t >= len)) continue;
                 outList.Add(o);
             }
             if (outList.Count > 1) outList.Sort((a, b) => Vector3.Dot(a.transform.position - from, dir).CompareTo(Vector3.Dot(b.transform.position - from, dir)));
@@ -421,6 +413,7 @@ namespace ProjectN
         // 줄이 지나간 적의 겉 자리 (가운데에서 줄 쪽으로 크기 절반 · 쏜 쪽으로 조금)
         private static Vector3 SurfaceOn(Debris o, Vector3 from, Vector3 dir)
         {
+            if (o.Hollow && o.Brush(from, dir, 5000f, 4f, out Vector3 hull, out _)) return hull;   // v217
             Vector3 q = o.transform.position;
             Vector3 c = from + dir * Vector3.Dot(q - from, dir);
             return q + Vector3.ClampMagnitude(c - q, o.Size * 0.5f) - dir * (o.Size * 0.3f);
@@ -504,7 +497,10 @@ namespace ProjectN
             core.widthMultiplier = Mathf.Max(width * 0.4f, px * 1.2f);
         }
 
-        void Update()
+        private bool byMe;   // v184
+        void Awake() { byMe = NetWorld.Mine; }
+        void Update() { using (NetWorld.Me(byMe)) Step(); }
+        private void Step()
         {
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
@@ -517,12 +513,7 @@ namespace ProjectN
             foreach (Debris o in Debris.All)
             {
                 if (o == null || !o.Alive || o.Kind != TargetKind.Enemy) continue;
-                float rr = Tuning.CraftHitRadius + o.Size * 0.5f;
-                Vector3 q = o.transform.position;
-                float tt = sl > 1e-4f ? Mathf.Clamp01(Vector3.Dot(q - p0, step) / (sl * sl)) : 0f;
-                Vector3 c = p0 + step * tt;
-                if ((c - q).sqrMagnitude > rr * rr) continue;
-                c = q + Vector3.ClampMagnitude(c - q, o.Size * 0.5f);   // v120 맞은 자리 = 선체 겉 (곁을 지나간 자리는 6m 밖 허공일 수 있음)
+                if (!o.Brush(p0, sl > 1e-4f ? step / sl : vel.normalized, sl, o.Hollow ? 1.5f : Tuning.CraftHitRadius, out Vector3 c, out _)) continue;   // v120 맞은 자리 = 선체 겉 · v217 큰 배 = 남아 있는 선체 (예전 = 가운데 공 안에 들면 허공에서도 터짐)
                 var fake = new RaycastHit { point = c };
                 Hit(o, fake, c);
                 return;
@@ -538,9 +529,9 @@ namespace ProjectN
             if (blast > 0f)
             {
                 // 플라즈마 박격포: 터지고 그 자리에 열 장판 (1초마다 두 번 더)
-                bool kill = d != null && d.Alive && d.Hit(dmg);
+                bool kill = d != null && d.Alive && d.HitAt(dmg, at);
                 if (kill && st != null) st.AddModuleKill();
-                if (d != null) { MannedTurret.MarkHit(kill, false); Sfx.Play(kill ? "mt.kill" : "mt.hit.metal", 1f, 0.8f); }   // v122 명중 표시·소리
+                if (d != null) { MannedTurret.MarkHit(kill, false); Sfx.Play(kill ? "mt.kill" : "mt.hit.heavy", 1f); }   // v122 명중 표시·소리
                 if (st != null) TurretModule.Blast(at, blast, dmg * 0.7f, d, st, true, false);   // v106 적도 · v122 2D 상자 폭발 대신
                 TurretFx.Explosion(at, blast * 0.45f, 1.2f, d);   // v122 3D 폭발 (예전 2D 도트 그림)
                 Sfx.At("mt.exp", at, 0.9f, Random.Range(1f, 1.15f));
@@ -557,7 +548,8 @@ namespace ProjectN
     // 플라즈마 장판: 1초마다 반경 안 적에게 열 피해 (3번)
     public class CraftPool : MonoBehaviour
     {
-        private float r, dmg, next;
+        private float r, dmg, next, nextBit;
+        private static readonly Color PoolCol = new Color(0.45f, 1f, 0.7f);
         private int left = 3;
         private Station st;
 
@@ -566,12 +558,21 @@ namespace ProjectN
             transform.position = at; r = radius; dmg = tick; st = station; next = Time.time + 1f;
         }
 
-        void Update()
+        private bool byMe;   // v184
+        void Awake() { byMe = NetWorld.Mine; }
+        void Update() { using (NetWorld.Me(byMe)) Step(); }
+        private void Step()
         {
-            if (Random.value < 0.5f) GrayboxFx.Puff(transform.position + Random.insideUnitSphere * r * 0.6f, Vector3.zero, r * 0.25f, new Color(0.45f, 1f, 0.7f), 0.5f);
+            // v157 일렁이는 플라스마 덩어리 (프레임 수와 상관없이 초당 22개) + 피해를 주는 순간 빛 폭발
+            if (Time.time >= nextBit && !FxPiece.Crowded)
+            {
+                nextBit = Time.time + 0.045f;
+                DotFx.Puff(transform.position + Random.insideUnitSphere * r * 0.6f, Vector3.up * r * 0.15f, r * 0.34f, PoolCol, 0.5f);
+            }
             if (Time.time < next) return;
             next = Time.time + 1f;
-            if (st != null) TurretModule.Blast(transform.position, r, dmg, null, st, true);   // v106 장판이 적에게도
+            if (st != null) TurretModule.Blast(transform.position, r, dmg, null, st, true, false);   // v106 장판이 적에게도
+            DotFx.Boom(transform.position, r * 0.7f, PoolCol);
             if (--left <= 0) Destroy(gameObject);
         }
     }

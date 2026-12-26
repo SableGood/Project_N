@@ -17,7 +17,7 @@ namespace ProjectN
     // v066 무한 모드: 트리톤 로슈 한계 연출(어두워짐 → 트리톤이 코앞으로 → 경고 → 섬광 → 걷힘) 뒤 트리톤 쪽에서 쏟아짐
     //   간격 0.9초에서 1분마다 -15% (최소 0.2초) · 덩어리 8% + 1분마다 5% · 크기 1.0 → 1.8배 (10분) · 동시 데브리 90개 넘으면 다음 것이 커지고 빨라짐
     //   궤도 감소 +0.15%/초 (+1분마다 0.02) · 2분부터 교란 드론·포격함 · 4분부터 4분마다 배틀크루저
-    public class DebrisSpawner : MonoBehaviour
+    public partial class DebrisSpawner : MonoBehaviour   // v139 다른 작전 지역의 진행 = DebrisSpawner.Nodes
     {
         public Station station;
         public float spawnRadius = 130f;   // 전술 뷰를 멀리 빼도 갑자기 생기는 게 덜 보이게
@@ -28,54 +28,66 @@ namespace ProjectN
         // 다음 이벤트 (이름은 예전 그대로 Storm…: HUD·보조 AI가 씀)
         public float StormAt => pending != null ? pending.At : float.MaxValue;
         public Vector3 StormDir => pending != null && pending.Dirs.Count > 0 ? DirVec(pending.Dirs[0]) : Vector3.forward;
-        public bool StormWarning => pending != null && Time.time >= pending.At - StormWarn && Time.time < pending.At;
+        public bool StormWarning => pending != null && Time.time >= pending.At - WarnTime && Time.time < pending.At;
+        public float WarnTime => Infinite ? StormWarn : Mathf.Max(5f, Def.Warn * ThreatLevel.Warn);   // v139 미란다 = 8초
         public Ev NextEvent => pending != null ? pending.Ev : Ev.Storm;
+        public string EventName => pending != null ? pending.Label : "";   // v138 방향 없이
         public string EventLabel => pending != null ? $"[{DirText(pending.Dirs)}] {pending.Label}" : "";
         public bool EventIsEnemy => pending != null && pending.Ev != Ev.Storm;
         public float Elapsed => Time.time - t0;
-        public float HpMul => EnemyDefs.HpMul(Elapsed);
-        public float DmgMul => EnemyDefs.DmgMul(Elapsed);
+        public float HpMul => EnemyDefs.HpMul(Elapsed) * ThreatLevel.Hp * Crew.Unit;   // v193 위협 단계 · v198 인원
+        public float DmgMul => EnemyDefs.DmgMul(Elapsed) * ThreatLevel.Dmg;
         public List<int> WarnDirs => pending != null ? pending.Dirs : null;
+        // v133 HUD: 다음 습격에 오는 적 (그림 코드 · 수) · 스테이지 막대의 웨이브 자리
+        public struct Foe { public string Code; public int N; }
+        public List<Foe> NextFoes => pending != null ? pending.Foes : null;
+        public static int WaveCount => Waves.Length;
+        public static float WaveAt(int i) => Waves[i].At;
+        public static Ev WaveEv(int i) => Waves[i].Ev;
 
         // v066 스테이지 · 무한 모드
         public bool StageCleared { get; private set; }
-        public bool AwaitChoice => StageCleared && !Infinite;
+        public bool AwaitChoice => StageCleared && !Infinite && Def.HasInfinite;   // v139 다른 지역은 고르지 않고 바로 귀환
         public bool Infinite { get; private set; }
         public float InfiniteTime => Infinite && Time.time >= rocheEnd ? Time.time - rocheEnd : 0f;
         // v070 로슈 한계 시네마틱(RocheCinematic) 동안은 시간이 멈춤 → 끝나면 1.5초 뒤부터 쏟아짐 · 트리톤은 코앞(무한 모드 자리)에 고정
         public bool RocheRunning => Infinite && Time.time < rocheEnd;
-        public float TritonT => !Infinite ? Mathf.Clamp01(Elapsed / TritonApproach.FullTime) : 1f;
+        public float TritonT => !Def.HasInfinite ? 0f : !Infinite ? Mathf.Clamp01(Elapsed / TritonApproach.FullTime) : 1f;
         public int StageWave => waveIx;
         public int StageWaves => Waves.Length;
 
-        private class Pending { public float At; public Ev Ev; public string Label; public List<int> Dirs = new List<int>(); public System.Action Run; }
+        private class Pending { public float At; public Ev Ev; public string Label; public List<int> Dirs = new List<int>(); public System.Action Run; public List<Foe> Foes; }
         private struct Part { public int Dir, What, N; }
         private class Wave { public float At; public Ev Ev; public string Label; public Part[] Parts; }
         private const int DN = 0, DE = 1, DS = 2, DW = 3;
         // v125 Part.Dir = 갈래 (전선 방향 기준 0 가운데 · 1 왼쪽 · 2 오른쪽)
         private const int L0 = 0, LL = 1, LR = 2;
         private static readonly float[] LaneYaw = { 0f, -24f, 24f };
-        private const int WStorm = 0, WChunk = 1, WDrone = 2, WBoarder = 3, WCryo = 4, WCarrier = 5, WGunship = 6, WBoss = 7, WMove = 8;
+        private const int WStorm = 0, WChunk = 1, WDrone = 2, WBoarder = 3, WCryo = 4, WCarrier = 5, WGunship = 6, WBoss = 7, WMove = 8, WSwarm = 9;
         private static Part P(int lane, int what, int n) => new Part { Dir = lane, What = what, N = n };
         // v125 데브리 폭풍·덩어리 습격은 뺌 (데브리는 꾸준히 하나씩) · 적을 몰아서 크게
         // v128 사용자(12-24): 웨이브 사이가 너무 길고 작아 튜토리얼 같음 · 판이 늘어짐 → 보스 13:00 → 6:00 (질문 답 · 전체 약 7분) · 25초 간격 · 더 크게 · 모함 이동 3:00
+        // v160 사용자(12-25): 적이 소수로 몰려옴 → 약한 적을 많이 · 군집 자폭정 추가
         private static readonly Wave[] Waves =
         {
-            new Wave { At = 15f, Ev = Ev.Drones, Label = "교란 드론 ×5", Parts = new[] { P(L0, WDrone, 5) } },
-            new Wave { At = 40f, Ev = Ev.Boarders, Label = "교란 드론 ×6 + 외벽 침투병 ×2", Parts = new[] { P(LL, WDrone, 3), P(LR, WDrone, 3), P(L0, WBoarder, 2) } },
-            new Wave { At = 65f, Ev = Ev.CryoDrones, Label = "냉각 제압정 + 교란 드론 ×5", Parts = new[] { P(L0, WCryo, 1), P(LL, WDrone, 5) } },
-            new Wave { At = 90f, Ev = Ev.CarrierStorm, Label = "강습 수송선 + 교란 드론 ×6", Parts = new[] { P(LR, WCarrier, 1), P(LL, WDrone, 3), P(L0, WDrone, 3) } },
-            new Wave { At = 115f, Ev = Ev.Boarders, Label = "외벽 침투병 ×4 + 교란 드론 ×5", Parts = new[] { P(LL, WBoarder, 2), P(LR, WBoarder, 2), P(L0, WDrone, 5) } },
-            new Wave { At = 140f, Ev = Ev.Gunship, Label = "궤도 포격함 (엘리트) + 교란 드론 ×5", Parts = new[] { P(L0, WGunship, 1), P(LL, WDrone, 3), P(LR, WDrone, 2) } },
+            new Wave { At = 15f, Ev = Ev.Drones, Label = "군집 자폭정 ×12", Parts = new[] { P(L0, WSwarm, 12) } },
+            new Wave { At = 36f, Ev = Ev.Boarders, Label = "교란 드론 ×6 + 외벽 침투병 ×2", Parts = new[] { P(LL, WDrone, 3), P(LR, WDrone, 3), P(L0, WBoarder, 2) } },
+            new Wave { At = 58f, Ev = Ev.CryoDrones, Label = "냉각 제압정 + 군집 자폭정 ×14", Parts = new[] { P(L0, WCryo, 1), P(LL, WSwarm, 14) } },
+            new Wave { At = 81f, Ev = Ev.CarrierStorm, Label = "강습 수송선 + 교란 드론 ×7", Parts = new[] { P(LR, WCarrier, 1), P(LL, WDrone, 4), P(L0, WDrone, 3) } },
+            new Wave { At = 104f, Ev = Ev.Boarders, Label = "외벽 침투병 ×4 + 군집 자폭정 ×14", Parts = new[] { P(LL, WBoarder, 2), P(LR, WBoarder, 2), P(L0, WSwarm, 14) } },
+            new Wave { At = 128f, Ev = Ev.Gunship, Label = "궤도 포격함 (엘리트) + 교란 드론 ×6", Parts = new[] { P(L0, WGunship, 1), P(LL, WDrone, 3), P(LR, WDrone, 3) } },
+            new Wave { At = 153f, Ev = Ev.CryoDrones, Label = "냉각 제압정 ×2 + 군집 자폭정 ×16", Parts = new[] { P(LL, WCryo, 1), P(LR, WCryo, 1), P(L0, WSwarm, 16) } },
             new Wave { At = 180f, Ev = Ev.Move, Label = "적 모함 이동 (새 전선)", Parts = new[] { P(L0, WMove, 1) } },
-            new Wave { At = 220f, Ev = Ev.CryoDrones, Label = "냉각 제압정 ×2 + 외벽 침투병 ×3 + 교란 드론 ×4", Parts = new[] { P(LL, WCryo, 1), P(LR, WCryo, 1), P(L0, WBoarder, 3), P(L0, WDrone, 4) } },
-            new Wave { At = 245f, Ev = Ev.CarrierStorm, Label = "강습 수송선 ×2 + 교란 드론 ×6", Parts = new[] { P(LL, WCarrier, 1), P(LR, WCarrier, 1), P(L0, WDrone, 6) } },
-            new Wave { At = 270f, Ev = Ev.Gunship, Label = "궤도 포격함 + 냉각 제압정 + 교란 드론 ×4", Parts = new[] { P(L0, WGunship, 1), P(LL, WCryo, 1), P(LR, WDrone, 4) } },
-            new Wave { At = 300f, Ev = Ev.Drones, Label = "총공세 · 교란 드론 ×10 + 외벽 침투병 ×4 + 수송선 + 제압정", Parts = new[] { P(LL, WDrone, 5), P(LR, WDrone, 5), P(L0, WBoarder, 4), P(LL, WCarrier, 1), P(LR, WCryo, 1) } },
-            new Wave { At = 330f, Ev = Ev.Gunship, Label = "궤도 포격함 + 강습 수송선 ×2 + 교란 드론 ×4", Parts = new[] { P(L0, WGunship, 1), P(LL, WCarrier, 1), P(LR, WCarrier, 1), P(L0, WDrone, 4) } },
+            new Wave { At = 214f, Ev = Ev.Boarders, Label = "군집 자폭정 ×20 + 외벽 침투병 ×4", Parts = new[] { P(LL, WSwarm, 10), P(LR, WSwarm, 10), P(L0, WBoarder, 4) } },
+            new Wave { At = 236f, Ev = Ev.CryoDrones, Label = "냉각 제압정 ×2 + 교란 드론 ×8", Parts = new[] { P(LL, WCryo, 1), P(LR, WCryo, 1), P(L0, WDrone, 8) } },
+            new Wave { At = 258f, Ev = Ev.CarrierStorm, Label = "강습 수송선 ×2 + 군집 자폭정 ×16", Parts = new[] { P(LL, WCarrier, 1), P(LR, WCarrier, 1), P(L0, WSwarm, 16) } },
+            new Wave { At = 280f, Ev = Ev.Gunship, Label = "궤도 포격함 + 냉각 제압정 ×2 + 교란 드론 ×6", Parts = new[] { P(L0, WGunship, 1), P(LL, WCryo, 1), P(LR, WCryo, 1), P(LR, WDrone, 6) } },
+            new Wave { At = 302f, Ev = Ev.Drones, Label = "총공세 · 군집 ×24 + 드론 ×10 + 침투병 ×4 + 수송선 ×2", Parts = new[] { P(LL, WSwarm, 12), P(LR, WSwarm, 12), P(L0, WDrone, 10), P(L0, WBoarder, 4), P(LL, WCarrier, 1), P(LR, WCarrier, 1) } },
+            new Wave { At = 328f, Ev = Ev.Gunship, Label = "궤도 포격함 + 군집 자폭정 ×14", Parts = new[] { P(L0, WGunship, 1), P(LL, WSwarm, 14) } },
             new Wave { At = 360f, Ev = Ev.Battlecruiser, Label = "적 모함 교전 (보스)", Parts = new[] { P(L0, WBoss, 1) } },
-            new Wave { At = 420f, Ev = Ev.Drones, Label = "증원 · 교란 드론 ×6", Parts = new[] { P(LL, WDrone, 3), P(LR, WDrone, 3) } },
-            new Wave { At = 455f, Ev = Ev.Drones, Label = "증원 · 외벽 침투병 ×3 + 교란 드론 ×4", Parts = new[] { P(L0, WBoarder, 3), P(L0, WDrone, 4) } },
+            new Wave { At = 425f, Ev = Ev.Drones, Label = "증원 · 군집 자폭정 ×14", Parts = new[] { P(L0, WSwarm, 14) } },
+            new Wave { At = 465f, Ev = Ev.Drones, Label = "증원 · 교란 드론 ×6 + 외벽 침투병 ×2", Parts = new[] { P(LL, WDrone, 3), P(LR, WDrone, 3), P(L0, WBoarder, 2) } },
+            new Wave { At = 505f, Ev = Ev.Drones, Label = "증원 · 군집 자폭정 ×18", Parts = new[] { P(LL, WSwarm, 9), P(LR, WSwarm, 9) } },
         };
         public const float StageBossAt = 360f, LullFrom = 345f;   // v128 13:00 → 6:00 · 보스 앞 고요 15초
 
@@ -88,7 +100,19 @@ namespace ProjectN
         private int waveIx, testId, bossCount, overflow, infCount;
         private bool bossSpawned;
         private Pending pending;
+        private float bossHeld;   // v160 보스 교전을 미룬 초
+        // 남은 적 (군집은 셋이 하나 · 제압정·수송선·포격함은 셋으로 셈)
+        private static int Crowd()
+        {
+            int n = 0, sw = 0;
+            foreach (Debris d in Debris.All)
+                if (d is Enemy e && e.Alive && !(d is IBoss)) { if (d is EnemySwarm) sw++; else n += e.Def.Size >= 3f ? 3 : 1; }
+            return n + sw / 3;
+        }
         private EnemyBattlecruiser boss;
+        public bool BossGone { get; private set; }        // v153 무너진 보스의 마지막 자리 (격파 연출)
+        public Vector3 BossPos { get; private set; }
+        public Quaternion BossRot { get; private set; } = Quaternion.identity;
         public bool BossUp => boss != null && boss.Alive;
 
         // ── v125 적 모함 (전선) ──
@@ -96,20 +120,24 @@ namespace ProjectN
         private EnemyBattlecruiser carrier;
         private bool carrierCalled;
         private int moveTo = -1, flank = 1;
-        private struct Sortie { public float At; public int What, Lane; }
+        private struct Sortie { public float At, Hp; public int What, Lane, Ix; public SwarmFlock F; }
         private readonly List<Sortie> sorties = new List<Sortie>();
         private LineRenderer lane;
         public EnemyBattlecruiser Carrier => carrier;
         public bool CarrierParked => carrier != null && carrier.Alive && carrier.Parked;
+        public bool CarrierIncoming => carrier != null && carrier.Alive && carrier.Incoming;   // v152 정박을 풀고 다가오는 중 (아직 무적)
+        public bool CarrierShown => CarrierParked || CarrierIncoming;   // 화면 표시용
+        private bool bossTold = true;
         public bool FrontMoving => CarrierParked && carrier.Moving;
         public int FrontDir { get; private set; }
         public int MoveTo => moveTo;
-        public bool Launching => sorties.Count > 0;
+        public bool Launching => sorties.Count > 0 || netLaunch;
         // HUD: 모함 밑 한 줄 (발진 예고 · 다음 발진 · 이동 중)
         public string CarrierLine
         {
             get
             {
+                if (CarrierIncoming) return "교전 접근 · 무적";
                 if (!CarrierParked) return "";
                 if (FrontMoving) return $"전선 이동 중 → {DirNames[Mathf.Clamp(FrontDir, 0, 3)]}";
                 if (sorties.Count > 0) return "발진 중";
@@ -127,6 +155,10 @@ namespace ProjectN
             next = Time.time + 3f;
             FrontDir = Random.Range(0, 4);
             nextCluster = Time.time + 45f;   // v128
+            Now = this;
+            NetWorld.Enter(station, this);   // v182
+            if (!GameFlow.InMenu && GameFlow.TestCraft == null && station != null) station.AddHe3(ShipUps.Val("SUPPLY"));   // v146 모함 강화: 보급 창고
+            if (!Def.HasInfinite) { StartNode(); return; }   // v139
             QueueWave();
         }
 
@@ -149,7 +181,7 @@ namespace ProjectN
             carrier = Enemy.Spawn<EnemyBattlecruiser>(EnemyDefs.Battlecruiser, station, at, Quaternion.LookRotation(face, Vector3.up), 1f, 1f, false);
             WarpIn.Burst(at, face, EnemyDefs.Battlecruiser.Size * EnemyBattlecruiser.Scale, EnemyDefs.Battlecruiser.Color);
             carrier.Park(FrontDir * 90f, true);
-            Comms.Say($"적 모함 출현 — {DirNames[FrontDir]}쪽. 모든 적대 세력은 저 함선에서 발진합니다. 지금은 공격이 통하지 않습니다.", CommsKind.Alert, 8f);
+            Comms.Say($"적 모함 출현 — {DirNames[FrontDir]}쪽. 적은 모두 저기서 나옵니다.", CommsKind.Alert, 8f);
             Alerts.Push($"적 모함 정박 · {DirNames[FrontDir]}쪽 (무적)", new Color(1f, 0.45f, 0.5f));
             Sfx.Play("alarm", 0.9f, 0.75f);
         }
@@ -161,7 +193,7 @@ namespace ProjectN
             carrier.MoveFront(to * 90f, FrontMoveTime);
             FrontDir = to;
             moveTo = -1;
-            Comms.Say($"적 모함이 궤도를 옮깁니다 — 새 전선: {DirNames[to]}쪽. 방어 배치를 다시 확인하십시오.", CommsKind.Alert, 8f);
+            Comms.Say($"적 모함이 {DirNames[to]}쪽으로 옮깁니다.", CommsKind.Alert, 8f);
         }
 
         private void EngageCarrier()
@@ -169,9 +201,12 @@ namespace ProjectN
             bossSpawned = true;
             if (CarrierParked)
             {
-                carrier.Engage(HpMul, DmgMul, Random.Range(4, 7));
+                using (Crew.With(Crew.Boss)) carrier.Engage(HpMul, DmgMul, Mathf.Min(9, Crew.Count(Random.Range(4, 7))));
                 boss = carrier;
-                Comms.Say("적 모함이 교전 궤도로 들어옵니다. 방어막 해제 확인 — 이제 공격이 통합니다.", CommsKind.Alert, 8f);
+                Comms.Say("적 모함이 정박을 풀고 다가옵니다. 가까이 오면 장갑이 열립니다.", CommsKind.Alert, 7f);
+                Alerts.Push("적 모함 접근 중 · 아직 무적", new Color(1f, 0.45f, 0.5f));
+                Sfx.Play("alarm", 1f, 0.7f);
+                bossTold = false;
             }
             else SpawnBoss(LaneDir(L0));   // 모함이 없으면 예전처럼 날아 들어옴
         }
@@ -190,6 +225,7 @@ namespace ProjectN
                     case WCryo: Group<EnemyCryo>(EnemyDefs.Cryo, ld, 1, 0f); break;
                     case WCarrier: Group<EnemyCarrier>(EnemyDefs.Carrier, ld, 1, 0f); break;
                     case WGunship: Group<EnemyGunship>(EnemyDefs.Gunship, ld, 1, 0f); break;
+                    case WSwarm: SwarmOne(c + ld * spawnRadius, Quaternion.LookRotation(-ld), o.F, o.Ix); break;
                 }
                 return;
             }
@@ -213,6 +249,7 @@ namespace ProjectN
             Enemy e;
             switch (o.What)
             {
+                case WSwarm: e = SwarmOne(at + Random.insideUnitSphere * 2.5f, rot, o.F, o.Ix); if (e == null) return; break;
                 case WBoarder: e = Enemy.Spawn<EnemyBoarder>(EnemyDefs.Boarder, station, at, rot, HpMul, DmgMul, false); break;
                 case WCryo: e = Enemy.Spawn<EnemyCryo>(EnemyDefs.Cryo, station, at, rot, HpMul, DmgMul, true); break;
                 case WCarrier: e = Enemy.Spawn<EnemyCarrier>(EnemyDefs.Carrier, station, at, rot, HpMul, DmgMul, true); break;
@@ -226,7 +263,7 @@ namespace ProjectN
         // 습격 줄 (보이는 길): 모함 함수 → 가운데 갈래 진입점 → 정거장 가장자리 · 예고 중 깜빡 · 발진 중 진하게 · 평소 흐리게 · 이동 중·무한 모드엔 끔
         private void LaneLine()
         {
-            bool on = CarrierParked && !FrontMoving && !carrier.Arriving && !Infinite && !StageCleared && (StormWarning || sorties.Count > 0);   // v128 예고·발진 때만 (사용자: 붉은색을 계속 보면 눈이 아픔)
+            bool on = CarrierParked && !FrontMoving && !carrier.Arriving && !Infinite && !StageCleared && (StormWarning || Launching);   // v128 예고·발진 때만 (사용자: 붉은색을 계속 보면 눈이 아픔)
             if (!on) { if (lane != null) lane.enabled = false; return; }
             if (lane == null)
             {
@@ -304,12 +341,29 @@ namespace ProjectN
                 else p.Dirs.Add(FrontDir);
                 Wave w2 = w;
                 p.Run = () => RunWave(w2);
+                p.Foes = FoesOf(w);
                 pending = p;
                 return;
             }
         }
 
+        // v133 웨이브 구성 → 적 코드별 수 (큰 적 먼저)
+        private static List<Foe> FoesOf(Wave w)
+        {
+            var list = new List<Foe>();
+            int[] order = { WBoss, WGunship, WCarrier, WCryo, WBoarder, WDrone, WSwarm };
+            string[] code = { "EN06", "EN05", "EN04", "EN03", "EN02", "EN01", "EN10" };
+            for (int i = 0; i < order.Length; i++)
+            {
+                int n = 0;
+                foreach (Part p in w.Parts) if (p.What % 100 == order[i]) n += Crew.Count(ThreatLevel.Count(p.N, Big(p.What % 100)), Big(p.What % 100));   // v148 100을 더한 것 = 모함을 노리는 적
+                if (n > 0) list.Add(new Foe { Code = code[i], N = n });
+            }
+            return list;
+        }
+
         // v125 습격 = 모함에서 발진 대기열로 (작은 것 0.35초 · 큰 것 1.6초 간격) · 이동 · 교전
+        private static bool Big(int what) => what == WCryo || what == WCarrier || what == WGunship || what == WBoss;
         private void RunWave(Wave w)
         {
             float at = Time.time;
@@ -322,11 +376,13 @@ namespace ProjectN
                     case WStorm: Storm(LaneDir(pt.Dir), pt.N); continue;
                     case WChunk: for (int i = 0; i < pt.N; i++) Spawn(Jitter(LaneDir(pt.Dir), 0.25f), true, Random.Range(0f, 15f)); continue;
                 }
-                bool big = pt.What == WCryo || pt.What == WCarrier || pt.What == WGunship;
-                for (int i = 0; i < pt.N; i++)
+                bool big = Big(pt.What);
+                int count = Crew.Count(ThreatLevel.Count(pt.N, big), big, out float hp);   // v193 · v198
+                SwarmFlock f = pt.What == WSwarm ? new SwarmFlock { Count = count } : null;
+                for (int i = 0; i < count; i++)
                 {
-                    sorties.Add(new Sortie { At = at, What = pt.What, Lane = pt.Dir });
-                    at += big ? 1.6f : 0.35f;
+                    sorties.Add(new Sortie { At = at, What = pt.What, Lane = pt.Dir, Ix = i, F = f, Hp = hp });
+                    at += (big ? 1.6f : f != null ? 0.12f : 0.35f) / (big ? 1f : Crew.More);   // v160 군집은 줄줄이 쏟아져 나옴
                 }
             }
         }
@@ -334,24 +390,50 @@ namespace ProjectN
         void Update()
         {
             if (station == null || station.Dead) return;
+            if (NetWorld.Guest) { NetFrame(); return; }   // v182 손님: 습격은 방장이 돌림
+            if (Hold()) return;
+            using (NetWorld.Tell()) Step();   // 이 안의 교신·알림·소리는 손님에게도
+        }
+
+        private bool wreckCame, threatTold;
+        public static string SideText(Vector3 d) => DirNames[DirIndex(Vector3.ProjectOnPlane(d, Vector3.up).normalized)];   // 방향 → 동·서·남·북
+        private void Step()
+        {
             float now = Time.time, t = Elapsed;
+            if (!threatTold && t > 1f) { threatTold = true; if (ThreatLevel.Now > 0) Alerts.Push($"위협 {ThreatLevel.Now}단계 · {ThreatLevel.Name[ThreatLevel.Now]}", new Color(1f, 0.6f, 0.42f), 6f); if (Crew.N > 1) Alerts.Push($"{Crew.N}명 · 적의 양 ×{Crew.Amount:0.#}", new Color(0.7f, 0.9f, 1f), 6f); }   // v193 · v198
             if (Infinite) { LaneLine(); UpdateInfinite(now); return; }
+            if (!wreckCame && Def.WreckAt > 0f && t >= Def.WreckAt && !StageCleared) { wreckCame = true; Salvage.Begin(station, Flat(FrontDir)); }   // v189
+            if (!Def.HasInfinite) { UpdateNode(now, t); return; }   // v139
             if (!carrierCalled && t >= CarrierArrive) CallCarrier();   // v125
             for (int i = sorties.Count - 1; i >= 0; i--)
             {
                 if (sorties[i].At > now) continue;
                 Sortie o = sorties[i];
                 sorties.RemoveAt(i);
-                Sortie1(o);
+                using (Crew.With(o.Hp)) Sortie1(o);
             }
             if (carrier != null) carrier.LaunchCue = CarrierParked && StormWarning && pending.Ev != Ev.Move && pending.Ev != Ev.Battlecruiser && pending.At - now < 6f;   // 6초 전부터 유도등 깜빡
             LaneLine();
             if (StageCleared) return;   // 고르는 중엔 고요
+            if (BossUp) { BossGone = true; BossPos = boss.transform.position; BossRot = boss.transform.rotation; }   // v153
+            if (!bossTold && BossUp && !boss.Incoming)   // v152
+            {
+                bossTold = true;
+                Comms.Say("적 모함이 사거리에 들어왔습니다. 이제 공격이 통합니다.", CommsKind.Alert, 7f);
+                Alerts.Push("적 모함 교전 시작", new Color(1f, 0.45f, 0.5f));
+                Sfx.Play("alarm", 0.9f, 0.9f);
+            }
+            if (bossSpawned && !BossUp && !ReferenceEquals(boss, null) && !boss.Downed)   // v152 격파가 아닌데 없어졌으면 다시 부름 (그냥 끝나 버리지 않게)
+            {
+                Debug.LogWarning("[DebrisSpawner] 보스가 격파되지 않고 사라짐 → 다시 부름");
+                SpawnBoss(DirVec(FrontDir));
+            }
             if (bossSpawned && !BossUp)   // v067 격파되면 같은 프레임에 Destroy돼서 boss == null (예전 조건은 영영 참이 안 됨)
             {
                 StageCleared = true;
+                NodeStars.Mark(station, Elapsed);   // v181
                 pending = null;
-                Comms.Say("배틀크루저 격파. 스테이지 클리어. 트리톤 궤도가 불안정합니다 — 계속 버틸지 정하십시오.", CommsKind.Info, 8f);
+                Comms.Say("적 모함 격파. 계속 버틸지 정하십시오.", CommsKind.Info, 8f);
                 Sfx.Play("st.upgrade");
                 return;
             }
@@ -360,7 +442,7 @@ namespace ProjectN
                 bool lull = t >= LullFrom && t < StageBossAt;
                 // v125 데브리는 하나씩 꾸준히 (예전 2.4 → 1.4초 · 습격 폭풍) · 가끔 덩어리
                 float iv = BossUp ? EnemyDefs.BossDebrisInterval * 1.6f : lull ? 5f : Mathf.Lerp(4.5f, 3f, Mathf.Clamp01(t / StageBossAt));
-                next = now + iv * Random.Range(0.7f, 1.3f);
+                next = now + iv * Random.Range(0.7f, 1.3f) / (ThreatLevel.More * Crew.More);
                 SpawnStage(SkyDir(Random.onUnitSphere), Random.value < Mathf.Lerp(0.05f, 0.1f, Mathf.Clamp01(t / StageBossAt)));
             }
             // v128 데브리 묶음: 전선이 아닌 쪽(무작위)에서 가끔 3~5개가 몰려옴 (사용자: 데브리는 여러 곳에서 와도 좋음 · 날아오는지 잘 모름)
@@ -370,8 +452,15 @@ namespace ProjectN
                 Vector3 f = DirVec(FrontDir); f.y = 0f;
                 Vector3 cd = Quaternion.AngleAxis(Random.Range(70f, 290f), Vector3.up) * f.normalized;
                 cd = SkyDir((cd + Vector3.up * Random.Range(0.1f, 0.6f)).normalized);
-                int n = Random.Range(3, 6);
+                int n = Crew.Count(Random.Range(3, 6));
                 for (int i = 0; i < n; i++) SpawnStage(Jitter(cd, 0.18f), i == 0 && Random.value < 0.35f, Random.Range(0f, 18f));
+            }
+            // v160 앞 습격이 아직 많이 남아 있으면 보스 교전을 미룸 (최대 35초 · 예고가 시작되기 전에만) — 사용자 12-25: 이전 적이 남은 채 배틀크루저가 난입해 가장 위험했음
+            if (pending != null && pending.Ev == Ev.Battlecruiser && bossHeld < 35f && pending.At - now < StormWarn + 0.5f && pending.At - now > StormWarn - 0.5f && Crowd() > 6)
+            {
+                pending.At += 5f;
+                if (bossHeld <= 0f) Comms.Say("적 모함이 아직 움직이지 않습니다. 남은 적부터 정리하십시오.", CommsKind.Info, 6f);
+                bossHeld += 5f;
             }
             if (pending != null && now >= pending.At)
             {
@@ -385,7 +474,7 @@ namespace ProjectN
         // v068 시험용 F8: 스테이지를 건너뛰고 로슈 한계 연출 + 무한 모드 바로 시작 (이미 무한 모드면 false)
         public bool TestInfinite()
         {
-            if (Infinite) return false;
+            if (Infinite || !Def.HasInfinite) return false;
             StageCleared = true;
             ContinueInfinite();
             return true;
@@ -393,6 +482,7 @@ namespace ProjectN
         public void ContinueInfinite()
         {
             if (!StageCleared || Infinite) return;
+            NetWorld.SendInfinite();   // v185
             Infinite = true;
             rocheEnd = float.MaxValue;   // 시네마틱이 끝날 때 정함
             pending = null;
@@ -415,21 +505,22 @@ namespace ProjectN
             if (now < rocheEnd) return;
             float ti = now - rocheEnd, mins = ti / 60f;
             station.ExtraDecay = 0.15f + 0.02f * mins;
+            float many = Mathf.Min(1.6f, Crew.More), tough = Crew.Amount / many / Crew.Hp;   // v198 무한 모드는 이미 개수가 많음 → 1.6배까지만 늘리고 나머지는 체력
             if (now >= next)
             {
                 // v069 더 가파르게: 간격 0.9초에서 1분마다 -15% (최소 0.15) · 3분마다 한 번에 하나씩 더 · 내구도 +25%/분 · 크기 1 → 2배 (8분) · 속도 +8%/분 (최대 2.2배)
-                next = now + Mathf.Max(0.15f, 0.9f * Mathf.Pow(0.85f, mins)) * Random.Range(0.8f, 1.2f);
+                next = now + Mathf.Max(0.15f, 0.9f * Mathf.Pow(0.85f, mins)) * Random.Range(0.8f, 1.2f) / many;
                 int alive = 0;
                 foreach (Debris d in Debris.All) if (d != null && d.Kind == TargetKind.Debris) alive++;
                 int burst = (1 + Mathf.FloorToInt(mins / 3f)) * InfCountMul;   // v077 개수 두 배
                 for (int b = 0; b < burst; b++)
                 {
-                    if (alive >= InfAliveCap * InfCountMul) { overflow = Mathf.Min(overflow + 1, 30); break; }
+                    if (alive >= InfAliveCap * InfCountMul * many) { overflow = Mathf.Min(overflow + 1, 30); break; }
                     float grow = Mathf.Lerp(1f, 1.6f, Mathf.Clamp01(ti / 480f)) * (1f + 0.04f * overflow);   // v128 2 → 1.6배 · 보이는 크기 ×1.4 → ×1 (사용자: 무한 모드에서 구분이 너무 힘듦)
                     float fast = Mathf.Min(2.2f, 1f + 0.08f * mins) * (1f + 0.03f * overflow);
                     bool chunk = Random.value < Mathf.Min(0.6f, 0.08f + 0.05f * mins);
                     Debris nd = SpawnAt(station.transform.position + TritonDir() * (spawnRadius + Random.Range(0f, 20f)), chunk, -1f, grow, fast, VisualMul * InfSizeMul);
-                    if (nd != null) { nd.Toughen(1f + 0.25f * mins); nd.DamageMul = InfDamageMul; }
+                    if (nd != null) { nd.Toughen((1f + 0.25f * mins) * tough); nd.DamageMul = InfDamageMul; }
                     alive++;
                     overflow = Mathf.Max(0, overflow - 1);
                 }
@@ -442,7 +533,7 @@ namespace ProjectN
                 Debris g = SpawnAt(station.transform.position + TritonDir() * (spawnRadius + 30f), true, Random.Range(5f, 6.5f) * grow, 1f, Random.Range(0.45f, 0.65f) * Mathf.Min(2.2f, 1f + 0.08f * mins), VisualMul * 1.25f);   // v128 거대 덩어리는 조금 크게 남김
                 if (g != null)
                 {
-                    g.Toughen((1f + 0.25f * mins) * InfGiantHp);
+                    g.Toughen((1f + 0.25f * mins) * InfGiantHp * Crew.Boss / Crew.Hp);
                     g.DamageMul = InfDamageMul;
                     Alerts.Push("거대 트리톤 덩어리 접근", new Color(1f, 0.6f, 0.4f));
                 }
@@ -464,14 +555,15 @@ namespace ProjectN
             else if (soonest == nextInfElite)
             {
                 p.Ev = Ev.Gunship; p.Label = "궤도 포격함 + 교란 드론";
-                p.Run = () => { Group<EnemyGunship>(EnemyDefs.Gunship, TritonDir(), 1, 0f); Drones(TritonDir(), 3); };
+                p.Run = () => { int gs = Crew.Count(1, true, out float gh); using (Crew.With(gh)) Group<EnemyGunship>(EnemyDefs.Gunship, TritonDir(), gs, 26f); Drones(TritonDir(), Crew.Count(3)); };
                 nextInfElite += 90f;
             }
             else
             {
                 if (soonest == nextInfBoss) nextInfBoss += 240f;   // 보스가 아직 있으면 미룸
-                p.Ev = Ev.Drones; p.Label = $"교란 드론 ×{n}";
-                p.Run = () => Drones(TritonDir(), n);
+                p.Ev = Ev.Drones;
+                if (infCount % 2 == 1) { int m = Crew.Count(Mathf.Min(26, 12 + Mathf.FloorToInt(ti / 40f))); p.Label = $"군집 자폭정 ×{m}"; p.Run = () => Swarm(TritonDir(), m); }   // v160 번갈아
+                else { n = Crew.Count(n); p.Label = $"교란 드론 ×{n}"; p.Run = () => Drones(TritonDir(), n); }
                 nextInfEnemy += Mathf.Max(12f, 30f - 2f * ti / 60f);   // v069 점점 자주
             }
             infCount++;
@@ -487,16 +579,39 @@ namespace ProjectN
             flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward;
             Vector3 c = station.transform.position, pos = c + flat * EnemyDefs.BossSpawnDist + Vector3.up * EnemyDefs.BossAlt;
             bossCount++;
-            boss = Enemy.Spawn<EnemyBattlecruiser>(EnemyDefs.Battlecruiser, station, pos, Quaternion.LookRotation(-flat, Vector3.up), HpMul, DmgMul);
-            boss.MaxFighters = Random.Range(4, 7);   // v066 요격기 4~6
+            using (Crew.With(Crew.Boss)) boss = Enemy.Spawn<EnemyBattlecruiser>(EnemyDefs.Battlecruiser, station, pos, Quaternion.LookRotation(-flat, Vector3.up), HpMul, DmgMul);   // v198
+            boss.MaxFighters = Mathf.Min(9, Crew.Count(Random.Range(4, 7)));   // v066 요격기 4~6
         }
 
         // 다음 보스까지 남은 초 (보스가 있거나 없으면 -1) — HUD·보조 AI
-        public float BossIn => BossUp ? -1f : !Infinite ? (bossSpawned ? -1f : t0 + StageBossAt - Time.time) : nextInfBoss - Time.time;
+        public float BossIn => BossUp || !Def.HasInfinite ? -1f : !Infinite ? (bossSpawned ? -1f : t0 + StageBossAt + bossHeld - Time.time) : nextInfBoss - Time.time;
 
         private void Storm(Vector3 dir, int n)
         {
             for (int i = 0; i < n; i++) Spawn(SkyDir((dir + Random.insideUnitSphere * 0.3f).normalized), false, Random.Range(0f, 15f));
+        }
+
+        // v160 군집: 한 무리 (모함이 없는 곳 · 무한 모드 · 시험) · 이미 너무 많으면 더 안 나옴
+        private EnemySwarm SwarmOne(Vector3 at, Quaternion rot, SwarmFlock f, int i)
+        {
+            if (SwarmFlock.Alive >= SwarmFlock.MaxAlive * Crew.More) return null;
+            EnemySwarm e = Enemy.Spawn<EnemySwarm>(EnemyDefs.Swarm, station, at, rot, HpMul, DmgMul, false);
+            e.Join(f ?? new SwarmFlock(), i);
+            return e;
+        }
+        private void Swarm(Vector3 dir, int n)
+        {
+            var f = new SwarmFlock { Count = n };
+            Vector3 c = station.transform.position + dir * spawnRadius;
+            Quaternion rot = Quaternion.LookRotation(-dir, Mathf.Abs(dir.y) > 0.97f ? Vector3.forward : Vector3.up);
+            DotFx.Warp(c, -dir, 9f, EnemyDefs.Swarm.Color, 0.8f);   // 빛 하나로 무리째 도약
+            Sfx.At("en.warp", c);
+            for (int i = 0; i < n; i++)
+            {
+                EnemySwarm e = SwarmOne(c + Random.insideUnitSphere * f.Radius, rot, f, i);
+                if (e == null) return;
+                e.gameObject.AddComponent<GrowIn>();
+            }
         }
 
         private void Drones(Vector3 dir, int n) => Group<EnemyDrone>(EnemyDefs.Drone, dir, n, 4f);
@@ -532,9 +647,10 @@ namespace ProjectN
                 case 3: Group<EnemyCryo>(def, dir, 1, 0f); break;
                 case 4: Group<EnemyCarrier>(def, dir, 1, 0f); break;
                 case 6: SpawnBoss(dir); break;
+                case 11: Swarm(dir, 14); break;
                 default: Group<EnemyGunship>(def, dir, 1, 0f); break;
             }
-            return $"{def.Code} {def.Name}{(def.Id == 1 ? " ×3" : "")}";
+            return $"{def.Code} {def.Name}{(def.Id == 1 ? " ×3" : def.Id == 11 ? " ×14" : "")}";
         }
 
         // ── v025 시험 창 (F1, GrayboxHUD): 유닛·데브리를 골라 소환. near면 at 자리(플레이어 앞)에, 아니면 하늘 쪽 멀리(평소 출현 거리) ──
@@ -544,6 +660,7 @@ namespace ProjectN
             Vector3 basePos = near ? at : c + SkyDir(Random.onUnitSphere) * spawnRadius;
             Vector3 dir = (c - basePos).sqrMagnitude > 1e-4f ? (c - basePos).normalized : Vector3.forward;
             Quaternion facing = Quaternion.LookRotation(dir, Mathf.Abs(dir.y) > 0.97f ? Vector3.forward : Vector3.up);
+            if (def.Id == 11) { var f = new SwarmFlock { Count = n }; for (int i = 0; i < n; i++) SwarmOne(basePos + Random.insideUnitSphere * f.Radius, facing, f, i); return $"{def.Code} {def.Name} ×{n}"; }   // v160
             for (int i = 0; i < n; i++)
             {
                 Vector3 pos = basePos + (n > 1 ? Random.insideUnitSphere * 4f * Mathf.Sqrt(n) : Vector3.zero);
@@ -610,7 +727,7 @@ namespace ProjectN
             float speed = (chunk ? Random.Range(3.5f, 5f) : Random.Range(6f, 11f)) * fast;
             float size = (sizeWant > 0f ? sizeWant : chunk ? Random.Range(3f, 4f) : Random.Range(0.6f, 2.2f)) * grow;   // v066 무한 모드 크기 배율
             bool isIce = !chunk && Random.value < 0.35f;
-            Material m = chunk ? DebrisArt.Chunk() : isIce ? DebrisArt.Ice() : DebrisArt.Rock();   // 얼음 텍스처 한 장의 채도·명도 변형
+            Material m = chunk ? (Def.IceChunk ? DebrisArt.Ice() : DebrisArt.Chunk()) : isIce ? DebrisArt.Ice() : DebrisArt.Rock();   // 얼음 텍스처 한 장의 채도·명도 변형
             Color burst = chunk ? new Color(0.85f, 0.75f, 0.75f) : isIce ? new Color(0.85f, 0.92f, 1f) : new Color(0.6f, 0.6f, 0.62f);
             Debris d = Debris.Spawn(station, pos, (target - pos).normalized * speed, size, chunk, m, burst, visual);
             if (d != null) d.gameObject.AddComponent<GrowIn>();   // v050 갑자기 생기지 않게 0.6초에 걸쳐 커짐

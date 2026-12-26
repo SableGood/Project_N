@@ -51,8 +51,6 @@ namespace ProjectN
         private static readonly float[] RcsYaw = { 1f, -1f, -1f, 1f };   // 오른쪽으로 돌 때 = 앞왼·뒤오른
         private readonly Transform[] rcsFlame = new Transform[4], rcsCore = new Transform[4];
         private readonly float[] rcsK = new float[4];
-        private static Mesh coneMesh;
-        private static Material flameMat, coreMat;
 
         private Transform finL, finR;
         private readonly List<Transform> claspL = new List<Transform>(), claspR = new List<Transform>();
@@ -175,14 +173,8 @@ namespace ProjectN
         // v061 자세 제어 분사구 불꽃 (분사구 부품의 자식 → 링이 벌어져도 붙어 있음)
         private void BuildRcs(List<GameObject> ps)
         {
-            if (coneMesh == null) coneMesh = Cone(10);
-            if (flameMat == null)
-            {
-                flameMat = GB.Additive(Texture2D.whiteTexture, new Color(0.35f, 0.6f, 1f, 1f));
-                flameMat.SetFloat("_Cull", 0f);
-                coreMat = GB.Additive(Texture2D.whiteTexture, new Color(0.9f, 0.95f, 1f, 1f));
-                coreMat.SetFloat("_Cull", 0f);
-            }
+            // v157 부스트 불꽃과 같은 원뿔 + 점 디더 (예전 = 단색 반투명 원뿔)
+            Material flameMat = DotFx.Glow(new Color(0.35f, 0.65f, 1f, 0.92f)), coreMat = DotFx.Glow(new Color(0.92f, 0.97f, 1f, 1f));
             for (int i = 0; i < 4; i++)
             {
                 GameObject nz = ps.Find(p => p.name == RcsNames[i]);
@@ -199,7 +191,7 @@ namespace ProjectN
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.transform.localPosition = at;
-            go.AddComponent<MeshFilter>().sharedMesh = coneMesh;
+            go.AddComponent<MeshFilter>().sharedMesh = Afterburner.Cone;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = m;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -207,24 +199,6 @@ namespace ProjectN
             go.AddComponent<NoTint>();
             go.transform.localScale = Vector3.zero;
             return go.transform;
-        }
-
-        // 밑면 반지름 1 (z = 0) → 꼭짓점 (z = 1) 원뿔
-        private static Mesh Cone(int seg)
-        {
-            var v = new Vector3[seg + 1];
-            var tr = new int[seg * 3];
-            for (int i = 0; i < seg; i++)
-            {
-                float a = i * Mathf.PI * 2f / seg;
-                v[i] = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
-            }
-            v[seg] = Vector3.forward;
-            for (int i = 0; i < seg; i++) { tr[i * 3] = i; tr[i * 3 + 1] = seg; tr[i * 3 + 2] = (i + 1) % seg; }
-            var m = new Mesh { name = "RcsCone", vertices = v, triangles = tr };
-            m.RecalculateNormals();
-            m.RecalculateBounds();
-            return m;
         }
 
         // v061 자세 제어 분사: push = 기체 기준 '밀어야 하는 쪽' (가속 + 속도 조금) · yaw = 도는 빠르기 (+ 오른쪽, 1 ≈ 초당 90°)

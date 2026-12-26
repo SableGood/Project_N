@@ -17,16 +17,10 @@ namespace ProjectN
 
         public static void Launch(Vector3 from, Vector3 to, WeaponDef w, Debris direct, TetherPlayer owner)
         {
-            var go = new GameObject("Airburst");
-            go.transform.position = from;
+            GameObject go = InterceptorFx.NewBody("Airburst", from, 0.34f);   // v156 2D 그림 → 3D 탄
             var s = go.AddComponent<AirburstShell>();
             s.a = from; s.b = to; s.w = w; s.direct = direct; s.owner = owner;
             s.dur = Mathf.Max(0.05f, Vector3.Distance(from, to) / Speed);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = WeaponFx.Atlas("grenade");
-            sr.sharedMaterial = PixelFx.SpriteMat();
-            sr.color = new Color(1f, 0.75f, 0.45f);
-            go.transform.localScale = Vector3.one * 0.08f * WeaponFx.Scale;
         }
 
         void Update()
@@ -34,10 +28,13 @@ namespace ProjectN
             t += Time.deltaTime / dur;
             transform.position = Vector3.Lerp(a, b, Mathf.Min(1f, t));
             roll += 900f * Time.deltaTime;
-            Camera c = Camera.main;
-            if (c != null) transform.rotation = c.transform.rotation * Quaternion.Euler(0f, 0f, roll);
+            Vector3 d = b - a;
+            if (d.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(d) * Quaternion.Euler(0f, 0f, roll);
+            TurretFx.Begin(0.14f, 0.35f);
+            TurretFx.MissileFlame(transform.position - d.normalized * 0.2f, 1f);
+            TurretFx.End();
             if (t < 1f) return;
-            Detonate(b, w, direct, owner);
+            using (NetWorld.Me()) Detonate(b, w, direct, owner);
             Destroy(gameObject);
         }
 
@@ -45,7 +42,6 @@ namespace ProjectN
         {
             float r = Mathf.Max(0.5f, w.AltRadius);
             WeaponFx.Explosion(at, r);
-            GrayboxFx.Burst(at, r * 0.35f, new Color(1f, 0.62f, 0.3f));
             float inner = r * 0.35f;
             bool any = false;
             tmp.Clear();
@@ -53,7 +49,7 @@ namespace ProjectN
             foreach (Debris d in tmp)
             {
                 if (d == null || d.Hp01 <= 0f) continue;
-                float dist = Vector3.Distance(d.transform.position, at);
+                float dist = d.Hollow ? d.Gap(at) + d.Size * 0.5f : Vector3.Distance(d.transform.position, at);   // v217 큰 배 = 겉면까지
                 if (dist > r + d.Size * 0.5f) continue;
                 float dmg = d == direct || dist <= inner + d.Size * 0.5f ? w.AltDamage : w.AltDamage * w.AltEdge;
                 any = true;

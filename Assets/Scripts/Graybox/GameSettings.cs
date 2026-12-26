@@ -25,6 +25,7 @@ namespace ProjectN
         public static int Backdrop;           // PixelRender.BackdropMode (0 도트 · 1 고운 도트 · 2 원본) · v089 기본 도트 (아트 통일)
         public static int BackDim = 2;        // v127 전투 중 배경 밝기 0 원래대로 · 1 조금 · 2 어둡게(기본) · 3 많이
         public static float BackDimMul => BackDim <= 0 ? 1f : BackDim == 1 ? 0.8f : BackDim == 2 ? 0.62f : 0.45f;
+        public static bool BigUi;             // v141 화면 글씨·버튼을 한 단계 크게 (멀리서 보는 화면 · 기본 = PC 크기)
         public static bool Retro = true;      // v089 PS1 색감: 화면 색을 채널 32단계로 + 4×4 디더 (PixelRender 합성)
         public static int Frame;              // 0 수직 동기화 · 1 60 · 2 120 · 3 제한 없음
         public static bool Toon = true;       // v045
@@ -62,6 +63,7 @@ namespace ProjectN
             if (Msaa != 1 && Msaa != 2) Msaa = 4;
             Backdrop = Mathf.Clamp(PlayerPrefs.GetInt("pn.backdrop", 0), 0, 2);
             Retro = PlayerPrefs.GetInt("pn.retro", 1) == 1;
+            BigUi = PlayerPrefs.GetInt("pn.bigui", 0) == 1;
             BackDim = Mathf.Clamp(PlayerPrefs.GetInt("pn.backDim", 2), 0, 3);
             if (PlayerPrefs.GetInt("pn.artv", 0) < 1)   // v089 아트 통일: 예전 저장값(원본 해상도 배경)을 한 번 도트로
             {
@@ -89,6 +91,7 @@ namespace ProjectN
             PlayerPrefs.SetInt("pn.msaa", Msaa);
             PlayerPrefs.SetInt("pn.backdrop", Backdrop);
             PlayerPrefs.SetInt("pn.retro", Retro ? 1 : 0);
+            PlayerPrefs.SetInt("pn.bigui", BigUi ? 1 : 0);
             PlayerPrefs.SetInt("pn.backDim", BackDim);
             PlayerPrefs.SetInt("pn.frame", Frame);
             PlayerPrefs.SetInt("pn.toon", Toon ? 1 : 0);

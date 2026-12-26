@@ -49,11 +49,13 @@ namespace ProjectN
 
         public static GameObject Build(Transform root)
         {
-            Quaternion tilt = Quaternion.Euler(TiltEuler);
-            Texture2D surf = Resources.Load<Texture2D>("Planet/Neptune");
+            PlanetLook L = Stages.Now.Look;   // v139 작전 지역의 행성
+            float Dim = L.Dim;
+            Quaternion tilt = Quaternion.Euler(L.Tilt);
+            Texture2D surf = Resources.Load<Texture2D>(L.Surface);
             Texture2D det = Resources.Load<Texture2D>("Planet/Neptune_Detail");
-            Texture2D atm = Resources.Load<Texture2D>("Planet/Neptune_Atm");
-            Texture2D ring = Resources.Load<Texture2D>("Planet/NeptuneRing");
+            Texture2D atm = L.Clouds != null ? Resources.Load<Texture2D>(L.Clouds) : null;
+            Texture2D ring = L.Ring != null ? Resources.Load<Texture2D>(L.Ring) : null;
             Shader ps = Shader.Find("ProjectN/Planet"), cs = Shader.Find("ProjectN/PlanetClouds");
             Shader ats = Shader.Find("ProjectN/Atmosphere"), rs = Shader.Find("ProjectN/PlanetRing");
             if (ps == null) Debug.LogWarning("[Neptune] ProjectN/Planet 셰이더 없음 → URP Lit");
@@ -66,7 +68,7 @@ namespace ProjectN
                 if (surf != null) nm.SetTexture("_BaseMap", surf);
                 if (det != null) nm.SetTexture("_DetailMap", det);
                 nm.SetColor("_Tint", new Color(Dim, Dim, Dim, 1f));
-                nm.SetColor("_AtmoColor", new Color(0.36f * Dim, 0.62f * Dim, Dim, 1f));
+                nm.SetColor("_AtmoColor", new Color(L.Atmo.r * Dim, L.Atmo.g * Dim, L.Atmo.b * Dim, 1f));
             }
             else
             {
@@ -100,7 +102,7 @@ namespace ProjectN
             {
                 var am = new Material(ats);
                 am.SetVector("_Params", new Vector4(Mathf.Sqrt(1f - 1f / (AtmoScale * AtmoScale)), 2f, 1f, 0.8f));
-                am.SetColor("_Color", new Color(0.4f * Dim, 0.68f * Dim, Dim, 1f));
+                am.SetColor("_Color", new Color(Mathf.Min(1f, L.Atmo.r * 1.1f) * Dim, Mathf.Min(1f, L.Atmo.g * 1.1f) * Dim, L.Atmo.b * Dim, 1f));
                 GB.SphereHi("NeptuneAtmosphere", root, Center, Radius * AtmoScale * 2f, am, tilt.eulerAngles, 128);
             }
 
@@ -112,13 +114,13 @@ namespace ProjectN
                 var rm = new Material(rs);
                 rm.SetTexture("_BaseMap", ring);
                 rm.SetVector("_Planet", new Vector4(Center.x, Center.y, Center.z, Radius));
-                rm.SetVector("_Params", new Vector4(RingOpacity, RingForward, 0.08f, 0.12f));
+                rm.SetVector("_Params", new Vector4(L.RingOpacity, RingForward, 0.08f, 0.12f));
                 rm.SetColor("_Color", new Color(Dim, Dim, Dim, 1f));
                 var go = new GameObject("NeptuneRings", typeof(MeshFilter), typeof(MeshRenderer));
                 go.transform.SetParent(root, false);
                 go.transform.localPosition = Center;
                 go.transform.localRotation = tilt;
-                go.GetComponent<MeshFilter>().sharedMesh = RingMesh(Radius * RingIn, Radius * RingOut, 512);
+                go.GetComponent<MeshFilter>().sharedMesh = RingMesh(Radius * L.RingIn, Radius * L.RingOut, 512);
                 var mr = go.GetComponent<MeshRenderer>();
                 mr.sharedMaterial = rm;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

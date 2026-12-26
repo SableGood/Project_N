@@ -1,5 +1,6 @@
 Key,Value,#설명
-EnemyHpPerMin,0.1,"적 체력 증가 (분당, 1분 뒤부터)"
+EnemyHpPerMin,0.12,"적 체력 증가 (분당, 1분~7분)"
+EnemyHpLatePerMin,0.08,"적 체력 증가 (분당, 7분 뒤 = 무한 모드)"
 EnemyDmgPerMin,0.06,"적 피해 증가 (분당, 1분 뒤부터)"
 StartHe3,180,판 시작 He-3
 DebrisHe3Small,1,부순 일반 데브리 He-3
@@ -48,6 +49,33 @@ BreachAccelMul,1.2,돌파 가속 배율
 BreachSpeedMul,1.15,돌파 순항 배율
 BreachTurnMul,0.5,돌파 선회 배율
 BreachBigDamage,300,돌파: 큰 적·엘리트 충격 피해
-TacticalSlow,0.5,전술 뷰(탑승 콘솔·지휘 링크) 시간 배율 (싱글 · 1 = 끔)
+TacticalSlow,0.75,전술 뷰(탑승 콘솔·지휘 링크) 시간 배율 (싱글 · 1 = 끔)
+OrionRepair,22,OR-10N 수리 담당: 초당 수리량
+OrionFireMul,1.2,OR-10N 화력 담당: 요격 모듈 연사 배율
+OrionTurretAi,0.8,OR-10N 화력 담당: 대형 포탑 AI 화력
 TurretAiMul,0.5,대형 포탑 AI 사수 피해 배율
 CraftSortieTime,0,함재기 출격 유지 초 (0 = 제한 없음)
+ResourceCap,1,동력·궤도 하중이 넘치는 건설·강화 막기 (1 = 막음 · 0 = 예전처럼)
+SupFirst,40,모함 지원: 판 시작 뒤 처음 부를 수 있는 초
+SupStrikeDamage,260,"궤도 포격 한 발 피해 (5발 · 적 체력 배율만큼 곱함 · 엘리트·보스 절반)"
+SupStrikeRadius,22,궤도 포격 반경 (m)
+SupStrikeCool,120,궤도 포격 재사용 (초)
+SupDropCool,150,보급 투하 재사용 (초)
+SupDropHe3,120,보급 투하 He-3
+SupDropRepair,0.25,보급 투하가 고치는 모듈 내구도 비율
+EscortHp,4200,카론: 모함 선체
+EscortJumpTime,330,카론: 도약 준비에 걸리는 초 (선체가 절반 아래면 60% 속도)
+WreckStay,75,난파선이 정거장 곁에 머무는 초
+WreckCut,2.8,"난파선 화물 하나를 떼어 내는 초 (인양 배낭이면 더 짧음)"
+WreckHe3,60,난파선 He-3 통 하나
+WreckRepair,0.2,난파선 수리 자재가 고치는 모듈 내구도 비율
+Crew2,1.5,"멀티 적의 양: 2명 (1명 = 1 · 수를 먼저 늘리고 나머지는 체력)"
+Crew3,2,멀티 적의 양: 3명
+Crew4,2.4,멀티 적의 양: 4명
+Crew5,2.7,멀티 적의 양: 5명
+Crew6,3,멀티 적의 양: 6명
+Crew7,3.2,멀티 적의 양: 7명
+Crew8,3.4,멀티 적의 양: 8명
+CrewBoss,0.7,멀티 보스 체력: 늘어난 양의 이만큼만
+CrewPower,0.15,멀티 정거장: 한 사람마다 사령부 동력 +
+CrewThrust,0.12,멀티 정거장: 한 사람마다 추진기 추력 +

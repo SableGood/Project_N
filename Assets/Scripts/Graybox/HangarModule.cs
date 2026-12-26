@@ -60,6 +60,8 @@ namespace ProjectN
         public Debris AimDebris { get; set; }
         public float AimDist { get; set; } = 999f;
         public Vector3 Velocity => vel;
+        public Vector3 SidePush { get; private set; }   // v166 옆·위로 미는 중 (소리 · 기체 상태)
+        public float CruiseNow => Cruise;
         public float SpeedNow => vel.magnitude;
         public float Boost01 => boost;
         public bool Boosting => boosting;
@@ -90,6 +92,7 @@ namespace ProjectN
         public string BoardBlock =>
             ship == null ? "주인공 기체 없음" :
             Piloted != null ? "이미 다른 기체를 조종 중" :
+            RemotePilot >= 0 ? $"{NetWorld.NameOf(RemotePilot)} · 조종 중" :   // v184
             State != Mode.Docked ? "기체가 출격 중 · 돌아온 뒤 탑승" :
             sec == null || !sec.Operational ? "격납고 작동 불가 (손상·동력)" :
             Energy01 < 0.25f ? $"기체 충전 중 {Energy01 * 100f:0}%" : null;
@@ -127,7 +130,7 @@ namespace ProjectN
         private Vector3 vel;
         private Quaternion nose = Quaternion.identity;
         private float boost = 1f, lastBoost = -99f, heat, lastHeatShot = -99f, shake, launchCam, nextPuff;
-        private bool boosting, boostLock, overheated, catapultStarted, zoneWarned, rcsInit;
+        private bool boosting, boostLock, overheated, catapultStarted, zoneWarned, rcsInit, prepSnd, launchSnd;
         private Vector3 rcsPos, rcsVel, rcsAcc, rcsFwd;   // v061 자세 제어 분사 (움직임에서 가속·도는 빠르기를 읽음)
         private static readonly Collider[] near = new Collider[16];
         private static readonly Color Flame = new Color(1f, 0.62f, 0.25f);
@@ -138,7 +141,11 @@ namespace ProjectN
             if (guideHot == null) guideHot = GB.Unlit(new Color(1f, 0.8f, 0.4f));
             guideDim = rig.guide != null && rig.guide.Length > 0 ? rig.guide[0].sharedMaterial : null;
             // v100 모함 우주선 탭에서 고른 기체 (함재기는 바닥 기준으로 높이를 맞춤 · HERO01 가운데 높이 1.54m)
-            FighterDef fd = GameFlow.TestCraft != null ? Fighters.Of(GameFlow.TestCraft) : Fighters.Selected;   // v102 테스트 비행 = 그 기체
+            MakeShip(GameFlow.TestCraft != null ? Fighters.Of(GameFlow.TestCraft) : Fighters.Selected);   // v102 테스트 비행 = 그 기체
+        }
+        private void MakeShip(FighterDef fd)
+        {
+            dockLift = 0f;
             if (fd != null && fd.Code != Fighters.Hero)
             {
                 FighterShip f = FighterShip.Spawn(fd, rig.dock.position, rig.root.rotation);
@@ -150,6 +157,7 @@ namespace ProjectN
         public string StatusText => State switch
         {
             Mode.Docked => Energy01 >= 0.999f ? "격납 · 출격 준비 완료" : $"격납 · 충전 {Energy01 * 100f:0}%",
+            _ when RemotePilot >= 0 => $"{NetWorld.NameOf(RemotePilot)} 조종 · 선체 {Hull01 * 100f:0}%",   // v184
             Mode.Launching => "발진 중",
             Mode.Escort => Unlimited ? $"호위 비행 · 선체 {Hull01 * 100f:0}%" : $"호위 비행 · 에너지 {Energy01 * 100f:0}%",
             Mode.Manual => Unlimited ? $"직접 조종 · 선체 {Hull01 * 100f:0}%" : $"직접 조종 · 에너지 {Energy01 * 100f:0}%",
@@ -157,8 +165,8 @@ namespace ProjectN
         };
 
         public bool CanLaunch => ship != null && State == Mode.Docked && Energy01 > 0.25f && sec != null && sec.Operational && !Aboard;
-        public void Launch() { if (CanLaunch) { State = Mode.Launching; t = 0f; Sfx.At("hero.launch", rig.root.TransformPoint(rig.mouth)); } }
-        public void Recall() { if ((!Aboard || Linked) && (State == Mode.Escort || State == Mode.Launching)) State = Mode.Returning; }   // v109 지휘 링크 중엔 탄 기체도 콘솔에서 귀환
+        public void Launch() { if (CanLaunch && Puppet) { Net.Ask(NetCmd.Hangar, sec.Slot, "go"); return; } if (CanLaunch) { State = Mode.Launching; t = 0f; Sfx.At("hero.launch", rig.root.TransformPoint(rig.mouth)); } }
+        public void Recall() { if (Puppet) { if (RemotePilot < 0) Net.Ask(NetCmd.Hangar, sec.Slot, "back"); return; } if ((!Aboard || Linked) && (State == Mode.Escort || State == Mode.Launching)) State = Mode.Returning; }   // v109 지휘 링크 중엔 탄 기체도 콘솔에서 귀환
         // ── v109 지휘 링크 (OrbitCamera.StartLink): 조종 중 T → AI 호위로 싸움 (정면 기관포 + 유도 미사일 · 직접 조종보다 약함) · 돌아오면 수동 조종 ──
         public static bool Linked => OrbitCamera.Main != null && OrbitCamera.Main.Linked && OrbitCamera.Main.LinkFrom == OrbitCamera.View.Pilot;
         public bool AiFlying => Aboard && State == Mode.Escort;
@@ -182,10 +190,11 @@ namespace ProjectN
         public bool Board()
         {
             if (BoardBlock != null) return false;
+            if (Net.Shared) { string mine = Fighters.Selected != null ? Fighters.Selected.Code : Fighters.Hero; if (mine != ShipCode) Equip(mine); if (ship == null) return false; }   // v184 내 기체로
             Piloted = LastPiloted = this;
             State = Mode.Launching;
             t = 0f;
-            catapultStarted = false;
+            catapultStarted = prepSnd = launchSnd = false;
             vel = Vector3.zero;
             boost = 1f;
             boostLock = boosting = false;
@@ -207,19 +216,21 @@ namespace ProjectN
         // 내림 (착함 끝 · 기체를 잃음) → 플레이어는 탔던 곳으로 (TetherPlayer.ExitHero)
         private void Disembark(bool forced)
         {
-            if (Piloted == this) Piloted = null;
+            if (Piloted == this) { Piloted = null; NetWorld.LeaveCraft(this); if (NetWorld.Guest) netAt = -9f; }
             Trigger = false;
             boosting = false;
             if (ship != null) ship.SetHidden(false);
             TetherPlayer.Main?.ExitHero(forced);
         }
 
-        void Update()
+        void Update() { using (NetWorld.Me(Aboard)) Step(); }   // v184 내가 탄 기체의 피해 = 내 것
+        private void Step()
         {
             if (sec == null || ship == null) return;
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
             if (sec.State == SectionState.Lost || sec.Station == null) { Explode(); return; }
+            if (NetFrame(dt)) return;   // v184 다른 사람 · 방장이 모는 기체
             Station st = sec.Station;
             Vector3 fwd = rig.root.forward, mouth = rig.root.TransformPoint(rig.mouth);
             shake = Mathf.MoveTowards(shake, 0f, dt * 2.5f);
@@ -368,6 +379,8 @@ namespace ProjectN
             if (t < PrepTime)
             {
                 float p = t / PrepTime;
+                if (!prepSnd) { prepSnd = true; Sfx.Play("fly.warmup", 1f, 1.1f); }
+                if (!launchSnd && t >= PrepTime - 0.5f) { launchSnd = true; Sfx.Play("hero.launch", 1f); }   // v166 끌어당김 0.5초 뒤 사출
                 ship.transform.SetPositionAndRotation(dock + Random.insideUnitSphere * 0.02f * p, rig.root.rotation);
                 ship.Thrust(0.4f + 1.2f * p);
                 ship.StowTurret(dt);
@@ -378,7 +391,6 @@ namespace ProjectN
             if (!catapultStarted)
             {
                 catapultStarted = true;
-                Sfx.At("hero.launch", dock, 1.2f, 1f);
                 shake = 0.6f;
             }
             float u = Mathf.Clamp01((t - PrepTime) / CatapultTime);
@@ -442,6 +454,7 @@ namespace ProjectN
             float pitchKey = input ? (GB.Held(Key.UpArrow) ? 1f : 0f) - (GB.Held(Key.DownArrow) ? 1f : 0f) : 0f;   // 기체 x축 + = 기수 내림
             float lift = input ? (GB.Held(Key.Space) ? 1f : 0f) - (GB.Held(Key.LeftCtrl) || GB.Held(Key.RightCtrl) ? 1f : 0f) : 0f;
             bool brake = input && GB.Held(Key.X) || Anchored || Stealthed;   // v103 앵커·은신 = 멈춤
+            SidePush = brake ? Vector3.zero : new Vector3(strafe, lift, 0f);
             Transform s = ship.transform;
 
             // 부스트: Shift (앞으로 갈 때만) · 다 쓰면 30%까지 찰 때까지 못 씀
@@ -579,7 +592,7 @@ namespace ProjectN
             shake = Mathf.Max(shake, Mathf.Clamp01(into / 40f) + 0.3f);
             WeaponFx.HitSpark(at, (ship.transform.position - at).normalized, 2.5f);
             GrayboxFx.Burst(at, 1.6f, Flame);
-            Sfx.At("st.hit", at, 1f, 0.8f);
+            Sfx.Play("craft.hit", 1.2f, 0.8f);
             Alerts.Push($"충돌 · 선체 {Hull01 * 100f:0}%", new Color(1f, 0.45f, 0.35f), 1.4f);
         }
 
@@ -660,7 +673,7 @@ namespace ProjectN
         private Vector3 AttackPoint(Station st)
         {
             if (target == null || !target.Threat) return OrbitPoint(st);
-            Vector3 p = ship.transform.position, tp = target.transform.position;
+            Vector3 p = ship.transform.position, tp = target.AimFrom(p);   // v217
             if (Time.time < breakUntil) return p + breakDir * 60f;
             if ((tp - p).sqrMagnitude < 35f * 35f)
             {
@@ -696,7 +709,7 @@ namespace ProjectN
             if (now >= nextScan)
             {
                 nextScan = now + 0.3f;
-                if (target == null || !target.Threat || (target.transform.position - ship.transform.position).sqrMagnitude > range * range * 1.5f || (TacticalLink.Active && target != TacticalLink.Target))   // v065 전술 표지가 생기면 다시 고름
+                if (target == null || !target.Threat || (target.AimFrom(ship.transform.position) - ship.transform.position).sqrMagnitude > range * range * 1.5f || (TacticalLink.Active && target != TacticalLink.Target))   // v065 전술 표지가 생기면 다시 고름
                 {
                     target = null;
                     float best = float.MaxValue;
@@ -704,7 +717,7 @@ namespace ProjectN
                     foreach (Debris d in Debris.All)
                     {
                         if (d == null || !d.Threat || d.Kind == TargetKind.Projectile) continue;
-                        float dist = (d.transform.position - p).sqrMagnitude;
+                        float dist = (d.AimFrom(p) - p).sqrMagnitude;
                         if (dist > range * range) continue;
                         float score = dist + (d.Kind == TargetKind.Enemy ? 0f : d.IsChunk ? 4000f : 1e5f) - (TacticalLink.Is(d) ? 1e6f : 0f);
                         if (score < best) { best = score; target = d; }
@@ -713,7 +726,7 @@ namespace ProjectN
             }
             if (target == null || !target.Threat) return;
             Transform s = ship.transform;
-            Vector3 to = target.transform.position - s.position;
+            Vector3 to = target.AimFrom(s.position) - s.position;
             float dist2 = to.magnitude;
             // 유도 미사일: 링 옆 레일 두 발
             if (now >= nextMissile && dist2 < range)
@@ -723,7 +736,8 @@ namespace ProjectN
                 {
                     Vector3 mp = s.TransformPoint(rl);
                     Missile.Launch(mp, target, sec.Def.Stat[lv] * 1.2f, 3f, 0.5f, st, null, null, 1f, s.forward, dist2 / 50f + 2f);
-                    PixelFx.Play(PixelFx.MuzzleFlash, mp, s.forward, 0.5f / 22f * WeaponFx.Scale, null);
+                    DotFx.Muzzle(mp, s.forward, 1.6f);
+                    DotFx.Smoke(mp, -s.forward * 3f, 1.2f, new Color(0.75f, 0.74f, 0.72f), 0.8f, 0.8f);
                 }
                 Sfx.At("mt.missile", s.position, 0.8f, 1.2f);
             }
@@ -731,7 +745,7 @@ namespace ProjectN
             if (now < nextShot || dist2 > sec.Def.Range[lv] * 1.2f || Vector3.Angle(s.forward, to) > 10f) return;
             nextShot = now + ShotGap;
             Vector3 from = s.TransformPoint(gun++ % 2 == 0 ? ship.GunL : ship.GunR);
-            Vector3 aim = target.transform.position + Random.insideUnitSphere * 0.6f;
+            Vector3 aim = target.AimFrom(from) + Random.insideUnitSphere * 0.6f;
             WeaponFx.Bullet(FireStyle.MG, from, aim, gun % 3 == 0);
             PixelFx.Play(PixelFx.MuzzleFlash, from, s.forward, 0.45f / 22f * WeaponFx.Scale, null);
             WeaponFx.HitSpark(aim, aim - from, 0.9f);
@@ -767,8 +781,7 @@ namespace ProjectN
         {
             if (ship == null) return;
             Vector3 p = ship.transform.position;
-            GrayboxFx.Burst(p, 6f, new Color(1f, 0.7f, 0.4f));
-            PixelFx.Play(PixelFx.Explosion, p, Vector3.zero, 0.16f, null, 1f, 1f, Color.white);
+            DotFx.Kill(p, 7f);
             Sfx.Explode(p, 12f);
             bool aboard = Aboard;
             Destroy(ship.gameObject);

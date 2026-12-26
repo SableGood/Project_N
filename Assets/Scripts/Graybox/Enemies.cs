@@ -20,16 +20,23 @@ namespace ProjectN
 
     public static class EnemyDefs
     {
+        // v148 모함 겉면에 붙어 깎는 초당 피해 (드론 · 침투병 · 제압정 · 포격함)
+        public static float RaidDps(int id) => id == 1 ? 6f : id == 2 ? 13f : id == 3 ? 20f : id == 5 ? 30f : 10f;
+
         // v042 체력 보정 (v040 개편안 2장): EN01 45→50 · EN02 140→160 · EN03 320→360 · EN04 480→640, 6.5→7.5 m/s, 정면 -20→-30% · EN05 1100→1350, 부위 240→280, 보상 60→80
-        public static readonly EnemyDef Drone = new EnemyDef { Id = 1, Code = "EN01", Name = "교란 드론", WeakName = "렌즈", Hp = 30f, Speed = 11f, Reward = 8f, UnlockAt = 60f, WeakMul = 1.5f, Size = 0.9f, Light = true, Color = new Color(0.95f, 0.8f, 0.3f) };
-        public static readonly EnemyDef Boarder = new EnemyDef { Id = 2, Code = "EN02", Name = "외벽 침투병", WeakName = "추진팩", Hp = 80f, Speed = 8f, Reward = 20f, UnlockAt = 100f, WeakMul = 2.2f, Size = 1.3f, Color = new Color(0.95f, 0.45f, 0.3f) };
-        public static readonly EnemyDef Cryo = new EnemyDef { Id = 3, Code = "EN03", Name = "냉각 제압정", WeakName = "질소 탱크", Hp = 360f, Speed = 6f, Reward = 36f, UnlockAt = 140f, WeakMul = 2.2f, FrontReduce = 0.6f, Size = 5.2f, Color = new Color(0.55f, 0.85f, 1f) };   // v046 크기 두 배 (모델 ~12m)
-        public static readonly EnemyDef Carrier = new EnemyDef { Id = 4, Code = "EN04", Name = "강습 수송선", WeakName = "엔진", Hp = 640f, Speed = 7.5f, Reward = 50f, UnlockAt = 180f, WeakMul = 2f, FrontReduce = 0.3f, Size = 6.4f, Color = new Color(0.78f, 0.78f, 0.82f) };   // v046 크기 두 배 (모델 ~11.8m)
-        public static readonly EnemyDef Gunship = new EnemyDef { Id = 5, Code = "EN05", Name = "궤도 포격함", WeakName = "부위", Hp = 1350f, Speed = 3.5f, Reward = 160f, UnlockAt = 240f, PartHp = 280f, Elite = true, Size = 20f, Color = new Color(1f, 0.38f, 0.35f) };   // v046 크기 두 배 (모델 ~32m)
+        public static readonly EnemyDef Drone = new EnemyDef { Id = 1, Code = "EN01", Name = "교란 드론", WeakName = "렌즈", Hp = 26f, Speed = 11f, Reward = 8f, UnlockAt = 60f, WeakMul = 1.5f, Size = 0.9f, Light = true, Color = new Color(0.95f, 0.8f, 0.3f) };
+        public static readonly EnemyDef Boarder = new EnemyDef { Id = 2, Code = "EN02", Name = "외벽 침투병", WeakName = "추진팩", Hp = 60f, Speed = 8f, Reward = 20f, UnlockAt = 100f, WeakMul = 2.2f, Size = 1.3f, Color = new Color(0.95f, 0.45f, 0.3f) };
+        public static readonly EnemyDef Cryo = new EnemyDef { Id = 3, Code = "EN03", Name = "냉각 제압정", WeakName = "질소 탱크", Hp = 170f, Speed = 6.5f, Reward = 28f, UnlockAt = 140f, WeakMul = 2.2f, FrontReduce = 0.35f, Size = 5.2f, Color = new Color(0.55f, 0.85f, 1f) };   // v046 크기 두 배 (모델 ~12m)
+        public static readonly EnemyDef Carrier = new EnemyDef { Id = 4, Code = "EN04", Name = "강습 수송선", WeakName = "엔진", Hp = 280f, Speed = 8f, Reward = 40f, UnlockAt = 180f, WeakMul = 2f, FrontReduce = 0.2f, Size = 6.4f, Color = new Color(0.78f, 0.78f, 0.82f) };   // v046 크기 두 배 (모델 ~11.8m)
+        public static readonly EnemyDef Gunship = new EnemyDef { Id = 5, Code = "EN05", Name = "궤도 포격함", WeakName = "부위", Hp = 800f, Speed = 3.5f, Reward = 130f, UnlockAt = 240f, PartHp = 170f, Elite = true, Size = 20f, Color = new Color(1f, 0.38f, 0.35f) };   // v046 크기 두 배 (모델 ~32m)
         // v042 EN06 배틀크루저 (중간 보스) · EN06-A 함재 요격기 (v043 배틀크루저 캐터펄트에서만 나옴, 보상 없음)
-        public static readonly EnemyDef Battlecruiser = new EnemyDef { Id = 6, Code = "EN06", Name = "배틀크루저", WeakName = "반응로", Hp = 2800f, Speed = 1.6f, Reward = 400f, UnlockAt = 450f, WeakMul = 2.5f, Elite = true, Size = 58f, Color = new Color(0.95f, 0.62f, 0.64f) };   // v043 크기 두 배 · v047 새 모델 ~114m (48 → 58)
-        public static readonly EnemyDef Fighter = new EnemyDef { Id = 7, Code = "EN06A", Name = "함재 요격기", WeakName = "", Hp = 55f, Speed = 15f, Reward = 0f, UnlockAt = 9999f, Size = 4.4f, Light = true, Color = new Color(0.95f, 0.62f, 0.64f) };   // v047 모델 두 배 (~8.3m) → 크기 4.4
-        public static readonly EnemyDef[] All = { Drone, Boarder, Cryo, Carrier, Gunship, Battlecruiser };
+        public static readonly EnemyDef Battlecruiser = new EnemyDef { Id = 6, Code = "EN06", Name = "배틀크루저", WeakName = "반응로", Hp = 9000f, Speed = 1.6f, Reward = 400f, UnlockAt = 450f, WeakMul = 2.5f, Elite = true, Size = 58f, Color = new Color(0.95f, 0.62f, 0.64f) };   // v043 크기 두 배 · v047 새 모델 ~114m (48 → 58)
+        public static readonly EnemyDef Fighter = new EnemyDef { Id = 7, Code = "EN06A", Name = "함재 요격기", WeakName = "", Hp = 42f, Speed = 15f, Reward = 0f, UnlockAt = 9999f, Size = 4.4f, Light = true, Color = new Color(0.95f, 0.62f, 0.64f) };   // v047 모델 두 배 (~8.3m) → 크기 4.4
+        // v160 군집 자폭정: 약하고 많음 (한 무리 12~24기)
+        public static readonly EnemyDef Swarm = new EnemyDef { Id = 11, Code = "EN10", Name = "군집 자폭정", WeakName = "", Hp = 16f, Speed = 13f, Reward = 2f, UnlockAt = 15f, Size = 2f, Light = true, Color = new Color(1f, 0.66f, 0.36f) };
+        public const float SwarmHit = 9f, SwarmPlayerHit = 5f;
+        // v160 사용자(12-25): 수송선·제압정이 위협은 약한데 개인 화기로 잡기 너무 힘듦 → 전체로 덜 단단하게(체력 약 절반 · 정면 장갑 60/30 → 35/20%) · 대신 수를 늘림
+        public static readonly EnemyDef[] All = { Drone, Boarder, Cryo, Carrier, Gunship, Battlecruiser, Swarm };
 
         // 행동 수치
         public const float DroneDps = 10f, DronePower = 15f;                         // 부착 1기당 피해·동력 수요
@@ -51,21 +58,21 @@ namespace ProjectN
         public const float FirstBossHp = 0.8f;                                                    // v052 첫 등장 체력 80% · 요격기 4기
         public const int FirstBossFighters = 4;
         public const float BossTurn = 7f;   // v050 배틀크루저 기수 회전 (°/초)
-        public const float BossOrbitR = 110f, BossAlt = 45f, BossApproach = 8f, BossDebrisInterval = 1.8f;   // v128 함체 1.5배 → 반경 85 → 110m · 높이 34 → 45m   // v046 정거장보다 32m 위 (v047 함체가 높아져 34m), 수평 반경 85m를 갑판을 위로 선회 · 다가올 때 8 m/s · 있는 동안 소형 데브리 1.8초 간격
-        public const float BossSpawnDist = 230f;                                                  // v046 수평 230m 밖에서 날아 들어옴 (전술 뷰 화면 끝에서 보이게)
+        public const float BossOrbitR = 135f, BossAlt = 56f, BossApproach = 8f, BossDebrisInterval = 1.8f;   // v128 함체 1.5배 → 반경 85 → 110m · 높이 34 → 45m · v220 2.25배 → 135m · 56m (겉면까지 거리는 비슷하게)   // v046 정거장보다 32m 위 (v047 함체가 높아져 34m), 수평 반경 85m를 갑판을 위로 선회 · 다가올 때 8 m/s · 있는 동안 소형 데브리 1.8초 간격
+        public const float BossSpawnDist = 300f;                                                  // v046 수평 230m 밖에서 날아 들어옴 (전술 뷰 화면 끝에서 보이게)
         public const float BossArmor = 0.35f;                                                     // 무장 부위(포탑 8 · 포드 2)가 남은 비율 × 35% 만큼 본체 피해 감소
-        public const float BossHullHp = 900f, BossEngineHp = 700f, BigTurretHp = 320f, SecTurretHp = 160f, CiwsHp = 110f, PodHp = 220f;
-        public const float HullBonus = 400f, EngineBonus = 300f, TurretBonus = 220f, SecBonus = 90f, CiwsBonus = 60f, PodBonus = 150f;   // 부위 파괴 때 본체 피해
+        public const float BossHullHp = 1700f, BossEngineHp = 1300f, BigTurretHp = 560f, SecTurretHp = 280f, CiwsHp = 200f, PodHp = 380f;   // v161 모듈들이 이제 닿으므로 약 1.8배 (본체 2800 → 9000)
+        public const float HullBonus = 1000f, EngineBonus = 700f, TurretBonus = 480f, SecBonus = 200f, CiwsBonus = 130f, PodBonus = 340f;   // 부위 파괴 때 본체 피해
         public const float BossSpill = 0.3f;                                                      // 정거장 포탑 피해 중 가장 가까운 부위에 더 가는 몫
         public const float BossEngineOutMul = 0.5f;                                               // 엔진 파괴 → 선회 속도
         public const int WaveSize = 6, HullPlates = 10, DeathPlates = 18;                         // 캐터펄트 편대 6기 (= 유지 대수) · 판재 잔해 장수
-        public const float FirstWave = 6f, WaveGap = 2f, CatapultTime = 1.4f;                     // 첫 편대 (궤도 도착 후) · 2초 간격 · 통로를 달리는 시간
-        public const float RefillEvery = 10f, ReadyTime = 3f;                                     // v047 6기보다 적으면 10초에 한 대 · 발진 전 유도등이 깜빡이는 시간 (v048 격납고 해치는 늘 열림 = 모델 자세)
+        public const float FirstWave = 6f, WaveGap = 1f, CatapultTime = 1.9f;                     // 첫 편대 (궤도 도착 후) · 2초 간격 · 통로를 달리는 시간
+        public const float RefillEvery = 7f, ReadyTime = 3f;                                     // v047 6기보다 적으면 10초에 한 대 · 발진 전 유도등이 깜빡이는 시간 (v048 격납고 해치는 늘 열림 = 모델 자세)
         public const float BossWreckAge = 30f;                                                    // 함체 중간 조각은 30초 안팎에 불붙어 사라짐
         public const float SweepEvery = 16f, SweepWarn = 4f, SweepTime = 1.2f, SweepDamage = 150f, SweepPlayerHit = 30f;
         public const float SecEvery = 9f, SecDamage = 8f;                                         // 부포: 9초마다 PR01 2발
         public const int SecShots = 2, CiwsBurst = 6;
-        public const float CiwsRange = 110f, CiwsEvery = 4f, CiwsDamage = 4f;   // v128 85 → 110m (선회 반경과 같이)                      // CIWS: 85m 안 1인칭 플레이어에 4초마다 6연사
+        public const float CiwsRange = 140f, CiwsEvery = 4f, CiwsDamage = 4f;   // v128 85 → 110m (선회 반경과 같이)                      // CIWS: 85m 안 1인칭 플레이어에 4초마다 6연사
         public const float PodEvery = 11f;
         public const int PodRockets = 3;
         public const float ReactorWeak = 2.5f;
@@ -75,7 +82,12 @@ namespace ProjectN
         public const int PlasmaBurst = 5;
 
         // 경과 시간 배율 (T: 분, 1분까지는 1)
-        public static float HpMul(float sec) => 1f + Tuning.EnemyHpPerMin * Mathf.Max(0f, sec / 60f - 1f);   // v108 CSV tuning
+        public const float HpLateFrom = 7f;   // v132 여기(분)부터 느리게 자람 (무한 모드)
+        public static float HpMul(float sec)
+        {
+            float t = sec / 60f;
+            return 1f + Tuning.EnemyHpPerMin * Mathf.Clamp(t - 1f, 0f, HpLateFrom - 1f) + Tuning.EnemyHpLatePerMin * Mathf.Max(0f, t - HpLateFrom);   // v108 CSV tuning · v132 두 구간
+        }
         // v042 함선 부위(EN05·06)는 시간 배율을 70%만 (저격으로 끊을 수 있게)
         public static float PartMul(float hpMul) => 1f + (hpMul - 1f) * 0.7f;
         public static float DmgMul(float sec) => 1f + Tuning.EnemyDmgPerMin * Mathf.Max(0f, sec / 60f - 1f);
@@ -125,6 +137,14 @@ namespace ProjectN
         {
             var go = new GameObject(def.Code + " " + def.Name);
             go.transform.SetPositionAndRotation(pos, rot);
+            if (NetWorld.Ghosting)   // v182 손님: 적은 방장만 만듦 → 부른 쪽이 쓰다 버릴 껍데기
+            {
+                go.SetActive(false);
+                T g = go.AddComponent<T>();
+                g.Def = def; g.station = st; g.rb = go.AddComponent<Rigidbody>(); g.rb.isKinematic = true;
+                Destroy(go);
+                return g;
+            }
             var body = go.AddComponent<Rigidbody>();
             body.isKinematic = true;
             body.useGravity = false;
@@ -142,8 +162,58 @@ namespace ProjectN
             GB.SetLayer(go, GB.DebrisLayer);
             if (!(e is EnemyBattlecruiser)) EnemyTint.Apply(go);   // v127 테두리 붉게 · v128 배틀크루저는 뺌 (사용자: 계속 보고 있어야 해서 눈이 아픔)
             if (warp) WarpIn.Play(e.transform, def.Size, def.Color, def.Size >= 30f ? 1.6f : 0.75f);
+            e.warped = warp;
+            NetWorld.Track(e);
             return e;
         }
+
+        // ── v182 멀티 ──
+        private bool warped;
+        public override bool NetFast => true;
+        public virtual byte NetState { get => 0; set { } }              // 지금 하는 일 (붙음 · 절단 · 소사 …) — 자리 묶음에 같이 실림
+        public virtual void NetEvent(byte code, float[] a) { }           // 큰 적의 한 번뿐인 일 (방장이 알림)
+        public const byte EvPart = 1, EvMove = 2, EvEngage = 3, EvPhase = 4, EvSweep = 5, EvAim = 6;
+        public override void NetWrite(System.IO.BinaryWriter w, bool late)
+        {
+            w.Write(hpMul); w.Write(DmgMul); w.Write(warped && !late);
+            w.Write((byte)((InTransit ? 1 : 0) | (Raiding ? 2 : 0)));
+            if (!InTransit) return;
+            NetWorld.V3(w, vel.sqrMagnitude > 0.01f ? vel : transitV0); NetWorld.V3(w, transitEntry); w.Write(transitStart + transitTime - Time.time);
+        }
+        public virtual void NetRead(System.IO.BinaryReader r)
+        {
+            int f = r.ReadByte();
+            if ((f & 1) != 0) { Vector3 v0 = NetWorld.V3(r), to = NetWorld.V3(r); Launch(v0, to, r.ReadSingle()); }
+            if ((f & 2) != 0) Raid(EscortShip.Now);
+        }
+        // 손님 쪽: 생각은 돌리되(광선·조준선·불꽃) 자리와 방향은 방장 것
+        private void NetFixed(float dt)
+        {
+            if (station.Dead) { vel = Vector3.zero; return; }
+            if (!Stunned && !InTransit) { if (Raiding) RaidThink(dt); else Think(dt); }
+            if (this == null || hp <= 0f) return;
+            vel = netVel;
+            NetFollow(dt);
+            rb.MoveRotation(Quaternion.Slerp(rb.rotation, netRot, 1f - Mathf.Exp(-12f * dt)));
+        }
+        // 없어지기: 손님은 방장이 알려 줄 때만
+        protected void Leave() { if (!Puppet) Destroy(gameObject); }
+        protected StationSection Nearest()
+        {
+            StationSection best = station.Core;
+            float bd = float.MaxValue;
+            foreach (StationSection s in station.Sections) { if (s == null || s.State == SectionState.Lost) continue; float d = (s.Center - Pos).sqrMagnitude; if (d < bd) { bd = d; best = s; } }
+            return best;
+        }
+        // 부위 맞힘: 손님이면 방장에게
+        protected bool Part(int i, float dmg)
+        {
+            if (NetWorld.Muted) return false;
+            if (!Puppet) return HitPart(i, dmg);
+            if (NetWorld.Mine) NetWorld.SendPart(this, i, dmg);
+            return false;
+        }
+        public void NetPartHit(int i, float dmg) => HitPart(i, dmg);
 
         protected abstract void Build();
         protected abstract Vector3 Think(float dt);   // 원하는 속도 (감속·넉백 전)
@@ -169,6 +239,63 @@ namespace ProjectN
             hpMul = hpM;
             DmgMul = dmgM;
             hp = maxHp = Def.Hp * hpM;
+        }
+
+        // ── v148 모함 습격 (EscortShip): 정거장 대신 모함 겉면 한 자리에 붙어 선체를 깎음 · 모함이 없어지면 평소대로 정거장으로 ──
+        private EscortShip raid;
+        private int raidSpot = -1;
+        private float raidTick;
+        public bool Raiding => raid != null && raid.Alive;
+        public void Raid(EscortShip s)
+        {
+            if (s == null || !s.Alive) return;
+            raid = s;
+            raidSpot = s.Take(transform.position);
+        }
+        private void EndRaid() { if (raid != null) raid.Release(raidSpot); raid = null; raidSpot = -1; }
+
+        private Vector3 RaidThink(float dt)
+        {
+            Vector3 p = raid.SpotPos(raidSpot), n = raid.SpotNormal(raidSpot);
+            bool small = Def.Size < 2f;
+            Vector3 to = p + n * (small ? 1.7f : Def.Size * 0.5f + 16f) - Pos;
+            float dist = to.magnitude;
+            if (dist > 1.4f)
+            {
+                Face(to, 240f);
+                Vector3 dir = to / dist;
+                if (Def.Id == 1 && dist > 10f)   // 드론은 지그재그
+                {
+                    Vector3 side = Vector3.Cross(dir, Vector3.up);
+                    dir = (dir + side.normalized * (Mathf.Sin(Time.time * 2.6f + raidSpot) * 0.7f)).normalized;
+                }
+                return dir * Mathf.Min(Def.Speed * (small ? 1.25f : dist > 40f ? 2.2f : 1.2f), dist * 1.8f + 0.6f);
+            }
+            Face(-n, 150f);
+            if (this is EnemyCarrier)   // 침투병 둘을 모함에 내리고 자신은 정거장으로
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    EnemyBoarder b = Spawn<EnemyBoarder>(EnemyDefs.Boarder, station, Pos - n * 3f + transform.right * (i == 0 ? -2.4f : 2.4f), rb.rotation, hpMul, DmgMul, false);
+                    b.Raid(raid);
+                }
+                DotFx.Smoke(Pos - n * 3f, -n * 2f, 3f, new Color(0.8f, 0.8f, 0.85f), 0.8f, 1.1f);   // v157 문이 열리며 새는 김
+                EndRaid();
+                return Vector3.zero;
+            }
+            if (Time.time >= raidTick)
+            {
+                raidTick = Time.time + 0.25f;
+                raid.Damage(EnemyDefs.RaidDps(Def.Id) * 0.25f * DmgMul, p);
+                if (small) { if (Random.value < 0.6f) GrayboxFx.Zap(Pos, p + Random.insideUnitSphere * 0.5f, Def.Color, 0.05f, 0.12f); }
+                else
+                {
+                    Vector3 q = p + Random.insideUnitSphere * 0.4f;
+                    DotFx.Beam(Pos + transform.forward * Def.Size * 0.4f, q, 0.26f, Def.Color, 0.26f);
+                    DotFx.Spark(q, Pos - q, 1.6f, Def.Color, 4);
+                }
+            }
+            return Vector3.zero;
         }
 
         private void Transit(float dt)
@@ -413,6 +540,7 @@ namespace ProjectN
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lr.receiveShadows = false;
             lr.enabled = false;
+            lr.gameObject.AddComponent<MinLine>();   // v157 멀리서 한 점보다 가늘어져 끊기지 않게
             return lr;
         }
 
@@ -429,12 +557,14 @@ namespace ProjectN
         public void Stun(float time)
         {
             if (hp <= 0f) return;
+            NetWorld.SendEffect(this, NetWorld.Fx.Stun, time);
             stunUntil = Mathf.Max(stunUntil, Time.time + time * (Def.Size >= 30f ? 0.3f : 1f));
         }
 
         protected override void FixedUpdate()
         {
             if (station == null || hp <= 0f) return;
+            if (Puppet) { NetFixed(Time.fixedDeltaTime); return; }   // v182
             if (station.Dead) { vel = Vector3.zero; return; }
             float dt = Time.fixedDeltaTime;
             if (Stunned)
@@ -452,12 +582,12 @@ namespace ProjectN
                 return;
             }
             if (InTransit) { Transit(dt); return; }   // v125 모함에서 발진해 날아오는 중
-            Vector3 want = Think(dt);
+            Vector3 want = Raiding ? RaidThink(dt) : Think(dt);   // v148
             if (this == null || hp <= 0f) return;
             knock = Vector3.MoveTowards(knock, Vector3.zero, 8f * dt);
-            vel = want * (1f - SlowNow) + knock;
+            vel = want * (1f - SlowNow * SlowMul) + knock;
             rb.MovePosition(AvoidRadius > 0f ? Unblock(rb.position, ref vel, dt) : rb.position + vel * dt);
-            float keep = KeepRange;
+            float keep = Raiding ? 600f : KeepRange;
             if ((rb.position - station.transform.position).sqrMagnitude > keep * keep) Destroy(gameObject);
         }
 
@@ -501,10 +631,13 @@ namespace ProjectN
         protected override void OnCollisionEnter(Collision c) { }
 
         // 넉백: 세게 맞으면(산탄 포탑·트렌치건) 붙어 있던 외벽에서 떨어짐
+        //  v159 클수록 덜 밀리고 엘리트·보스는 안 밀림 (예전 = 대형 포탑 개틀링이 초당 16~24m/s씩 밀어 배틀크루저가 궤도 밖으로 나가고 패턴도 멈춤)
+        protected virtual float SlowMul => Def.Elite ? 0.5f : 1f;
         public override void Knock(Vector3 dv)
         {
-            knock += dv;
-            if (knock.magnitude >= 4f) Dislodge();
+            if (Def.Elite || NetWorld.SendEffect(this, NetWorld.Fx.Knock, dv.x, dv.y, dv.z)) return;
+            knock += dv * Mathf.Min(1f, 2.5f / Mathf.Max(0.1f, Size));
+            if (knock.magnitude >= 4f && !Puppet) Dislodge();
         }
 
         protected virtual void Dislodge() { }
@@ -534,7 +667,7 @@ namespace ProjectN
             Weakpoint wp = col != null ? col.GetComponent<Weakpoint>() : null;
             if (wp != null && wp.Owner == this)
             {
-                if (wp.Part >= 0) return HitPart(wp.Part, dmg * w.PartMul);   // v042 레일건: 함선 부위 ×1.45
+                if (wp.Part >= 0) return Part(wp.Part, dmg * w.PartMul);   // v042 레일건: 함선 부위 ×1.45
                 weakKill = true;
                 bool k = Hit(dmg * w.WeakMul(wp.Mul));
                 weakKill = false;
@@ -548,19 +681,21 @@ namespace ProjectN
 
         protected override void Die()
         {
+            GoneBy = 1; KilledBy = NetWorld.Killer;
             if (station != null && !station.Dead && Def.Reward > 0f) station.EarnHe3(Def.Reward);   // v079 채굴량에 셈
             LastKillText = Def.Reward > 0f ? $"{Def.Name} 격추 +{Def.Reward:0} He-3" : $"{Def.Name} 격추";
             LastKillTime = Time.time;
             if (station != null) station.AddEnemyKill();   // v052 결과 창: 적 격추 (누가 잡았든)
+            EndRaid();   // v148
             Sfx.Explode(transform.position, Size);   // v052
             OnDie();
-            GrayboxFx.Burst(transform.position, Size * 0.8f, Def.Color);
-            PixelFx.Play(PixelFx.Explosion, transform.position, Vector3.zero, Mathf.Max(0.04f, Size * 0.02f) * WeaponFx.Scale, null, 1f, 1f, Color.white);
+            KillFx();   // v157 크기에 맞춘 3D 폭발 · 큰 적은 곳곳이 뒤이어 터짐 (예전 = 단색 네모 + 2D 그림)
             Shatter();
             Destroy(gameObject);
         }
 
         protected virtual void OnDie() { }
+        protected virtual void KillFx() => DotFx.Kill(transform.position, Size);
         // v025: 상자 조각으로 흩어짐 · v043 큰 조각은 판재 잔해
         protected virtual void Shatter() => ShardFx.Shatter(transform, Velocity, Size);
 
@@ -620,6 +755,16 @@ namespace ProjectN
     {
         public bool Latched => state == 1;
         public StationSection Target => target;
+        public override byte NetState
+        {
+            get => (byte)state;
+            set
+            {
+                if (value == state) return;
+                if (value == 1) { target = Nearest(); Surface(target, Pos - target.Center, out spot, out normal); nextTick = Time.time + 0.25f; }
+                state = value;
+            }
+        }
         public override string Status => Latched ? "부착" : "접근";
 
         private int state;   // 0 접근 1 부착
@@ -665,7 +810,7 @@ namespace ProjectN
             if (target == null || target.State == SectionState.Lost || Time.time - chosenAt > 12f) Choose();   // v070 12초 안에 못 붙으면(막힘) 다른 자리
             Vector3 to = spot + normal * EnemyDefs.DroneStandoff - Pos;   // v069 겉면에서 1.8m 떠서 광선으로 갉음 (예전 0.4m: 모듈에 박혀 밖에서 못 맞힘)
             float dist = to.magnitude;
-            if (dist < 0.5f)
+            if (dist < 0.5f && !Puppet)
             {
                 state = 1;
                 nextTick = Time.time + 0.25f;
@@ -706,6 +851,21 @@ namespace ProjectN
     {
         public override string Status => state == 2 ? (Time.time < graceUntil ? $"절단 준비 {graceUntil - Time.time:0}초" : "절단") : state == 3 ? "교전" : "진입";
         public StationSection Target => target;
+        public override byte NetState
+        {
+            get => (byte)state;
+            set
+            {
+                if (value == state) return;
+                if (value >= 2 && state < 2)
+                {
+                    target = Nearest();
+                    Surface(target, Pos - target.Center, out spot, out normal);
+                    if (graceUntil < 0f) graceUntil = Time.time + EnemyDefs.BoarderGrace;
+                }
+                state = value;
+            }
+        }
 
         private int state;   // 0 비행 진입 1 외벽 이동(4 m/s) 2 절단 3 플레이어 교전
         private StationSection target;
@@ -767,9 +927,9 @@ namespace ProjectN
             }
             if (state >= 2)
             {
-                TetherPlayer pl = TetherPlayer.Main;
+                IPlayerTarget pl = PlayerTargets.Near(Pos);
                 float r = state == 3 ? EnemyDefs.EngageRange + 3f : EnemyDefs.EngageRange;
-                bool near = pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < r * r;   // v055 탑승 중(사령부 안)이면 안 노림
+                bool near = pl != null && pl.Exposed && (pl.Pos - Pos).sqrMagnitude < r * r;   // v055 탑승 중(사령부 안)이면 안 노림
                 if (near && state == 2) { nextBurst = Mathf.Max(nextBurst, Time.time + 0.4f); roundsLeft = 0; }
                 state = near ? 3 : 2;
                 if (state == 2)
@@ -781,14 +941,14 @@ namespace ProjectN
                         if (Time.time >= nextPrep)
                         {
                             nextPrep = Time.time + 0.5f;
-                            GrayboxFx.Line(spot, spot + (normal + Random.insideUnitSphere * 0.6f) * 0.4f, new Color(0.85f, 0.9f, 1f), 0.03f, 0.06f);
+                            DotFx.Spark(spot, normal, 0.45f, new Color(0.6f, 0.85f, 1f), 2);
                         }
                     }
                     else if (Time.time >= nextTick)
                     {
                         nextTick = Time.time + 0.25f;
                         target.Damage(EnemyDefs.CutDps * 0.25f * DmgMul, spot, -normal, 0.6f);
-                        GrayboxFx.Line(spot, spot + (normal + Random.insideUnitSphere * 0.9f) * 0.7f, new Color(1f, 0.75f, 0.3f), 0.05f, 0.08f);
+                        DotFx.Spark(spot, normal, 1f, new Color(1f, 0.75f, 0.3f), 4);   // v157 절단 불똥
                     }
                 }
                 else Engage(pl);
@@ -805,6 +965,7 @@ namespace ProjectN
             if (state == 0 && blocked) goal = c + Flat(goal - c) * 30f + Vector3.up * (Pos.y - c.y);
             Vector3 to = goal - Pos;
             float dist = to.magnitude;
+            if (Puppet) return Vector3.zero;   // v182 붙고 떨어지는 때는 방장이 알림
             if (state == 1 && dist < 0.5f)
             {
                 state = 2;
@@ -828,9 +989,9 @@ namespace ProjectN
         }
 
         // 3점사: 2초마다, 18m 안일 때만
-        private void Engage(TetherPlayer pl)
+        private void Engage(IPlayerTarget pl)
         {
-            Vector3 to = pl.transform.position - Pos;
+            Vector3 to = pl.Pos - Pos;
             Face(to, 360f);
             if (roundsLeft == 0 && Time.time >= nextBurst && to.sqrMagnitude <= EnemyDefs.BurstRange * EnemyDefs.BurstRange)
             {
@@ -842,9 +1003,8 @@ namespace ProjectN
             {
                 roundsLeft--;
                 nextRound = Time.time + 0.12f;
-                Vector3 aim = pl.transform.position + Random.insideUnitSphere * 0.5f - muzzle.position;
+                Vector3 aim = pl.Pos + Random.insideUnitSphere * 0.5f - muzzle.position;
                 EnemyShot.Bolt(station, muzzle.position, aim, EnemyDefs.BoltDamage * DmgMul);
-                PixelFx.Play(PixelFx.MuzzleFlash, muzzle.position, Vector3.zero, 0.02f, null, 1f, 1f, new Color(1f, 0.6f, 0.4f));
             }
         }
 
@@ -882,8 +1042,7 @@ namespace ProjectN
             if (!weakKill) return;
             // 추진팩 연쇄 폭발: 주변 적·데브리
             Vector3 at = transform.position;
-            GrayboxFx.Burst(at, EnemyDefs.PackBlastR * 0.6f, new Color(1f, 0.6f, 0.2f));
-            PixelFx.Play(PixelFx.Explosion, at, Vector3.zero, 0.06f * WeaponFx.Scale, null, 1f, 1f, new Color(1f, 0.75f, 0.45f));
+            DotFx.Boom(at, EnemyDefs.PackBlastR * 0.9f);
             var list = new List<Debris>(All);
             foreach (Debris o in list)
                 if (o != null && o != this && o.Kind != TargetKind.Projectile && (o.transform.position - at).sqrMagnitude <= EnemyDefs.PackBlastR * EnemyDefs.PackBlastR)
@@ -895,6 +1054,7 @@ namespace ProjectN
     public class EnemyCryo : Enemy
     {
         public override string Status => state == 3 ? "냉각 빔" : state == 2 ? "접근" : "선회";
+        public override byte NetState { get => (byte)state; set { if (value == 3 && state != 3) { target = null; Choose(); } state = value; } }
 
         private int state;   // 0·1 외곽 선회 2 접근 3 제압
         private StationSection target;
@@ -1104,7 +1264,7 @@ namespace ProjectN
                 return to / dist * Mathf.Min(Def.Speed, dist * 1.5f + 0.5f);
             }
             Face(leaveDir, 60f);
-            if ((p - station.transform.position).sqrMagnitude > 190f * 190f) Destroy(gameObject);
+            if ((p - station.transform.position).sqrMagnitude > 190f * 190f) Leave();
             return leaveDir * Def.Speed * 1.3f;
         }
 
@@ -1133,7 +1293,7 @@ namespace ProjectN
             leaveDir = (Vector3.up + Flat(p - station.transform.position) * 0.5f).normalized;
             for (int i = 0; i < 2; i++)
                 Spawn<EnemyBoarder>(EnemyDefs.Boarder, station, p + transform.right * (i == 0 ? -2.4f : 2.4f) + Vector3.down * 2.6f, rb.rotation, hpMul, DmgMul, false);   // v046 두 배 선체 아래
-            GrayboxFx.Burst(p + Vector3.down * 2.4f, 2f, new Color(0.8f, 0.8f, 0.85f));
+            DotFx.Smoke(p + Vector3.down * 2.4f, Vector3.down * 2f, 3f, new Color(0.8f, 0.8f, 0.85f), 0.8f, 1.1f);
         }
     }
 
@@ -1151,6 +1311,7 @@ namespace ProjectN
         public float AimLeft => aimEnd > 0f ? Mathf.Max(0f, aimEnd - Time.time) : -1f;
         public StationSection AimTarget => aimTarget;
         public override string Status => AimLeft >= 0f ? "레일건 충전" : partHp[2] <= 0f ? "정지" : "선회";
+        public override void NetEvent(byte code, float[] a) { if (code == EvPart && a.Length > 0) HitPart((int)a[0], 1e9f); }
         protected override float BodyMul => partHp[2] <= 0f ? EnemyDefs.ThrusterBrokenMul : 1f;
 
         private readonly float[] partHp = new float[3];
@@ -1308,9 +1469,9 @@ namespace ProjectN
                     // v059 위상 방벽이 앞을 막으면 거기서 멈춤 (StationSection.Damage도 같은 판정이라 여기선 그림만)
                     Vector3 railEnd = PhaseBarrier.Any && PhaseBarrier.Test(railTip.position, aimPoint, out Vector3 bp) ? bp : aimPoint;
                     aimTarget.Damage(EnemyDefs.RailDamage * DmgMul, aimPoint, aimPoint - railTip.position, 2f);
-                    WeaponFx.Beam(railTip.position, railEnd, 0.5f, new Color(1f, 0.3f, 0.25f), 0.35f);
+                    TurretFx.RailShot(railTip.position, railEnd, 0.8f, new Color(1f, 0.36f, 0.26f), null);   // v157 대형 포탑 레일건과 같은 빛줄기 (적 = 붉은색)
                     Sfx.At("en.rail", railTip.position);   // v052
-                    GrayboxFx.Burst(railEnd, 2f, new Color(1f, 0.45f, 0.35f));
+                    DotFx.Boom(railEnd, 2.6f);
                 }
             }
         }
@@ -1333,9 +1494,10 @@ namespace ProjectN
             if (i < 0 || i > 2 || partHp[i] <= 0f || hp <= 0f) return false;
             partHp[i] -= dmg;
             if (partHp[i] > 0f) return false;
+            NetWorld.SendEvent(this, EvPart, i);
             partHp[i] = 0f;
             GrayboxFx.Burst(parts[i].transform.position, 2.5f, new Color(1f, 0.6f, 0.3f));
-            PixelFx.Play(PixelFx.Explosion, parts[i].transform.position, Vector3.zero, 0.08f * WeaponFx.Scale, null, 1f, 1f, Color.white);
+            DotFx.Boom(parts[i].transform.position, 4.5f);
             parts[i].SetActive(false);
             if (i == 0) rocketsLeft = 0;
             if (i == 1) aimEnd = -1f;
@@ -1372,10 +1534,11 @@ namespace ProjectN
     //  - v047 새 모델(사용자 EN06.blend, 그림 아틀라스 2048px): 길이 ~114m · 높이 +10%. 주포(레일건)·부포가 처음부터 배 밑에 매달림 · 옆 격납고 4곳이 실제로 빈 공간
     //    격납고 해치 4장(RampDoor)은 v048부터 늘 열린 채(모델 자세)
     //  - 부위 파괴 연출: 체력 50% 아래 연기 · 25% 아래 불티 → 파괴 때 연쇄 폭발.
-    //    포탑·포드는 떨어져 나가 돌며 타 없어지고 받침은 그을려 불탐 · 선체는 넓은 판재 잔해로 갈라져 흩어짐 (그쪽 무장도 함께) · 엔진은 분사구가 꺼지고 불탐
+    //    포탑·포드는 떨어져 나가 돌며 타 없어지고 받침은 그을려 불탐 · 엔진은 분사구가 꺼지고 불탐
+    //    v218 선체는 앞 토막이 통으로 꺾여 떨어져 나가고 찢긴 단면과 뼈대가 남음 (Battlecruiser.Hull.cs · 그쪽 무장도 함께)
     //  - 2페이즈: 양 선체 파괴 또는 본체 50% 이하 → 발사 통로 뒤 방폭문이 열리고 중앙 반응로가 밀려 나옴 (1인칭 약점 ×2.5, 장갑 무시)
     //  - 처치: He-3 +200, 남은 요격기 자폭, 함체는 판재 잔해(쏘면 부서짐)로
-    public class EnemyBattlecruiser : Enemy, IBoss
+    public partial class EnemyBattlecruiser : Enemy, IBoss
     {
         public const int HullR = 0, HullL = 1, Engine = 2, MainR = 3, MainL = 4, SecFR = 5, SecFL = 6, SecAR = 7, SecAL = 8, CiwsR = 9, CiwsL = 10, PodR = 11, PodL = 12, NParts = 13;
         public static readonly string[] Names = { "우현 선체", "좌현 선체", "엔진", "우현 주포", "좌현 주포", "우전 부포", "좌전 부포", "우후 부포", "좌후 부포", "우 CIWS", "좌 CIWS", "우 포드", "좌 포드" };
@@ -1391,14 +1554,14 @@ namespace ProjectN
         public string PartName(int i) => Names[i];
         public float PartHp01(int i) => partMax[i] > 0f ? Mathf.Clamp01(partHp[i] / partMax[i]) : 0f;
         public string Warning => sweepState == 1 ? $"{Names[sweepGun]} 스윕 빔 예고 · {Mathf.Max(0f, sweepAt - Time.time):0.0}초"
-                               : sweepState == 2 ? "스윕 빔 발사 중" : launching ? $"캐터펄트 발진 {launched}/{MaxFighters}"
+                               : sweepState == 2 ? "스윕 빔 발사 중" : Shifting ? $"{PhaseText} · 장갑 닫힘 {Mathf.Max(0f, shiftEnd - Time.time):0}초" : Bombing ? "융단폭격 중" : BombIn > 0f ? $"융단폭격 {BombIn:0.0}초 전" : launching ? $"캐터펄트 발진 {launched}/{MaxFighters}"
                                : refillAt >= 0f ? $"요격기 보충 {Mathf.Max(0f, refillAt - Time.time):0}초" : "";
-        public override string Status => parked ? (Moving ? "전선 이동" : "정박 · 무적") : reactorOpen ? "2페이즈 · 반응로 노출" : approaching ? "접근" : partHp[Engine] <= 0f ? "선회 · 엔진 파괴" : "선회";
+        public override string Status => parked ? (Moving ? "전선 이동" : "정박 · 무적") : incoming ? "교전 접근 · 무적" : !approaching && !incoming ? PhaseText + (reactorOpen ? " · 반응로 노출" : partHp[Engine] <= 0f ? " · 엔진 파괴" : "") : approaching ? "접근" : partHp[Engine] <= 0f ? "선회 · 엔진 파괴" : "선회";
 
         // ── v125 적 모함: 판 내내 한쪽 하늘에 정박(무적 · 목록에서 빠져 포탑·조준·HUD가 안 봄) → 모든 적이 여기서 발진 · 중반에 한 번 자리 옮김 · 막판에 다가와 보스전 ──
         //  사용자(12-23): 적이 어디서 오는지 확실히 알게 · 모함은 공격·피격 불가로 두고 그쪽에서 몰려오게 · 막판 보스전(질문 답)
         public const float ParkDist = 500f, ParkAlt = 60f, ParkYaw = 28f;   // 정거장에서 수평 거리 · 높이 · 정거장 쪽에서 비낀 각(옆모습이 보이게) — v128 250 → 500m · 40 → 60m
-        public const float Scale = 1.5f, ArriveBack = 420f, ArriveTime = 9f;   // v128 함체 1.5배 (사용자: 더 위압감) · 도약해 나타난 뒤 앞으로 420m를 미끄러져 들어와 정박
+        public const float Scale = 2.25f, ArriveBack = 420f, ArriveTime = 9f;   // v128 함체 1.5배 (사용자: 더 위압감) · v220 여기서 1.5배 더 = 2.25 (길이 171 → 257m) · 도약해 나타난 뒤 앞으로 420m를 미끄러져 들어와 정박
         private bool parked;
         private float parkFrom, parkTo, moveStart = -1f, moveTime = 1f, arriveUntil = -1f, approachSpd = EnemyDefs.BossApproach;
         public bool Parked => parked;
@@ -1408,7 +1571,13 @@ namespace ProjectN
         // 큰 함선(제압정·수송선·포격함)이 떨어져 나오는 자리: 선체 옆 아래 (side = 1 우현 · -1 좌현)
         public Vector3 FlankPoint(int side) => transform.TransformPoint(new Vector3(side * (model.extents.x + 16f), model.min.y - 8f, model.center.z + model.extents.z * 0.15f));
         public static Vector3 ParkPos(Vector3 c, float az) => c + Quaternion.Euler(0f, az, 0f) * Vector3.forward * ParkDist + Vector3.up * ParkAlt;
-        protected override float KeepRange => parked ? 100000f : 260f;
+        // v152 교전 접근: 정박 자리(503m)에서 떠나 EngageDist 안에 들 때까지는 아직 무적 · 목록 밖 (포탑이 안 쏨)
+        //  예전엔 교전을 시작하는 순간 한도 260m 밖이라 배가 지워졌고(v128에서 정박 거리를 250 → 500m로 늘릴 때 한도를 안 고침) 그걸 격파로 쳐서 스테이지가 끝났음
+        public const float EngageDist = 290f, ApproachSpeed = 36f;
+        private bool incoming;
+        public bool Incoming => incoming;
+        public bool Downed { get; private set; }   // 맞아서 격파됨 (그 밖의 까닭으로 없어진 것과 구별)
+        protected override float KeepRange => parked || incoming ? 100000f : 520f;
 
         public void Park(float az, bool arrive = false)
         {
@@ -1425,6 +1594,7 @@ namespace ProjectN
         public void MoveFront(float toAz, float time)
         {
             if (!parked) return;
+            NetWorld.SendEvent(this, EvMove, toAz, time);
             parkFrom = ParkAz;
             parkTo = parkFrom + Mathf.DeltaAngle(parkFrom, toAz);
             moveTime = Mathf.Max(1f, time);
@@ -1445,6 +1615,7 @@ namespace ProjectN
         public void Engage(float hpM, float dmgM, int fighterCount)
         {
             if (!parked) return;
+            NetWorld.SendEvent(this, EvEngage, hpM, dmgM, fighterCount);
             parked = false;
             moveStart = -1f;
             LaunchCue = false;
@@ -1459,10 +1630,10 @@ namespace ProjectN
             for (int k = 0; k < 4; k++) nextSec[k] = now + 5f + k * 1.9f;
             nextCiws[0] = now + 2f;
             nextCiws[1] = now + 4f;
-            approachSpd = 24f;   // v128 500m 밖에서 오니 빠르게 (가까워지면 8 m/s로)
+            approachSpd = ApproachSpeed;   // v128 500m 밖에서 오니 빠르게 (가까워지면 8 m/s로) · v152 24 → 36
             flySpd = approachSpd;
             heading = Flat(transform.forward);
-            Relist();
+            incoming = true;   // v152 가까이 온 뒤에 목록으로 (Think)
         }
 
         // 작은 것 발진 = 유도등이 함수 쪽으로 흐름
@@ -1568,6 +1739,7 @@ namespace ProjectN
             for (int i = 0; i < NParts; i++) partMax[i] = partHp[i] = BaseHp(i) * EnemyDefs.PartMul(hpMul);
             List<GameObject> ps = ModelParts();
             if (ps != null) BuildModel(ps); else BuildBoxes();
+            BuildSolids();   // v217
             for (int i = 0; i < NParts; i++) partRends[i] = parts[i] != null ? parts[i].GetComponentsInChildren<Renderer>(true) : new Renderer[0];
             BuildCatapultLights();
             // v052 전술 뷰에서 정거장·플레이어를 가릴 때만 반투명 (유도등은 재질을 직접 바꾸므로 뺌)
@@ -1577,8 +1749,8 @@ namespace ProjectN
             warnA = NewLine("SweepWarnA", red, 0.6f, true);
             warnB = NewLine("SweepWarnB", red, 0.6f, true);
             warnLine = NewLine("SweepWarnLine", red, 0.8f, true);
-            beam = NewLine("SweepBeam", new Color(1f, 0.45f, 0.55f), 1.8f);
-            beamCore = NewLine("SweepBeamCore", new Color(1f, 0.9f, 0.92f), 0.6f);
+            beam = NewLine("SweepBeam", new Color(1f, 0.45f, 0.55f), 2.6f);
+            beamCore = NewLine("SweepBeamCore", new Color(1f, 0.9f, 0.92f), 0.9f);
             // v056 예고선 사이를 반투명 붉은 부채꼴로 채움 (막대선만으로는 범위가 안 읽힘) · 더하기 섞기라 뒤가 비쳐 보임
             var fan = new GameObject("SweepFan");
             fan.transform.SetParent(transform, false);
@@ -1586,9 +1758,11 @@ namespace ProjectN
             sweepFan.vertices = new Vector3[3];
             sweepFan.triangles = new[] { 0, 1, 2, 0, 2, 1 };
             sweepFan.MarkDynamic();
+            fan.AddComponent<NoTint>();
             fan.AddComponent<MeshFilter>().sharedMesh = sweepFan;
             sweepFanR = fan.AddComponent<MeshRenderer>();
-            sweepFanMat = GB.Additive(Texture2D.whiteTexture, new Color(0.5f, 0.07f, 0.1f, 1f));
+            sweepFanMat = DotFx.Film(null);
+            sweepFan.colors = new[] { Color.white, Color.white, Color.white };
             sweepFanR.sharedMaterial = sweepFanMat;
             sweepFanR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             sweepFanR.receiveShadows = false;
@@ -1602,6 +1776,7 @@ namespace ProjectN
             for (int k = 0; k < 4; k++) nextSec[k] = now + 5f + k * 1.9f;
             nextCiws[0] = now + 2f;
             nextCiws[1] = now + 4f;
+            BuildMass();   // v162
             transform.localScale = Vector3.one * Scale;   // v128 1.5배 (부위·충돌체·캐터펄트 자리 모두 따라 커짐)
             Size = Def.Size * Scale;
         }
@@ -1611,7 +1786,7 @@ namespace ProjectN
         private static bool IsTurretOrPod(string n) => n.StartsWith("Ventral_MainRailgun_") || n.StartsWith("Ventral_SecTurret_") || n.StartsWith("MissilePod_");
         private static bool IsEngine(string n) => n.StartsWith("Stern_") || n.StartsWith("Center_Rear_");
         // 선체 = 좌우가 있는 나머지 (함교·캐터펄트·가운데 용골·반응로는 본체에 남음)
-        private static bool IsHull(string n) => Side(n) >= 0 && !IsTurretOrPod(n) && !IsEngine(n) && !n.StartsWith("Bridge_") && !n.StartsWith("Catapult") && !n.StartsWith("Center_") && !n.StartsWith("Reactor_");
+        private static bool IsHull(string n) => Side(n) >= 0 && !IsTurretOrPod(n) && !IsEngine(n) && !n.StartsWith("Bridge_") && !n.StartsWith("Catapult") && !n.StartsWith("Center_") && !n.StartsWith("Reactor_") && !n.StartsWith("Mast_");   // v218 돛대는 함교 것 (선체와 같이 사라졌었음)
 
         private void BuildModel(List<GameObject> ps)
         {
@@ -1816,10 +1991,12 @@ namespace ProjectN
         protected override Vector3 Think(float dt)
         {
             if (parked) return ParkThink(dt);   // v125 정박 · 전선 이동
+            if (phase >= 3 && !incoming && !Shifting) return RunThink(dt);   // v161
             Vector3 c = station.transform.position, p = Pos;
             Vector3 off = p - c;
             Vector3 flat = Flat(off);
             float horiz = new Vector2(off.x, off.z).magnitude, dy = c.y + EnemyDefs.BossAlt - p.y;
+            if (incoming && horiz <= EngageDist) { incoming = false; Relist(); }   // v152 이제 공격이 통함
             approaching = Mathf.Abs(horiz - EnemyDefs.BossOrbitR) > 15f;
             inRange = Mathf.Abs(horiz - EnemyDefs.BossOrbitR) < 30f && Mathf.Abs(dy) < 15f;
             if (heading == Vector3.zero) heading = Flat(transform.forward);
@@ -1836,8 +2013,9 @@ namespace ProjectN
             // 도는 쪽으로 살짝 기울임 (큰 배라 최대 6°)
             float yawRate = Vector3.SignedAngle(prev, heading, Vector3.up) / Mathf.Max(1e-4f, dt);
             bank = Mathf.Lerp(bank, Mathf.Clamp(-yawRate * 0.8f, -6f, 6f), 1f - Mathf.Exp(-1.5f * dt));
+            yawNow = yawRate;
             rb.MoveRotation(Quaternion.LookRotation(heading, Vector3.up) * Quaternion.Euler(0f, 0f, bank));
-            if (inRange) Patterns();
+            if (inRange && !Shifting) Patterns();
             return heading * flySpd + Vector3.up * Mathf.Clamp(dy * 0.3f, -2f, 2f);
         }
 
@@ -1846,14 +2024,15 @@ namespace ProjectN
             float now = Time.time;
             // 캐터펄트 첫 편대: 유도등이 ReadyTime 깜빡인 뒤 2초 간격 6기
             fighters.RemoveAll(f => f == null || !f.Alive);
-            if (!firstWaveDone && !launching && now >= nextLaunch) { launching = true; launched = 0; nextLaunchShot = now + EnemyDefs.ReadyTime; }
+            if (Puppet) { launching = false; refillAt = -1f; }   // v182 요격기 · 스윕 빔 · 미사일은 방장이 알림
+            if (phase >= 2 && !Puppet && !firstWaveDone && !launching && now >= nextLaunch) { launching = true; launched = 0; nextLaunchShot = now + EnemyDefs.ReadyTime; }
             if (launching && now >= nextLaunchShot)
             {
                 if (launched >= MaxFighters || fighters.Count >= MaxFighters) { launching = false; firstWaveDone = true; }
                 else LaunchFighter();
             }
             // v047 보충: 6기보다 적으면 10초에 한 대 (발진 ReadyTime 전부터 유도등 깜빡임)
-            if (firstWaveDone && !launching)
+            if (phase >= 2 && firstWaveDone && !launching && !Puppet)
             {
                 if (fighters.Count >= MaxFighters) refillAt = -1f;
                 else if (refillAt < 0f) refillAt = now + EnemyDefs.RefillEvery;
@@ -1864,7 +2043,7 @@ namespace ProjectN
                 }
             }
             // 주포: 예고 → 스윕 (발사는 Update에서 매 프레임). 살아 있는 주포가 번갈아
-            if (sweepState == 0 && now >= nextSweep)
+            if (sweepState == 0 && !Puppet && now >= nextSweep && !(phase == 3 && leg == Leg.In))   // v161 머리 위를 지날 땐 폭격만
             {
                 int g = PickSweepGun();
                 if (g < 0) nextSweep = now + 2f;
@@ -1881,6 +2060,7 @@ namespace ProjectN
                     sweepB = c + side * half;
                     sweepState = 1;
                     sweepAt = now + EnemyDefs.SweepWarn;
+                    NetWorld.SendEvent(this, EvSweep, g, sweepA.x, sweepA.y, sweepA.z, sweepB.x, sweepB.y, sweepB.z);
                 }
             }
             if (sweepState == 1 && now >= sweepAt) { sweepState = 2; sweepT = 0f; sweepHitPlayer = false; }
@@ -1889,8 +2069,8 @@ namespace ProjectN
             {
                 if (partHp[SecFR + k] <= 0f || secLeft[k] > 0 || now < nextSec[k]) continue;
                 nextSec[k] = now + EnemyDefs.SecEvery * Random.Range(0.85f, 1.15f);
-                TetherPlayer pl = TetherPlayer.Main;
-                if (pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < 110f * 110f && Random.value < 0.3f) secAim[k] = pl.transform.position;
+                IPlayerTarget pl = PlayerTargets.Near(Pos);
+                if (pl != null && pl.Exposed && (pl.Pos - Pos).sqrMagnitude < 150f * 150f && Random.value < 0.3f) secAim[k] = pl.Pos;
                 else
                 {
                     StationSection t = Pick(ModuleType.Defense, ModuleType.Interceptor, ModuleType.Command);
@@ -1902,14 +2082,14 @@ namespace ProjectN
             // 미사일 포드: 포드당 3발
             for (int k = 0; k < 2; k++)
             {
-                if (partHp[PodR + k] <= 0f) continue;
+                if (partHp[PodR + k] <= 0f || Puppet) continue;
                 if (podLeft[k] == 0 && now >= nextPod[k]) { podLeft[k] = EnemyDefs.PodRockets; podNext[k] = now; nextPod[k] = now + EnemyDefs.PodEvery; }
                 if (podLeft[k] > 0 && now >= podNext[k])
                 {
                     podLeft[k]--;
                     podNext[k] = now + 0.25f;
                     StationSection t = Pick(ModuleType.Interceptor, ModuleType.Defense, ModuleType.Command);
-                    Vector3 from = transform.TransformPoint(podFront[k]) + transform.up * podUp[k] + transform.right * Random.Range(-1.6f, 1.6f);
+                    Vector3 from = transform.TransformPoint(podFront[k]) + (transform.up * podUp[k] + transform.right * Random.Range(-1.6f, 1.6f)) * Scale;   // v220 커진 포드 위에서
                     EnemyShot.LaunchRocket(station, from, t, EnemyDefs.RocketDamage * DmgMul, transform.up);
                 }
             }
@@ -1943,13 +2123,13 @@ namespace ProjectN
             if (dt <= 0f) return;
             float now = Time.time;
             Vector3 c = station.transform.position;
-            bool live = !station.Dead && !Stunned;   // v059 EMP
-            TetherPlayer pl = TetherPlayer.Main;
-            bool plNear = live && inRange && pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < EnemyDefs.CiwsRange * EnemyDefs.CiwsRange;
+            bool live = !station.Dead && !Stunned && !Shifting;   // v059 EMP · v161 넘어가는 동안
+            IPlayerTarget pl = PlayerTargets.Near(Pos);
+            bool plNear = live && inRange && pl != null && pl.Exposed && (pl.Pos - Pos).sqrMagnitude < EnemyDefs.CiwsRange * EnemyDefs.CiwsRange;
             // v107 CIWS 표적: 선외 활동 플레이어 먼저 · 없으면 가까운 함재기 (사거리 ×1.8 · 은신이면 안 봄)
             HangarModule ciwsCraft = HangarModule.Targetable;
             bool craftNear = live && inRange && !plNear && ciwsCraft != null && (ciwsCraft.ShipPos - Pos).sqrMagnitude < EnemyDefs.CiwsRange * EnemyDefs.CiwsRange * 3.24f;
-            Vector3 ciwsPos = plNear ? pl.transform.position : craftNear ? ciwsCraft.ShipPos : Vector3.zero;
+            Vector3 ciwsPos = plNear ? pl.Pos : craftNear ? ciwsCraft.ShipPos : Vector3.zero;
             Vector3 ciwsVel = plNear ? pl.Velocity : craftNear ? ciwsCraft.Velocity : Vector3.zero;
             bool ciwsOn = plNear || craftNear;
 
@@ -1975,8 +2155,7 @@ namespace ProjectN
                 secLeft[k]--;
                 secShot[k] = now + 0.35f;
                 Vector3 mz = Muzzle(SecFR + k);
-                EnemyShot.Bolt(station, mz, (secAim[k] + Random.insideUnitSphere * 1.5f) - mz, EnemyDefs.SecDamage * DmgMul, 2.4f);
-                PixelFx.Play(PixelFx.MuzzleFlash, mz, secAim[k] - mz, 0.05f, null, 1.4f, 1f, new Color(1f, 0.7f, 0.5f));
+                EnemyShot.Bolt(station, mz, (secAim[k] + Random.insideUnitSphere * 1.5f) - mz, EnemyDefs.SecDamage * DmgMul, 3.4f);
             }
             // CIWS: 가까운 1인칭 플레이어에 6연사
             for (int k = 0; k < 2; k++)
@@ -1989,13 +2168,12 @@ namespace ProjectN
                     ciwsShot[k] = now + 0.11f;
                     Vector3 mz = Muzzle(CiwsR + k);
                     Vector3 lead = ciwsPos + ciwsVel * Mathf.Min(1.5f, Vector3.Distance(mz, ciwsPos) / EnemyDefs.BoltSpeed);
-                    EnemyShot.Bolt(station, mz, (lead + Random.insideUnitSphere * 1.4f) - mz, EnemyDefs.CiwsDamage * DmgMul, 2f);
+                    EnemyShot.Bolt(station, mz, (lead + Random.insideUnitSphere * 1.4f) - mz, EnemyDefs.CiwsDamage * DmgMul, 3f);
                 }
             }
             CatapultLights(now);
             Damaged(now);
-            // 2페이즈: 본체 50% 이하
-            if (!reactorOpen && hp <= maxHp * 0.5f) OpenReactor();
+            MassUpdate(dt);   // v162 덩치 · 폭격 띠 (반응로는 3페이즈에 열림 — NextPhase)
             if (reactorT >= 0f && reactorT < 1f)
             {
                 reactorT = Mathf.Min(1f, reactorT + dt / 2.5f);
@@ -2042,20 +2220,23 @@ namespace ProjectN
                 if (Time.time >= nextSweepFx)
                 {
                     nextSweepFx = Time.time + 0.05f;
-                    PixelFx.Play(PixelFx.Hit, h.point, -dir + Random.insideUnitSphere * 0.5f, 0.05f, null, 1.2f, 1f, new Color(1f, 0.7f, 0.75f));
-                    if (Random.value < 0.3f) GrayboxFx.Burst(h.point, 0.8f, new Color(1f, 0.55f, 0.6f));
+                    DotFx.Spark(h.point, -dir + Random.insideUnitSphere * 0.5f, 3f, SweepCol, 5);
+                    if (Random.value < 0.35f) DotFx.Flame(h.point, -dir, 2.4f);
                 }
             }
-            TetherPlayer pl = TetherPlayer.Main;
-            if (!sweepHitPlayer && pl != null && SegDist(mz, end, pl.transform.position) < 1.6f) { sweepHitPlayer = true; pl.TakeHit(EnemyDefs.SweepPlayerHit * DmgMul, end); }
+            IPlayerTarget pl = PlayerTargets.Near(Pos);
+            if (!sweepHitPlayer && pl != null && SegDist(mz, end, pl.Pos) < 1.6f) { sweepHitPlayer = true; pl.TakeHit(EnemyDefs.SweepPlayerHit * DmgMul, end); }
             float wob = 1f + Mathf.Sin(Time.time * 60f) * 0.15f;
-            beam.startWidth = beam.endWidth = 1.8f * wob;
+            beam.startWidth = beam.endWidth = 2.6f * wob;
             beam.SetPosition(0, mz); beam.SetPosition(1, end);
             beamCore.SetPosition(0, mz); beamCore.SetPosition(1, end);
+            DotFx.Muzzle(mz, dir, 6.5f, SweepCol);   // v157 쏘는 동안 포구가 계속 타오름 (예전 = 선만)
             if (sweepT >= 1f) StopSweep();
         }
 
         // v056 범위 채움: 예고 중엔 전체 범위가 맥동, 발사 중엔 아직 안 훑은 쪽만 (끝은 빔처럼 25m 더 뻗음)
+        private static readonly int FxColorId = Shader.PropertyToID("_Color");
+        private static readonly Color SweepCol = new Color(1f, 0.45f, 0.55f);
         private void SweepFan(bool on, Vector3 mz, Vector3 a, Vector3 b, bool warn)
         {
             if (sweepFanR == null) return;
@@ -2066,14 +2247,14 @@ namespace ProjectN
             sweepFan.vertices = new[] { t.InverseTransformPoint(mz), t.InverseTransformPoint(ea), t.InverseTransformPoint(eb) };
             sweepFan.RecalculateBounds();
             float k = warn ? 0.55f + 0.45f * Mathf.Sin(Time.time * 14f) : 0.7f;
-            sweepFanMat.SetColor(BaseColorId, new Color(0.42f, 0.05f, 0.08f, 1f) * k);
+            sweepFanMat.SetColor(FxColorId, new Color(0.85f, 0.14f, 0.18f, 0.08f * k));   // v157 점무늬 (옅은 만큼 성긴 점) · v172 1/3로 (범위는 양끝 줄이 보여 줌)
         }
 
         private void StopSweep()
         {
             sweepState = 0;
             if (sweepFanR != null) sweepFanR.enabled = false;
-            nextSweep = Time.time + EnemyDefs.SweepEvery;
+            nextSweep = Time.time + SweepGap;
             beam.enabled = beamCore.enabled = warnA.enabled = warnB.enabled = warnLine.enabled = false;
         }
 
@@ -2109,22 +2290,23 @@ namespace ProjectN
                 nextSmoke[i] = now + (h < 0.25f ? 0.25f : 0.5f) * Random.Range(0.7f, 1.3f);
                 if (!PartPoint(i, out Vector3 p)) continue;
                 Vector3 up = transform.up;
-                float sz = (i <= Engine ? 3.2f : 1.8f) * Random.Range(0.8f, 1.3f);
-                PixelFx.Play(PixelFx.Puff, p, Vector3.zero, sz / 36f, null, Random.Range(0.45f, 0.65f), 0.8f, Smoke * Random.Range(0.85f, 1.1f), up * Random.Range(1.5f, 3f) + Random.insideUnitSphere * 0.6f + vel);
+                float sz = (i <= Engine ? 5.5f : 3f) * Random.Range(0.8f, 1.3f) * Scale / 1.5f;   // v218 2D 그림 → 3D 도트 연기 · 불
+                DotFx.Smoke(p, up * Random.Range(2f, 4f) + Random.insideUnitSphere * 0.8f + vel, sz, Smoke * Random.Range(0.85f, 1.1f), 0.9f, 1.5f);
                 if (h < 0.25f)
                 {
-                    GrayboxFx.Line(p, p + (up + Random.insideUnitSphere * 0.8f) * 1.6f, new Color(1f, 0.75f, 0.3f), 0.08f, 0.08f);
-                    if (Random.value < 0.4f) PixelFx.Play(PixelFx.Hit, p, up + Random.insideUnitSphere * 0.6f, 0.03f, null, 1.3f, 1f, new Color(1f, 0.7f, 0.4f));
+                    DotFx.Flame(p, up, sz * 0.5f);
+                    if (Random.value < 0.4f) DotFx.Spark(p, up + Random.insideUnitSphere * 0.6f, sz * 0.5f, new Color(1f, 0.7f, 0.4f), 4);
                 }
             }
+            HullLook(HullR);
+            HullLook(HullL);
             if (fires.Count == 0 || now < nextFire) return;
-            nextFire = now + Random.Range(0.08f, 0.16f);
-            Vector3 f = transform.TransformPoint(fires[Random.Range(0, fires.Count)] + Random.insideUnitSphere * 1.2f);
+            nextFire = now + Random.Range(0.07f, 0.13f);
+            Vector3 f = transform.TransformPoint(fires[Random.Range(0, fires.Count)] + Random.insideUnitSphere * 1.4f);
             Vector3 n = transform.up;
-            if (Random.value < 0.65f)
-                PixelFx.Play(PixelFx.Flame, f, n, Random.Range(1.2f, 2.2f) / 26f, null, Random.Range(0.85f, 1.25f), 1f, Random.value < 0.5f ? Color.white : new Color(1f, 0.85f, 0.7f), n * Random.Range(0.4f, 1f) + vel, 0f, 90f);
-            else
-                PixelFx.Play(PixelFx.Puff, f, Vector3.zero, Random.Range(2.5f, 4f) / 36f, null, Random.Range(0.45f, 0.6f), 0.85f, Smoke, n * Random.Range(1.5f, 3f) + vel);
+            float fz = Scale / 1.5f;
+            if (Random.value < 0.7f) DotFx.Flame(f, n + Random.insideUnitSphere * 0.3f, Random.Range(2.6f, 4.6f) * fz);
+            else DotFx.Smoke(f, n * Random.Range(2f, 4f) + vel, Random.Range(6f, 10f) * fz, Smoke, 0.9f, 1.9f);
         }
 
         private static readonly Color Smoke = new Color(0.4f, 0.38f, 0.38f);
@@ -2189,7 +2371,7 @@ namespace ProjectN
             if (reactorOpen) return;
             reactorOpen = true;
             reactorT = 0f;
-            LastPartText = "2페이즈 · 중앙 반응로 노출 (약점 ×2.5)";
+            LastPartText = "중앙 반응로 노출 (약점 ×2.5)";
             LastPartTime = Time.time;
             if (reactor != null)
                 foreach (Collider c in reactor.GetComponentsInChildren<Collider>(true)) { Weakpoint w = MakeWeak(c.gameObject, -1); w.Mul = EnemyDefs.ReactorWeak; }
@@ -2197,12 +2379,14 @@ namespace ProjectN
             PixelFx.Play(PixelFx.Starburst, at, Vector3.zero, 0.2f, null, 1f, 1f, new Color(1f, 0.55f, 0.65f));
         }
 
+        protected override float SlowMul => 0f;   // 겉면·겨눌 자리 계산은 Battlecruiser.Hull.cs (v217 실제 부품 상자)
+
         // 반응로(약점): 장갑 무시 × 약점 배율 2.5 (무기 약점 배율과 곱)
-        public override bool Hit(float dmg) => !parked && base.Hit(dmg);   // v125 정박 = 무적
+        public override bool Hit(float dmg) => !parked && !incoming && base.Hit(dmg);   // v125 정박 = 무적 · v152 다가오는 중도
 
         public override bool HitFp(float dmg, Collider col, Vector3 from, WeaponDef w)
         {
-            if (parked) return false;
+            if (parked || incoming) return false;
             Weakpoint wp = col != null ? col.GetComponent<Weakpoint>() : null;
             if (wp != null && wp.Owner == this && wp.Part < 0 && reactorOpen) return TakeDamage(dmg * w.WeakMul(EnemyDefs.ReactorWeak));
             return base.HitFp(dmg, col, from, w);
@@ -2211,24 +2395,17 @@ namespace ProjectN
         // 정거장 포탑: 본체 + 쏜 쪽에서 가장 가까운 살아 있는 부위에 30% 더
         public override bool HitFrom(float dmg, Vector3 from, TechNode n)
         {
-            if (parked) return false;
+            if (parked || incoming) return false;
             if (base.HitFrom(dmg, from, n)) return true;
-            int best = -1;
-            float bd = float.MaxValue;
-            for (int i = 0; i < NParts; i++)
-            {
-                if (partHp[i] <= 0f || parts[i] == null) continue;
-                float d = (PartCenter(i) - from).sqrMagnitude;
-                if (d < bd) { bd = d; best = i; }
-            }
-            return best >= 0 && HitPart(best, dmg * EnemyDefs.BossSpill);
+            return Spill(from, dmg);   // v217 부위 가운데가 아니라 겉면이 가장 가까운 부위
         }
 
         protected override bool HitPart(int i, float dmg)
         {
-            if (parked || i < 0 || i >= NParts || partHp[i] <= 0f || hp <= 0f) return false;
+            if (parked || incoming || i < 0 || i >= NParts || partHp[i] <= 0f || hp <= 0f) return false;
             partHp[i] -= dmg;
             if (partHp[i] > 0f) return false;
+            NetWorld.SendEvent(this, EvPart, i);
             return KillPart(i, true);
         }
 
@@ -2244,6 +2421,7 @@ namespace ProjectN
             if (i == sweepGun && sweepState != 0) StopSweep();
             if (i >= SecFR && i <= SecAL) secLeft[i - SecFR] = 0;
             if (i == PodR || i == PodL) podLeft[i - PodR] = 0;
+            if (i >= MainR) LoseSolids(i);   // v217
             if (i >= MainR && i <= CiwsL) BlowTurret(i);
             else if (i == PodR || i == PodL) { BlowOff(parts[i], 6f); parts[i] = null; }
             else if (i == HullR || i == HullL) BreakHull(i);
@@ -2283,47 +2461,6 @@ namespace ProjectN
             wb.maxAge = Random.Range(6f, 10f);
         }
 
-        // 선체: 그쪽 무장도 함께 터지고, 선체는 넓은 판재 잔해로 갈라져 흩어짐. 안쪽 끊긴 자리에 불
-        private void BreakHull(int i)
-        {
-            int side = i == HullR ? 0 : 1;
-            int f0 = fires.Count;
-            for (int k = MainR; k < NParts; k++) if (SideOfPart(k) == side && partHp[k] > 0f) KillPart(k, false);
-            if (fires.Count > f0) fires.RemoveRange(f0, fires.Count - f0);   // 받침도 선체와 같이 날아감
-            GameObject g = parts[i];
-            if (g == null) return;
-            var b = new Bounds();
-            bool any = false;
-            foreach (Renderer r in partRends[i])
-            {
-                if (r == null) continue;
-                Bounds lb = LocalBounds(r);
-                if (!any) { b = lb; any = true; } else b.Encapsulate(lb);
-            }
-            if (any)
-            {
-                for (int k = 0; k < 6; k++)
-                {
-                    Vector3 p = new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Mathf.Lerp(b.min.z, b.max.z, (k + 0.5f) / 6f));
-                    Vector3 w = transform.TransformPoint(p);
-                    PixelFx.Play(k % 2 == 0 ? PixelFx.Blast : PixelFx.Explosion, w, Vector3.zero, Random.Range(0.1f, 0.18f), null, Random.Range(0.7f, 1.1f));
-                }
-                float inner = side == 0 ? b.min.x : b.max.x;   // 우현은 +x 쪽 → 안쪽 = min.x
-                for (int k = 0; k < 4; k++) fires.Add(new Vector3(inner, Random.Range(b.min.y, b.max.y), Mathf.Lerp(b.min.z, b.max.z, (k + 0.5f) / 4f)));
-            }
-            ShardFx.Plates(g.transform, vel, transform.position, EnemyDefs.HullPlates, 3f, EnemyDefs.BossWreckAge);
-            Destroy(g);
-            parts[i] = null;
-            partRends[i] = new Renderer[0];
-        }
-
-        private Bounds LocalBounds(Renderer r)
-        {
-            Bounds wb = r.bounds;
-            Vector3 c = transform.InverseTransformPoint(wb.center);
-            return new Bounds(c, wb.size * 0.7f);
-        }
-
         // 엔진: 분사구 불빛이 꺼지고 그을림 · 꼬리에 불, 속도 절반
         private void KillEngine()
         {
@@ -2359,18 +2496,14 @@ namespace ProjectN
 
         protected override void OnDie()
         {
+            Downed = true;   // v152
             foreach (EnemyInterceptor f in fighters) if (f != null && f.Alive) f.SelfDestruct();
             fighters.Clear();
-            // 함체 곳곳이 연쇄로 터짐
-            for (int i = 0; i < 12; i++)
-            {
-                Vector3 p = transform.TransformPoint(new Vector3(Random.Range(model.min.x, model.max.x), Random.Range(model.min.y, model.max.y), Random.Range(model.min.z, model.max.z)) * 0.8f);
-                PixelFx.Play(i % 2 == 0 ? PixelFx.Blast : PixelFx.Explosion, p, Vector3.zero, Random.Range(0.12f, 0.22f), null, Random.Range(0.7f, 1.1f));
-            }
+            EndMass();
+            BossWreck.Play(transform.position, transform.rotation, Vector3.ProjectOnPlane(vel, Vector3.up), Scale, new Hurts(partHp, hurt));   // v162 배가 그대로 남아 터지며 두 동강 (예전 = 바로 사라지고 판 조각만)
         }
-
-        // 처치: 큰 조각은 넓은 판재 잔해로 (쏘면 부서짐)
-        protected override void Shatter() => ShardFx.Plates(transform, Velocity, transform.position, EnemyDefs.DeathPlates, 3f, EnemyDefs.BossWreckAge);
+        protected override void KillFx() { }
+        protected override void Shatter() { }
 
         private static float SegDist(Vector3 a, Vector3 b, Vector3 p)
         {
@@ -2388,12 +2521,32 @@ namespace ProjectN
     public class EnemyInterceptor : Enemy
     {
         public override string Status => state == 0 ? "발진" : state == 2 ? "소사" : state == 3 ? "이탈" : "접근";
+        public override byte NetState { get => (byte)state; set { if (value == state || state == 0) return; if (value == 2) { shotsLeft = EnemyDefs.PlasmaBurst; nextShot = Time.time; stateEnd = Time.time + 4f; } state = value; } }
+        public override void NetWrite(System.IO.BinaryWriter w, bool late)
+        {
+            base.NetWrite(w, late);
+            w.Write(mother != null ? mother.NetId : (ushort)0);
+            w.Write(state == 0);
+            NetWorld.V3(w, rideA); NetWorld.V3(w, rideB); w.Write(rideTime);
+        }
+        public override void NetRead(System.IO.BinaryReader r)
+        {
+            base.NetRead(r);
+            var m = NetWorld.Find(r.ReadUInt16()) as EnemyBattlecruiser;
+            bool ride = r.ReadBoolean();
+            Vector3 a = NetWorld.V3(r), b = NetWorld.V3(r);
+            float t = r.ReadSingle();
+            if (m == null) return;
+            if (ride) Catapult(m, a, b, t); else { mother = m; hadMother = true; }
+            m.NetFighter(this, ride);
+        }
 
         private static readonly Color Trail = new Color(1f, 0.62f, 0.25f);
         private EnemyBattlecruiser mother;
         private bool hadMother, hunting, huntCraft;   // v107 huntCraft = 조종 중인 함재기를 쫓음
         private int state = 1, shotsLeft;   // 0 캐터펄트 · 1 접근 · 2 소사 · 3 이탈 · 4 사출 직후
-        private float stateEnd, nextShot, nextTrail, rideT, rideTime = 1.4f;
+        private float stateEnd, nextShot, rideT, rideTime = 1.4f;
+        private ShipFlame jet;
         private Vector3 launchVel, breakDir, rideA, rideB;
         private StationSection target;
         private readonly List<Vector3> guns = new List<Vector3>();
@@ -2433,17 +2586,17 @@ namespace ProjectN
 
         public void SelfDestruct()
         {
-            if (hp <= 0f) return;
+            if (hp <= 0f || Puppet) return;
+            GoneBy = 2;
             hp = 0f;
-            GrayboxFx.Burst(transform.position, 1.2f, Def.Color);
-            PixelFx.Play(PixelFx.Explosion, transform.position, Vector3.zero, 0.04f * WeaponFx.Scale, null, 1f, 1f, Color.white);
+            DotFx.Kill(transform.position, 2.4f);
             Destroy(gameObject);
         }
 
         private Vector3 Aim()
         {
-            TetherPlayer pl = TetherPlayer.Main;
-            if (hunting && pl != null) return pl.transform.position;
+            IPlayerTarget pl = PlayerTargets.Near(Pos);
+            if (hunting && pl != null) return pl.Pos;
             if (huntCraft)
             {
                 HangarModule hc = HangarModule.Targetable;   // 은신하거나 내리면 놓침 → 정거장으로
@@ -2460,8 +2613,8 @@ namespace ProjectN
 
         private void NewRun()
         {
-            TetherPlayer pl = TetherPlayer.Main;
-            hunting = pl != null && pl.Eva && (pl.transform.position - Pos).sqrMagnitude < 90f * 90f && Random.value < 0.35f;
+            IPlayerTarget pl = PlayerTargets.Near(Pos);
+            hunting = pl != null && pl.Exposed && (pl.Pos - Pos).sqrMagnitude < 90f * 90f && Random.value < 0.35f;
             HangarModule hc = HangarModule.Targetable;
             huntCraft = !hunting && hc != null && (hc.ShipPos - Pos).sqrMagnitude < CraftHuntRange * CraftHuntRange && Random.value < CraftHuntChance;
             target = null;
@@ -2486,7 +2639,7 @@ namespace ProjectN
 
         private Vector3 Fly(Vector3 want, float speed, float turn, float dt)
         {
-            if (heading == Vector3.zero) heading = transform.forward;
+            if (heading == Vector3.zero || Puppet) heading = transform.forward;
             Vector3 prev = heading;
             if (want.sqrMagnitude > 1e-4f) heading = Vector3.RotateTowards(heading, want.normalized, turn * Mathf.Deg2Rad * dt, 0f).normalized;
             flySpd = Mathf.MoveTowards(flySpd, speed, (flySpd > speed ? EnemyDefs.FighterDecel : EnemyDefs.FighterAccel) * dt);
@@ -2522,7 +2675,7 @@ namespace ProjectN
                         flySpd = 2f * Vector3.Distance(rideA, rideB) / rideTime;
                         launchVel = mother.Velocity;
                         PixelFx.Play(PixelFx.Puff, p, Vector3.zero, 0.06f, null, 1.3f, 0.5f, new Color(0.9f, 0.92f, 0.95f), -mt.forward * 3f);
-                        PixelFx.Play(PixelFx.Hit, p, mt.forward, 0.05f, null, 1.2f, 1f, new Color(1f, 0.8f, 0.5f));
+                        DotFx.Spark(p, -mt.forward, 2.2f, new Color(1f, 0.8f, 0.5f), 6);
                     }
                     return (wantP - p) / Mathf.Max(1e-4f, dt);   // 정거장 밀어내기·기수 돌리기·꼬리 없음
                 }
@@ -2573,12 +2726,9 @@ namespace ProjectN
             float keep = station.Extent + 6f;
             if (off.sqrMagnitude < keep * keep && off.sqrMagnitude > 0.01f) { want = want.normalized + off.normalized * (1f - off.magnitude / keep) * 3f; turn = Mathf.Max(turn, 150f); }
             Vector3 v = Fly(want, speed, turn, dt) + launchVel;
-            if (now >= nextTrail && v.sqrMagnitude > 1f)
-            {
-                nextTrail = now + 0.04f;
-                Vector3 tp = transform.TransformPoint(tail);
-                GrayboxFx.Line(tp, tp - heading * 0.9f, Trail, 0.3f, 0.06f);
-            }
+            // v157 분사 불꽃 = 우리 함재기와 같은 원뿔 (예전 = 끊어지는 짧은 선)
+            if (jet == null) jet = ShipFlame.Create(transform, tail, Vector3.back, 0.2f, 0.4f, 1.7f, Trail);
+            jet.Set(Mathf.Clamp01(v.magnitude / Mathf.Max(1f, Def.Speed) * 0.8f));
             return v;
         }
     }
@@ -2610,20 +2760,33 @@ namespace ProjectN
         public override TargetKind Kind => TargetKind.Projectile;
         public override Vector3 Velocity => vel;
         public override bool Threat => hp > 0f;
-        public override string Label => rocket ? "적 미사일" : plasma ? "적 플라즈마" : "적 탄";
+        public override string Label => bomb ? "폭격 미사일" : rocket ? "적 미사일" : plasma ? "적 플라즈마" : "적 탄";
         public bool Rocket => rocket;
 
-        private bool rocket, plasma, decoyed;
+        private bool rocket, plasma, decoyed, bomb;   // v161 bomb = 배틀크루저 폭탄 (유도 없음 · 떨어짐)
+        public bool IsBomb => bomb;
+        private float BlastR => bomb ? 4.2f : EnemyDefs.RocketRadius;
+        private static Material[] bombMats;
         private Vector3 vel, baseVel, aim;
         private float dmg, life;
         private StationSection target;
-        private static Material boltMat, rocketMat, plasmaMat;
+        private static Material[] rocketMats;
+        private static readonly Color PlasmaCol = new Color(1f, 0.5f, 0.66f), BoltCol = new Color(1f, 0.42f, 0.28f);
+        private float smokeAt;
+
+        private static GameObject Bare(string name, Vector3 at, Vector3 dir)
+        {
+            var go = new GameObject(name);
+            go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir));
+            return go;
+        }
+
         // v059 능동 교란체: 켜져 있는 동안 반경 안에서 새로 쏘는 적 탄은 ±14° 흐트러짐
         private static float jamUntil = -99f, jamR;
         private static Vector3 jamC;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetShotStatics() { boltMat = rocketMat = plasmaMat = null; jamUntil = -99f; }
+        private static void ResetShotStatics() { rocketMats = null; bombMats = null; jamUntil = -99f; }
 
         public static void Jam(Vector3 c, float r) { jamC = c; jamR = r; jamUntil = Time.time + 0.25f; }
         private static Vector3 Jammed(Vector3 from, Vector3 dir)
@@ -2635,7 +2798,7 @@ namespace ProjectN
         // v059 교란: 유도탄이 플레어 쪽으로 빗나감 (정거장을 놓치고 수명이 다하면 터짐)
         public void Decoy(Vector3 from)
         {
-            if (!rocket || decoyed || hp <= 0f) return;
+            if (!rocket || bomb || decoyed || hp <= 0f) return;
             decoyed = true;
             target = null;
             Vector3 p = transform.position;
@@ -2649,17 +2812,21 @@ namespace ProjectN
         public void Fizzle()
         {
             if (hp <= 0f) return;
+            if (Puppet) { if (NetWorld.Mine) NetWorld.SendHit(this, 1e6f, false); return; }
+            if (NetWorld.Muted) return;
+            GoneBy = 3;
             hp = 0f;
-            GrayboxFx.Burst(transform.position, rocket ? 0.9f : 0.35f, new Color(0.45f, 0.75f, 1f));
+            DotFx.Pop(transform.position, rocket ? 1.4f : 0.6f, new Color(0.45f, 0.75f, 1f));
             Destroy(gameObject);
         }
 
         // v042 PR04 플라즈마 (EN06-A): 분홍빛 짧은 탄, 45 m/s
-        public static EnemyShot Plasma(Station st, Vector3 from, Vector3 dir, float damage)
+        public static EnemyShot Plasma(Station st, Vector3 from, Vector3 dir, float damage, float life = 2.5f)
         {
-            if (plasmaMat == null) plasmaMat = GB.Unlit(new Color(1f, 0.6f, 0.68f));
             dir = dir.sqrMagnitude > 1e-6f ? Jammed(from, dir.normalized) : Vector3.forward;
-            GameObject go = GB.Prim(PrimitiveType.Cube, "PR04", null, from, new Vector3(0.22f, 0.22f, 1.1f), plasmaMat, Quaternion.LookRotation(dir).eulerAngles, false);
+            GameObject go = Bare("PR04", from, dir);
+            DotShot.Attach(go, 0.34f, 1.5f, PlasmaCol, 0.05f);   // v157 일렁이는 빛 덩어리 (예전 = 분홍 네모) + 총구 섬광
+            DotFx.Muzzle(from, dir, 1.1f, PlasmaCol);
             Sfx.At("en.plasma", from);   // v052
             go.layer = GB.DebrisLayer;
             var s = go.AddComponent<EnemyShot>();
@@ -2668,7 +2835,7 @@ namespace ProjectN
             s.baseVel = s.vel = dir * EnemyDefs.PlasmaSpeed;
             s.dmg = damage;
             s.hp = s.maxHp = 1f;
-            s.life = 2.5f;
+            s.life = life;
             s.Size = 0.35f;
             s.burstColor = new Color(1f, 0.65f, 0.72f);
             return s;
@@ -2676,9 +2843,10 @@ namespace ProjectN
 
         public static EnemyShot Bolt(Station st, Vector3 from, Vector3 dir, float damage, float life = 1.5f)
         {
-            if (boltMat == null) boltMat = GB.Unlit(new Color(1f, 0.45f, 0.3f));
             dir = dir.sqrMagnitude > 1e-6f ? Jammed(from, dir.normalized) : Vector3.forward;
-            GameObject go = GB.Prim(PrimitiveType.Cube, "PR01", null, from, new Vector3(0.1f, 0.1f, 0.8f), boltMat, Quaternion.LookRotation(dir).eulerAngles, false);
+            GameObject go = Bare("PR01", from, dir);
+            DotShot.Attach(go, 0.13f, 1.3f, BoltCol);
+            DotFx.Muzzle(from, dir, 0.75f, BoltCol);
             Sfx.At("en.bolt", from);   // v052
             go.layer = GB.DebrisLayer;
             var s = go.AddComponent<EnemyShot>();
@@ -2692,11 +2860,72 @@ namespace ProjectN
             return s;
         }
 
+        // v161 융단폭격 폭탄: 아래로 떨어지며 빨라짐 · 내구도가 낮아 방어 모듈·사격으로 터뜨릴 수 있음
+        public override bool NetFast => true;
+        // v182 손님: 유도 미사일·폭탄은 방장 것만 (소총탄·플라즈마는 저마다 그림)
+        private static EnemyShot Shell() { var go = new GameObject("PR"); go.SetActive(false); var s = go.AddComponent<EnemyShot>(); Destroy(go); return s; }
+        public override void NetWrite(System.IO.BinaryWriter w, bool late)
+        {
+            NetWorld.V3(w, baseVel); w.Write(dmg); w.Write(life);
+            w.Write(target != null && target.Slot != null ? target.Slot.Key : (short)0);
+            NetWorld.V3(w, aim);
+        }
+        public static EnemyShot NetShot(Station st, Vector3 p, bool bombKind, System.IO.BinaryReader r)
+        {
+            Vector3 v = NetWorld.V3(r);
+            float d = r.ReadSingle(), l = r.ReadSingle();
+            ModuleSlot sl = st.SlotOf(r.ReadInt16());
+            Vector3 a = NetWorld.V3(r);
+            EnemyShot s = bombKind ? Bomb(st, p, v, d) : LaunchRocket(st, p, sl != null ? sl.Module : null, d, v.sqrMagnitude > 0.01f ? v.normalized : Vector3.up);
+            s.baseVel = s.vel = v;
+            s.life = l + 1f;
+            s.aim = a;
+            return s;
+        }
+        protected override void NetBurst(byte by) { if (by == 3) { hp = Mathf.Max(hp, 0.1f); Fizzle(); } else Explode(transform.position); }
+
+        public static EnemyShot Bomb(Station st, Vector3 from, Vector3 v, float damage)
+        {
+            if (NetWorld.Ghosting) return Shell();
+            GameObject go = InterceptorFx.NewBody("PR05", from, 2.3f);
+            if (bombMats == null || bombMats[0] == null) bombMats = new[] { GB.Lit(new Color(0.34f, 0.35f, 0.38f)), GB.Lit(new Color(0.16f, 0.16f, 0.18f)), GB.Lit(new Color(0.95f, 0.42f, 0.2f)) };
+            go.GetComponent<MeshRenderer>().sharedMaterials = bombMats;
+            go.transform.rotation = Quaternion.LookRotation(v, Vector3.forward);
+            go.AddComponent<BoxCollider>().size = new Vector3(0.45f, 0.45f, 0.9f);
+            go.layer = GB.DebrisLayer;
+            var body = go.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            DotShot.Attach(go, 0.3f, 1.9f, new Color(1f, 0.55f, 0.2f));   // v219 불빛을 끌고 쏟아짐
+            DotFx.Smoke(from, Vector3.down * 6f, 4f, new Color(0.7f, 0.69f, 0.68f), 0.7f, 0.8f);
+            Sfx.At("en.bomb", from, 0.8f, Random.Range(0.9f, 1.1f));
+            var s = go.AddComponent<EnemyShot>();
+            s.rb = body;
+            s.rocket = s.bomb = true;
+            s.station = st;
+            s.baseVel = s.vel = v;
+            s.aim = from + Vector3.down * 1000f;
+            s.dmg = damage;
+            s.hp = s.maxHp = 10f;
+            s.life = 6f;
+            s.Size = 1.3f;
+            s.burstColor = new Color(1f, 0.55f, 0.3f);
+            NetWorld.Track(s);
+            return s;
+        }
+
         public static EnemyShot LaunchRocket(Station st, Vector3 from, StationSection target, float damage, Vector3 launchUp)
         {
-            if (rocketMat == null) rocketMat = GB.Lit(new Color(0.85f, 0.3f, 0.25f));
+            if (NetWorld.Ghosting) return Shell();
             Sfx.At("en.rocket", from);   // v052
-            GameObject go = GB.Prim(PrimitiveType.Cube, "PR02", null, from, new Vector3(0.4f, 0.4f, 1.2f), rocketMat, default, true);
+            // v157 요격 유도탄과 같은 몸통을 붉게 (예전 = 붉은 네모) · 맞는 상자 크기는 그대로
+            GameObject go = InterceptorFx.NewBody("PR02", from, 1f);
+            if (rocketMats == null || rocketMats[0] == null) rocketMats = new[] { GB.Lit(new Color(0.62f, 0.24f, 0.2f)), GB.Lit(new Color(0.2f, 0.17f, 0.18f)), GB.Lit(new Color(0.95f, 0.5f, 0.2f)) };
+            go.GetComponent<MeshRenderer>().sharedMaterials = rocketMats;
+            go.transform.localScale = Vector3.one * 1.45f;
+            go.AddComponent<BoxCollider>().size = new Vector3(0.4f, 0.4f, 1.2f) / 1.45f;
+            DotFx.Muzzle(from, launchUp, 1.8f);
+            DotFx.Smoke(from, launchUp * 1.5f, 1.4f, new Color(0.7f, 0.69f, 0.68f), 0.8f, 0.9f);
             go.layer = GB.DebrisLayer;
             var body = go.AddComponent<Rigidbody>();
             body.isKinematic = true;
@@ -2713,6 +2942,7 @@ namespace ProjectN
             s.life = 9f;
             s.Size = 0.9f;
             s.burstColor = new Color(1f, 0.55f, 0.3f);
+            NetWorld.Track(s);
             return s;
         }
 
@@ -2722,13 +2952,35 @@ namespace ProjectN
             float dt = Time.fixedDeltaTime;
             life -= dt;
             Vector3 p = transform.position;
-            if (life <= 0f) { if (rocket) Explode(p); else Destroy(gameObject); return; }
-            if (rocket)
+            if (life <= 0f && !Puppet) { if (rocket && !bomb) Explode(p); else Destroy(gameObject); return; }
+            if (bomb)
+            {
+                baseVel = Vector3.MoveTowards(baseVel, Vector3.down * 46f, 24f * dt);   // v219 32 → 46 m/s
+                smokeAt += vel.magnitude * dt;
+                if (smokeAt > (FxPiece.Crowded ? 7f : 3f)) { smokeAt = 0f; DotFx.Puff(p - vel.normalized * 1.6f, Vector3.zero, 0.8f, new Color(1f, 0.55f, 0.25f), 0.4f); }
+            }
+            else if (rocket)
             {
                 if (!decoyed && target != null && target.State != SectionState.Lost) aim = target.Center;
                 baseVel = Vector3.RotateTowards(baseVel, (aim - p).normalized * EnemyDefs.RocketSpeed, 2.4f * dt, 30f * dt);
                 // v048 회색 연기 상자 꼬리(어색함) → 짧은 주황 분사 꼬리
-                if (vel.sqrMagnitude > 0.01f) GrayboxFx.Line(p, p - vel.normalized * 1.1f, new Color(1f, 0.6f, 0.25f), 0.12f, 0.06f);
+                // v157 대형 포탑 미사일과 같은 분사 불꽃·연기 꼬리 (작게)
+                if (vel.sqrMagnitude > 0.01f)
+                {
+                    Vector3 back = -vel.normalized;
+                    TurretFx.Begin(0.55f, 0.6f);
+                    TurretFx.MissileFlame(p + back * 0.75f, 1f);
+                    smokeAt += vel.magnitude * dt;
+                    if (smokeAt > (FxPiece.Crowded ? 5f : 2.2f)) { smokeAt = 0f; TurretFx.MissileSmoke(p + back * 0.6f, back, 1f); }
+                    TurretFx.End();
+                }
+            }
+            if (Puppet)   // v182 자리는 방장 것 · 터지는 때도 방장이 알림
+            {
+                vel = netVel;
+                NetFollow(dt);
+                if (vel.sqrMagnitude > 0.01f && rb != null) rb.MoveRotation(Quaternion.LookRotation(vel));
+                return;
             }
             vel = baseVel * (1f - SlowNow);
             Vector3 step = vel * dt;
@@ -2737,11 +2989,11 @@ namespace ProjectN
             if (len > 1e-5f && Physics.Raycast(p, step / len, out RaycastHit h, len + 0.3f, GB.StationMask, QueryTriggerInteraction.Ignore))
             {
                 if (rocket) Explode(h.point);
-                else { Section(h.collider)?.Damage(dmg, h.point, h.point - transform.position); GrayboxFx.Burst(h.point, 0.3f, burstColor); Destroy(gameObject); }
+                else { Section(h.collider)?.Damage(dmg, h.point, h.point - transform.position); DotFx.Spark(h.point, h.normal, plasma ? 1.4f : 0.9f, burstColor, 5); Destroy(gameObject); }
                 return;
             }
-            TetherPlayer pl = TetherPlayer.Main;
-            if (pl != null && SegDist(p, p + step, pl.transform.position) < (rocket ? 1.2f : 0.7f))
+            IPlayerTarget pl = PlayerTargets.Near(p);
+            if (pl != null && SegDist(p, p + step, pl.Pos) < (rocket ? 1.2f : 0.7f))
             {
                 if (rocket) Explode(p);
                 else { pl.TakeHit(dmg, p); Destroy(gameObject); }
@@ -2753,10 +3005,10 @@ namespace ProjectN
             {
                 if (hc.ShieldBlocks(p)) { Fizzle(); return; }
                 if (rocket) Explode(p);
-                else { hc.TakeHit(dmg, p); GrayboxFx.Burst(p, 0.3f, burstColor); Destroy(gameObject); }
+                else { hc.TakeHit(dmg, p); DotFx.Spark(p, -vel, 1.1f, burstColor, 5); Destroy(gameObject); }
                 return;
             }
-            if (rocket && (aim - p).sqrMagnitude < 1f) { Explode(p); return; }
+            if (rocket && !bomb && (aim - p).sqrMagnitude < 1f) { Explode(p); return; }
             if (rb != null) { rb.MovePosition(p + step); if (vel.sqrMagnitude > 0.01f) rb.MoveRotation(Quaternion.LookRotation(vel)); }
             else { transform.position = p + step; if (vel.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(vel); }
             if ((p - station.transform.position).sqrMagnitude > 220f * 220f) Destroy(gameObject);
@@ -2768,20 +3020,21 @@ namespace ProjectN
         private void Explode(Vector3 at)
         {
             hp = 0f;
-            GrayboxFx.Burst(at, 1.6f, burstColor);
-            PixelFx.Play(PixelFx.Explosion, at, Vector3.zero, 0.04f * WeaponFx.Scale, null, 1f, 1f, Color.white);
+            GoneBy = 2;
+            DotFx.Boom(at, BlastR * 0.9f);
+            Sfx.At("exp.small", at, 1f, 0.9f);   // v157 소리도 없었음
             var hitSecs = new HashSet<StationSection>();
-            foreach (Collider col in Physics.OverlapSphere(at, EnemyDefs.RocketRadius, GB.StationMask, QueryTriggerInteraction.Ignore))
+            foreach (Collider col in Physics.OverlapSphere(at, BlastR, GB.StationMask, QueryTriggerInteraction.Ignore))
             {
                 StationSection s = Section(col);
                 if (s != null && hitSecs.Add(s)) { Vector3 cp = col is MeshCollider mc0 && !mc0.convex ? s.Center : col.ClosestPoint(at); s.Damage(dmg, cp, cp - at, 1.3f); }
             }
-            TetherPlayer pl = TetherPlayer.Main;
-            if (pl != null && (pl.transform.position - at).sqrMagnitude < EnemyDefs.RocketRadius * EnemyDefs.RocketRadius) pl.TakeHit(dmg, at);
+            IPlayerTarget pl = PlayerTargets.Near(at);
+            if (pl != null && (pl.Pos - at).sqrMagnitude < BlastR * BlastR) pl.TakeHit(dmg, at);
             HangarModule hc = HangarModule.Hittable;   // v107 함재기
             if (hc != null)
             {
-                float rr = EnemyDefs.RocketRadius + hc.HitRadius;
+                float rr = BlastR + hc.HitRadius;
                 if ((hc.ShipPos - at).sqrMagnitude < rr * rr) hc.TakeHit(dmg, at);
             }
             Destroy(gameObject);
@@ -2827,9 +3080,7 @@ namespace ProjectN
             w.s0 = root.localScale;
             root.localScale = Vector3.Scale(w.s0, new Vector3(0.2f, 0.2f, 7f));
             Vector3 p = root.position, f = root.forward;
-            float len = w.size * 5f;
-            GrayboxFx.Line(p - f * len, p + f * w.size * 0.6f, Flash, Mathf.Clamp(w.size * 0.12f, 0.15f, 3f), time * 0.6f);
-            PixelFx.Play(PixelFx.Starburst, p, Vector3.zero, Mathf.Clamp(w.size * 0.02f, 0.04f, 0.5f), null, 1f, 1f, Color.Lerp(Flash, col, 0.3f));
+            DotFx.Warp(p, f, w.size, col, time);   // v157 심 있는 빛줄기 + 고리 + 뒤로 흩어지는 줄기
             w.lamp = new GameObject("WarpLight").AddComponent<Light>();
             w.lamp.transform.SetParent(root, false);
             w.lamp.type = LightType.Point;
@@ -2843,8 +3094,7 @@ namespace ProjectN
         public static void Burst(Vector3 p, Vector3 f, float size, Color col)
         {
             Sfx.Play("en.warpbig", 1f, 0.8f);
-            GrayboxFx.Line(p - f * size * 6f, p + f * size * 0.6f, Flash, Mathf.Clamp(size * 0.12f, 0.15f, 4f), 0.9f);
-            PixelFx.Play(PixelFx.Starburst, p, Vector3.zero, Mathf.Clamp(size * 0.02f, 0.04f, 0.6f), null, 1.2f, 1f, Color.Lerp(Flash, col, 0.3f));
+            DotFx.Warp(p, f, size, col, 0.9f);
             FxLight.Pulse(p, Flash, 6f, size * 4f, 1.2f);
         }
 
@@ -2891,6 +3141,7 @@ namespace ProjectN
             foreach (MeshRenderer r in rs)
             {
                 if (r == null || n >= 140) continue;
+                if (r.GetComponent<NoTint>() != null) { r.enabled = false; continue; }   // v157 분사 불꽃 같은 빛은 조각이 아님
                 Transform t = r.transform;
                 MeshFilter mf = r.GetComponent<MeshFilter>();
                 Mesh mesh = mf != null ? mf.sharedMesh : null;
